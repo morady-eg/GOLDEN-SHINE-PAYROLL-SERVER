@@ -7,7 +7,7 @@ const b64=(b:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(b))).repla
 export const fromB64Url=(s:string)=>{const t=s.replace(/-/g,"+").replace(/_/g,"/");const p=t.length%4===0?t:t+"=".repeat(4-(t.length%4));return Uint8Array.from(atob(p),c=>c.charCodeAt(0));};
 const sha=async(s:string)=>b64(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
 const now=()=>new Date().toISOString();
-export const PASSWORD_ITERATIONS=310000;
+export const PASSWORD_ITERATIONS=100000;
 const ITERATIONS=PASSWORD_ITERATIONS;
 export function sessionLifetimeMs(role:string):number{return role==="employee"?30*86400000:7*86400000;}
 async function derive(password:string,salt:string,iterations=ITERATIONS){const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:fromB64Url(salt),iterations},key,256);return b64(bits);}
