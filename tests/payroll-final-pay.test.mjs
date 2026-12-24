@@ -40,8 +40,10 @@ test("allows partial-month earned pay and applies earnings before deductions", (
  });
  assert.equal(result.gross_entitlement_piasters,"4000");
  assert.equal(result.net_pay_piasters,"0");
- assert.equal(result.deductions[0].uncollected_piasters,"0");
+ assert.equal(result.deductions[0].uncollected_piasters,"500");
  assert.equal(result.deductions_withheld_piasters,"4000");
+ assert.ok(BigInt(result.deductions_withheld_piasters)<=BigInt(result.gross_entitlement_piasters));
+ assert.ok(BigInt(result.deductions_withheld_piasters)<=BigInt(result.monthly_salary_piasters));
 });
 
 test("rejects unsafe numeric values and duplicate source ids", () => {
