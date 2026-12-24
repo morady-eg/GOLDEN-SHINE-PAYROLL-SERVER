@@ -1,8 +1,12 @@
-import {fromB64Url,type Env,type Session} from "./identity";
+import {fromB64Url,PASSWORD_ITERATIONS,type Env,type Session} from "./identity";
 const reply=(b:unknown,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 const uuid=()=>crypto.randomUUID(),now=()=>new Date().toISOString(),ROLES=["employee","general_supervisor","gm","deputy_accounts","ops_manager"];
 const b64=(b:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
-async function makePasswordRecord(p:string){const salt=b64(crypto.getRandomValues(new Uint8Array(16)).buffer);const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(p),"PBKDF2",false,["deriveBits"]);const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:fromB64Url(salt),iterations:100000},k,256);return {salt,hash:"pbkdf2-sha256$100000$"+b64(bits)};}
+async function makePasswordRecord(p:string){const salt=b64(crypto.getRandomValues(new Uint8Array(16)).buffer);const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(p),"PBKDF2",false,["deriveBits"]);const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:fromB64Url(salt),iterations:PASSWORD_ITERATIONS},k,256);return {salt,hash:`pbkdf2-sha256${PASSWORD_ITERATIONS}import {fromB64Url,PASSWORD_ITERATIONS,type Env,type Session} from "./identity";
+const reply=(b:unknown,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+const uuid=()=>crypto.randomUUID(),now=()=>new Date().toISOString(),ROLES=["employee","general_supervisor","gm","deputy_accounts","ops_manager"];
+const b64=(b:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
++b64(bits)};}
 async function read(r:Request){const declared=Number(r.headers.get("content-length")||0);if(declared>8192||!r.body)throw 0;const reader=r.body.getReader();const chunks:Uint8Array[]=[];let size=0;while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>8192){await reader.cancel();throw 0;}chunks.push(part.value);}const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}const x=JSON.parse(new TextDecoder().decode(bytes));if(!x||typeof x!=="object"||Array.isArray(x))throw 0;return x as Record<string,unknown>;}
 const idOk=(x:unknown):x is string=>typeof x==="string"&&/^[0-9a-f-]{36}$/i.test(x);
 const passOk=(x:unknown):x is string=>typeof x==="string"&&x.length>=12&&x.length<=128&&/[a-z]/.test(x)&&/[A-Z]/.test(x)&&/[0-9]/.test(x);
