@@ -88,7 +88,10 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_approved_final_pay_no_update",
       "trg_approved_final_pay_no_delete",
       "trg_approved_bonus_no_update",
-      "trg_approved_bonus_no_delete"
+      "trg_approved_bonus_no_delete",
+      "trg_deduction_beneficiary_self_decision",
+      "trg_weekly_rest_beneficiary_self_decision",
+      "trg_device_beneficiary_self_decision"
     ];
     for (const name of requiredTriggers) {
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();
