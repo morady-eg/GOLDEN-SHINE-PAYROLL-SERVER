@@ -13,7 +13,7 @@ concurrency:
 jobs:
   deploy-staging:
     # Manual dispatch is allowed only from reviewed main or this exact payroll-security PR branch.
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/payroll-security-invariants-20261224'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/payroll-security-invariants-20261224' || github.ref == 'refs/heads/fix/deputy-payroll-self-approval-20261224'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -54,6 +54,17 @@ jobs:
           npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0041_one_active_session_per_device.sql
           npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0042_cap_deductions_at_base_salary.sql
           npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0043_deputy_payroll_approval.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0044_block_deputy_self_approval.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0045_beneficiary_self_approval_guards.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0046_attendance_beneficiary_self_review_guard.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0047_attendance_review_immutable.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0048_weekly_rest_request_immutable.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0049_extra_shift_request_immutable.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0050_final_pay_application_is_not_approval.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0051_deduction_transition_allowlist.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0052_weekly_rest_metadata_and_audit.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0053_attendance_review_audit.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0054_device_decision_audit.sql
 
       - name: Deploy Worker to the fixed Staging target
         env:

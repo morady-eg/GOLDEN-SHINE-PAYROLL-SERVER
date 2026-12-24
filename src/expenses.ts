@@ -1,5 +1,5 @@
 import type { Env, Session } from "./identity";
-import { loadPermissions } from "./authorization";
+import { loadPermissions, isSelfApproval } from "./authorization";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -115,7 +115,7 @@ export async function decideDeduction(req:Request,env:Env,actor:Session):Promise
   if(decision==="handoff")return json({error:"FORBIDDEN"},403);
   if(row.status==="pending_supervisor")return json({error:"SUPERVISOR_REVIEW_REQUIRED"},409);
   if(row.status!=="pending_ops"&&!(decision==="cancel"&&row.status==="approved"))return json({error:"INVALID_STATE"},409);
-  if(row.created_by_user_id===actor.userId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
+  if(isSelfApproval(actor,row.employee_id,row.created_by_user_id))return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  }else return json({error:"FORBIDDEN"},403);
  const next=decision==="handoff"?"pending_ops":decision==="approve"?"approved":decision==="reject"?"rejected":"cancelled";
  const requestId=uuid(),at=now();

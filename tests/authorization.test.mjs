@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { effectivePermissions } from "../src/authorization.ts";
+import { effectivePermissions, adminRoutePermission, isSelfApproval } from "../src/authorization.ts";
 
 const perms=(role)=>new Set(effectivePermissions(role,[]));
 
@@ -47,4 +47,31 @@ test("Deputy Accounts receives payroll review, close-report, and approval only",
  assert.equal(deputy.has("payroll.approve"),true);
  assert.equal(deputy.has("payroll.calculate"),false);
  assert.equal(deputy.has("expenses.decide"),false);
+});
+
+test("Ops permission overrides are enforced for users, permissions, and devices administration",()=>{
+ const ops=(overrides=[])=>new Set(effectivePermissions("ops_manager",overrides));
+ for(const key of ["users.read","users.manage","permissions.read","devices.manage"]){
+  assert.equal(ops().has(key),true,`Ops default includes ${key}`);
+  assert.equal(ops([{permission_key:key,effect:"revoke"}]).has(key),false,`Ops revoke removes ${key}`);
+ }
+});
+
+test("admin routes declare the exact permission they require",()=>{
+ assert.equal(adminRoutePermission("GET","/admin/permissions/catalog"),"permissions.read");
+ assert.equal(adminRoutePermission("GET","/admin/users"),"users.read");
+ assert.equal(adminRoutePermission("POST","/admin/users"),"users.manage");
+ assert.equal(adminRoutePermission("POST","/admin/users/update"),"users.manage");
+ assert.equal(adminRoutePermission("GET","/admin/devices"),"devices.manage");
+ assert.equal(adminRoutePermission("POST","/admin/devices/decision"),"devices.manage");
+ assert.equal(adminRoutePermission("DELETE","/admin/users"),null);
+ assert.equal(adminRoutePermission("GET","/admin/unknown"),null);
+});
+
+test("self-approval guard rejects both request creators and employee beneficiaries",()=>{
+ const ops={userId:"ops-user",employeeId:"employee-ops"};
+ assert.equal(isSelfApproval(ops,"employee-other","ops-user"),true,"creator cannot decide own request");
+ assert.equal(isSelfApproval(ops,"employee-ops","supervisor-user"),true,"Ops cannot decide a request benefiting their own employee record");
+ assert.equal(isSelfApproval(ops,"employee-other","supervisor-user"),false,"Ops may decide another employee's request");
+ assert.equal(isSelfApproval({userId:"ops-user",employeeId:null},"employee-ops","supervisor-user"),false,"unlinked admin is not treated as an employee beneficiary");
 });

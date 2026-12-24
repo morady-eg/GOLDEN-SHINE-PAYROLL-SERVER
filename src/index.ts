@@ -1,5 +1,5 @@
 import { login, logout, requireSession, changePassword, listDevices, decideDevice, type Env } from "./identity";
-import { loadPermissions, PERMISSIONS } from "./authorization";
+import { loadPermissions, PERMISSIONS, adminRoutePermission } from "./authorization";
 import { listUsers, createUser, updateUser } from "./users";
 import { listEmployees } from "./employees";
 import { listSites, listJobs, saveSite, saveJob, saveEmployee } from "./organization";
@@ -87,6 +87,9 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="POST"&&url.pathname==="/admin/employees")return await saveEmployee(request,env,session,false);
   if(request.method==="POST"&&url.pathname==="/admin/employees/update")return await saveEmployee(request,env,session,true);
   if(session.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
+  const adminPermission=adminRoutePermission(request.method,url.pathname);
+  const adminPermissions=adminPermission?await loadPermissions(env,session):[];
+  if(adminPermission&&!adminPermissions.includes(adminPermission))return json({error:"FORBIDDEN"},403);
   if(request.method==="GET"&&url.pathname==="/admin/permissions/catalog")return json({permissions:PERMISSIONS});
   if(request.method==="GET"&&url.pathname==="/admin/users")return await listUsers(env);
   if(request.method==="POST"&&url.pathname==="/admin/users")return await createUser(request,env,session);

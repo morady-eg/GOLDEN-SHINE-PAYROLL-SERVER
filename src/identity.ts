@@ -1,3 +1,5 @@
+import { isSelfApproval } from "./authorization.ts";
+
 export interface Env { DB: D1Database }
 type User = {id:string;username:string;password_hash:string;password_salt:string;role:string;employee_id:string|null;is_active:number;token_version:number;must_change_password:number};
 export type Session = {userId:string;role:string;employeeId:string|null;mustChangePassword:boolean;tokenVersion:number};
@@ -96,17 +98,16 @@ export async function decideDevice(request:Request,env:Env,actor:Session):Promis
  const deviceId=typeof data.device_id==="string"?data.device_id:"";const decision=data.decision;
  if(!/^[0-9a-f-]{36}$/i.test(deviceId)||!["approve","block","unblock"].includes(String(decision)))return reply({error:"INVALID_REQUEST"},400);
  const device=await env.DB.prepare("SELECT d.id,d.user_id,d.status,u.employee_id FROM devices d JOIN users u ON u.id=d.user_id WHERE d.id=?").bind(deviceId).first<{id:string;user_id:string;status:string;employee_id:string|null}>();
- if(!device)return reply({error:"NOT_FOUND"},404);if(device.user_id===actor.userId||(actor.employeeId!==null&&device.employee_id===actor.employeeId))return reply({error:"SELF_APPROVAL_FORBIDDEN"},403);
+ if(!device)return reply({error:"NOT_FOUND"},404);if(isSelfApproval(actor,device.employee_id??"",device.user_id))return reply({error:"SELF_APPROVAL_FORBIDDEN"},403);
  if(decision==="approve"&&device.status!=="pending")return reply({error:"INVALID_STATE"},409);
  if(decision==="unblock"&&device.status!=="blocked")return reply({error:"INVALID_STATE"},409);
  if(decision==="block"&&device.status==="blocked")return reply({error:"INVALID_STATE"},409);
- const at=now();const status=decision==="block"?"blocked":"approved";const auditId=uuid();const requestId=uuid();
+ const at=now();const status=decision==="block"?"blocked":"approved";
  const update=decision==="block"
  ?env.DB.prepare("UPDATE devices SET status='blocked',blocked_by=?,blocked_at=? WHERE id=? AND status<>'blocked'").bind(actor.userId,at,deviceId)
  :env.DB.prepare("UPDATE devices SET status='approved',approved_by=?,approved_at=?,blocked_by=NULL,blocked_at=NULL WHERE id=? AND status=?").bind(actor.userId,at,deviceId,decision==="approve"?"pending":"blocked");
  const proofColumn=decision==="block"?"blocked_at":"approved_at";
  const results=await env.DB.batch([update,
- env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(auditId,actor.userId,actor.role,"device."+decision,"device",deviceId,JSON.stringify({status:device.status}),JSON.stringify({status}),requestId),
  env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM devices WHERE id=? AND status=? AND "+proofColumn+"=? AND "+(decision==="block"?"blocked_by":"approved_by")+"=?)").bind(at,deviceId,deviceId,status,at,actor.userId)]);
  if(!results[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
  return reply({ok:true,device_id:deviceId,status});

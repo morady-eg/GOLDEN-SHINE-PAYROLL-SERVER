@@ -22,7 +22,7 @@ async function applyMigration(path) {
     statement += line + "\n";
     const isTrigger = /^\s*CREATE\s+TRIGGER\b/i.test(statement.trim());
     if (isTrigger ? /\bEND;\s*$/.test(line.trim()) : /;\s*$/.test(line.trim())) {
-      await db.prepare(statement.trim()).run();
+      try { await db.prepare(statement.trim()).run(); } catch (error) { throw new Error(`Migration ${path} failed:\n${statement.trim()}\n${String(error)}`); }
       statement = "";
     }
   }
@@ -34,9 +34,12 @@ test("all repository migrations apply in order to a clean local D1 database", as
     const names = (await readdir(new URL("../migrations/", import.meta.url)))
       .filter(name => /^\d+_.+\.sql$/.test(name)).sort();
     assert.ok(names.length >= 40, `Expected complete migration chain, found ${names.length}`);
-    for (const name of names) await applyMigration(new URL("../migrations/" + name, import.meta.url));
+    for (const name of names) {
+      console.log("Applying migration:", name);
+      await applyMigration(new URL("../migrations/" + name, import.meta.url));
+    }
     // The three migrations executed by the manual Staging workflow must be safe to retry.
-    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql"]) {
+    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql","0044_block_deputy_self_approval.sql","0045_beneficiary_self_approval_guards.sql","0046_attendance_beneficiary_self_review_guard.sql","0047_attendance_review_immutable.sql","0048_weekly_rest_request_immutable.sql","0049_extra_shift_request_immutable.sql","0050_final_pay_application_is_not_approval.sql","0051_deduction_transition_allowlist.sql","0052_weekly_rest_metadata_and_audit.sql","0053_attendance_review_audit.sql","0054_device_decision_audit.sql"]) {
       await applyMigration(new URL("../migrations/" + name, import.meta.url));
     }
     const fk = await db.prepare("PRAGMA foreign_key_check").all();
@@ -59,6 +62,8 @@ test("all repository migrations apply in order to a clean local D1 database", as
     const deputyApprovalGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_payroll_period_approval_insert_guard'").first();
     assert.ok(deputyApprovalGuard, "Missing Deputy approval insert guard");
     assert.ok(deputyApprovalGuard.sql.includes("extra_shift_requests") && deputyApprovalGuard.sql.includes("pending_gs") && deputyApprovalGuard.sql.includes("pending_ops"), "Deputy approval must be blocked while extra-shift requests are pending");
+    const deputySelfApprovalGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_payroll_period_approval_no_self_approval'").first();
+    assert.ok(deputySelfApprovalGuard && deputySelfApprovalGuard.sql.includes("employee_id"), "Deputy approver must not be included in the payroll roster they approve");
     const removedDisbursementTable = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='payroll_manual_disbursements'").first();
     assert.equal(removedDisbursementTable, null, "Payroll must not track post-close employee payment/receipt");
     const requiredTriggers = [
@@ -86,7 +91,33 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_approved_final_pay_no_update",
       "trg_approved_final_pay_no_delete",
       "trg_approved_bonus_no_update",
-      "trg_approved_bonus_no_delete"
+      "trg_approved_bonus_no_delete",
+      "trg_deduction_beneficiary_self_decision",
+      "trg_deduction_decision_actor",
+      "trg_deduction_transition_allowlist",
+      "trg_weekly_rest_beneficiary_self_decision",
+      "trg_weekly_rest_identity_immutable",
+      "trg_weekly_rest_decided_no_update",
+      "trg_weekly_rest_request_no_delete",
+      "trg_weekly_rest_insert_metadata_guard",
+      "trg_weekly_rest_pending_metadata_guard",
+      "trg_weekly_rest_decision_metadata_guard",
+      "trg_weekly_rest_request_audit",
+      "trg_weekly_rest_decision_audit",
+      "trg_extra_shift_request_no_delete",
+      "trg_device_beneficiary_self_decision",
+      "trg_device_insert_guard",
+      "trg_device_request_audit",
+      "trg_device_decision_guard",
+      "trg_device_decision_audit",
+      "trg_attendance_beneficiary_self_review",
+      "trg_attendance_review_insert_metadata_guard",
+      "trg_attendance_review_transition_guard",
+      "trg_attendance_review_metadata_update_guard",
+      "trg_attendance_reviewed_row_no_update",
+      "trg_attendance_reviewed_row_no_delete",
+      "trg_attendance_review_decision_metadata_guard",
+      "trg_attendance_review_decision_audit"
     ];
     for (const name of requiredTriggers) {
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();

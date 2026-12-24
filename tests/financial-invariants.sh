@@ -39,6 +39,24 @@ assert_eq() {
   echo "PASS: $label"
 }
 
+expect_fail_any() {
+  local statement output expected
+  statement="$1"
+  shift
+  if output="$(sql "$statement" 2>&1)"; then
+    echo "FAIL: statement unexpectedly succeeded: $statement" >&2
+    exit 1
+  fi
+  for expected in "$@"; do
+    if grep -Fq "$expected" <<<"$output"; then
+      echo "PASS: rejected with $expected"
+      return
+    fi
+  done
+  echo "FAIL: statement failed for an unexpected reason: $output" >&2
+  exit 1
+}
+
 add_penalty_source() {
   sql "INSERT INTO penalty_requests(
     id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,
@@ -261,11 +279,11 @@ expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='ops',last_request_id='wrong-supervisor-0001'
 WHERE id='supervisor-flow';
 "
-expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
+expect_fail "DEDUCTION_TRANSITION_NOT_ALLOWED" "
 UPDATE deduction_ledger SET status='rejected',last_actor_user_id='sup_user',last_request_id='gs-reject-0001',decision_reason='Rejected by GS'
 WHERE id='supervisor-flow';
 "
-expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
+expect_fail "DEDUCTION_TRANSITION_NOT_ALLOWED" "
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='ops-early-approve-0001'
 WHERE id='supervisor-flow';
 "
@@ -330,7 +348,7 @@ INSERT INTO deduction_ledger(
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d1-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='approve-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='apply-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
-expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
+expect_fail "DEDUCTION_TRANSITION_NOT_ALLOWED" "
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='invalid-reopen-0001' WHERE id='d1';
 "
 expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
@@ -357,9 +375,18 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('self-approval','p3','pe3','emp','expense','expense','self-exp',100,'pending_ops','ops','self-create-0001');
 "
-expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
+# A beneficiary-linked Ops decision must fail closed. The transition allowlist
+# may reject the attempted edge before the beneficiary guard, so assert the
+# persisted state as well as the failed write rather than depending on trigger order.
+expect_fail_any "
 UPDATE deduction_ledger
 SET status='approved',last_actor_user_id='ops',last_request_id='self-approve-0001',updated_at=CURRENT_TIMESTAMP
+WHERE id='self-approval';
+" "SELF_APPROVAL_FORBIDDEN" "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID"
+assert_eq "SELECT status FROM deduction_ledger WHERE id='self-approval';" "pending_ops" "self-approval attempt leaves deduction pending"
+expect_fail "DEDUCTION_TRANSITION_NOT_ALLOWED" "
+UPDATE deduction_ledger
+SET status='applied',last_actor_user_id='ops',last_request_id='skip-approval-0001',updated_at=CURRENT_TIMESTAMP
 WHERE id='self-approval';
 "
 
@@ -559,7 +586,49 @@ VALUES('expense-late-cap-ledger','p2','pe2','emp','expense','expense','expense-l
 "
 assert_eq "SELECT amount_piasters FROM deduction_ledger WHERE id='expense-late-cap-ledger';" "11987" "expense request may exceed base pay before final allocation"
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='forward-late-cap-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
+sql "UPDATE users SET role='ops_manager' WHERE id='cap_employee_user';"
+sql "INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,clock_in_at,clock_out_at,status,late_minutes) VALUES('self-review-att','cap_emp','2098-01-01','shift-1','09:00','17:00',15,'site','2098-01-01T09:00:00Z','2098-01-01T17:00:00Z','pending_review',0);"
+expect_fail "ATTENDANCE_REVIEW_METADATA_FORBIDDEN" "UPDATE attendance_days SET reviewed_by='ops',reviewed_at=CURRENT_TIMESTAMP WHERE id='self-review-att';"
+expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE attendance_days SET status='accepted',reviewed_by='cap_employee_user',reviewed_at='2099-01-01T00:00:00.000Z',updated_at='2099-01-01T00:00:00.000Z' WHERE id='self-review-att';"
+expect_fail "ATTENDANCE_REVIEW_METADATA_FORBIDDEN" "INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,status,late_minutes,reviewed_by,reviewed_at) VALUES('forged-review-att','cap_emp','2098-01-02','shift-1','09:00','17:00',15,'site','accepted',0,'ops',CURRENT_TIMESTAMP);"
+sql "INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,clock_in_at,clock_out_at,status,late_minutes) VALUES('reviewed-att','cap_emp','2098-01-03','shift-1','09:00','17:00',15,'site','2098-01-03T09:00:00Z','2098-01-03T17:00:00Z','pending_review',0);"
+sql "UPDATE attendance_days SET status='accepted',reviewed_by='ops',reviewed_at='2099-01-01T00:00:00.000Z',updated_at='2099-01-01T00:00:00.000Z' WHERE id='reviewed-att';"
+expect_fail "ATTENDANCE_REVIEW_IMMUTABLE" "UPDATE attendance_days SET status='rejected' WHERE id='reviewed-att';"
+expect_fail "ATTENDANCE_REVIEW_IMMUTABLE" "UPDATE attendance_days SET reviewed_by='cap_employee_user' WHERE id='reviewed-att';"
+expect_fail "ATTENDANCE_REVIEW_IMMUTABLE" "DELETE FROM attendance_days WHERE id='reviewed-att';"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='attendance' AND target_id='reviewed-att' AND action='attendance.accept';" "1" "attendance review decision is audited by D1 trigger"
+sql "INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,clock_in_at,clock_out_at,status,late_minutes) VALUES('rejected-att','cap_emp','2098-01-04','shift-1','09:00','17:00',15,'site','2098-01-04T09:00:00Z','2098-01-04T17:00:00Z','pending_review',0);"
+expect_fail "ATTENDANCE_REVIEW_METADATA_INVALID" "UPDATE attendance_days SET status='rejected',reviewed_by='ops',reviewed_at='2099-01-01T00:00:00.000Z',updated_at='2099-01-01T00:00:00.000Z',review_reason=NULL WHERE id='rejected-att';"
+expect_fail_any "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='cap_employee_user',last_request_id='self-beneficiary-deduction-0001',decision_reason='Ops self beneficiary test',updated_at=CURRENT_TIMESTAMP WHERE id='penalty-v2-ledger';" "SELF_APPROVAL_FORBIDDEN" "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID"
+assert_eq "SELECT status FROM deduction_ledger WHERE id='penalty-v2-ledger';" "pending_ops" "beneficiary-linked Ops cannot decide their own deduction"
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-late-cap-0002',decision_reason='Ops rejected test request',updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
+sql "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status) VALUES('self-rest','cap_emp','2026-12-28','2026-12-28','sup_user','general_supervisor','pending_ops');"
+expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE weekly_rest_requests SET status='approved',decided_by_user_id='cap_employee_user',decided_at='2099-01-01T00:00:00.000Z',updated_at='2099-01-01T00:00:00.000Z' WHERE id='self-rest';"
+# Weekly-rest requests keep their identity from creation and become immutable after Ops decides.
+sql "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status) VALUES('immutable-rest','emp','2026-12-29','2026-12-28','employee_user','employee','pending_ops');"
+expect_fail "WEEKLY_REST_PENDING_METADATA_IMMUTABLE" "UPDATE weekly_rest_requests SET decision_reason='forged while pending' WHERE id='immutable-rest';"
+expect_fail "WEEKLY_REST_PENDING_METADATA_IMMUTABLE" "UPDATE weekly_rest_requests SET updated_at='2099-01-01T00:00:00.000Z' WHERE id='immutable-rest';"
+expect_fail "WEEKLY_REST_REQUEST_METADATA_INVALID" "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,decision_reason) VALUES('forged-rest-reason','emp','2027-01-07','2027-01-04','employee_user','employee','pending_ops','fake decision');"
+sql "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status) VALUES('bad-rest-reject','emp','2027-01-06','2027-01-04','employee_user','employee','pending_ops');"
+expect_fail "WEEKLY_REST_DECISION_METADATA_INVALID" "UPDATE weekly_rest_requests SET status='rejected',decision_reason=NULL,decided_by_user_id='ops',decided_at='2099-01-01T00:00:00.000Z',updated_at='2099-01-01T00:00:00.000Z' WHERE id='bad-rest-reject';"
+expect_fail "WEEKLY_REST_REQUEST_IDENTITY_IMMUTABLE" "UPDATE weekly_rest_requests SET employee_id='cap_emp' WHERE id='immutable-rest';"
+sql "UPDATE weekly_rest_requests SET status='approved',decided_by_user_id='ops',decided_at='2099-01-01T00:00:00.000Z',updated_at='2099-01-01T00:00:00.000Z' WHERE id='immutable-rest';"
+expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "UPDATE weekly_rest_requests SET rest_date='2026-12-30' WHERE id='immutable-rest';"
+expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "UPDATE weekly_rest_requests SET decision_reason='rewritten after approval' WHERE id='immutable-rest';"
+expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "DELETE FROM weekly_rest_requests WHERE id='immutable-rest';"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='weekly_rest' AND target_id='immutable-rest';" "2" "weekly rest request and Ops decision are audited by D1 triggers"
+
+sql "INSERT INTO devices(id,user_id,device_fingerprint_hash,status) VALUES('audit-device','employee_user',lower(hex(randomblob(32))),'pending');"
+sql "UPDATE devices SET status='approved',approved_by='ops',approved_at='2099-01-01T00:00:00.000Z' WHERE id='audit-device';"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='device' AND target_id='audit-device' AND action='device.approve';" "1" "device approval is audited by D1 trigger"
+sql "UPDATE devices SET status='blocked',blocked_by='ops',blocked_at='2099-01-02T00:00:00.000Z' WHERE id='audit-device';"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='device' AND target_id='audit-device' AND action='device.block';" "1" "device block is audited by D1 trigger"
+sql "UPDATE devices SET status='approved',approved_by='ops',approved_at='2099-01-03T00:00:00.000Z',blocked_by=NULL,blocked_at=NULL WHERE id='audit-device';"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='device' AND target_id='audit-device' AND action='device.unblock';" "1" "device unblock is audited by D1 trigger"
+expect_fail "DEVICE_TRANSITION_ACTOR_OR_STATE_INVALID" "UPDATE devices SET device_fingerprint_hash=lower(hex(randomblob(32))) WHERE id='audit-device';"
+sql "INSERT INTO devices(id,user_id,device_fingerprint_hash,status) VALUES('self-device','cap_employee_user',lower(hex(randomblob(32))),'pending');"
+expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE devices SET status='approved',approved_by='cap_employee_user',approved_at=CURRENT_TIMESTAMP WHERE id='self-device';"
+sql "UPDATE users SET role='employee' WHERE id='cap_employee_user';"
 expect_fail "PAYROLL_LATENESS_RESERVATION_IMMUTABLE" "UPDATE payroll_lateness_reservations SET amount_piasters=0 WHERE id='late-res-pe2';"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_lateness_reservations' AND target_id='late-res-pe2';" "1" "lateness reservation is audited"
 expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "
@@ -659,6 +728,12 @@ INSERT INTO payroll_final_pay_snapshots(
 expect_fail "PAYROLL_DEPUTY_APPROVAL_REQUIRED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-no-approval-0001' WHERE id='p2';
 "
+sql "UPDATE users SET role='deputy_accounts' WHERE id='employee_user';"
+expect_fail "PAYROLL_SELF_APPROVAL_FORBIDDEN" "
+INSERT INTO payroll_period_approvals(id,payroll_period_id,approved_by_user_id,approved_at,approval_hash,request_id)
+VALUES('approval-p2-self','p2','employee_user',CURRENT_TIMESTAMP,lower(printf('%064d',1)),'deputy-self-approval-0001');
+"
+sql "UPDATE users SET role='employee' WHERE id='employee_user';"
 sql "
 INSERT INTO payroll_period_approvals(id,payroll_period_id,approved_by_user_id,approved_at,approval_hash,request_id)
 VALUES('approval-p2','p2','deputy',CURRENT_TIMESTAMP,lower(printf('%064d',1)),'deputy-approval-p2-0001');
@@ -785,6 +860,8 @@ VALUES('app-duplicate-earning','p1','pe1','emp','extra_shift','app-req-employee'
 expect_fail "EXTRA_SHIFT_TRANSITION_ACTOR_OR_PRICE_INVALID" "
 UPDATE extra_shift_requests SET amount_piasters=900 WHERE id='app-req-employee';
 "
+expect_fail "EXTRA_SHIFT_REQUEST_IMMUTABLE" "DELETE FROM extra_shift_requests WHERE id='app-req-employee';"
+assert_eq "SELECT COUNT(*) FROM payroll_earnings WHERE earning_type='extra_shift' AND source_id='app-req-employee';" "1" "approved application earning remains after source deletion is rejected"
 
 # GS-created-on-behalf requests carry automatic administrative confirmation, but still need Ops approval.
 sql "
