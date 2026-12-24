@@ -12,8 +12,8 @@ const mf=new Miniflare({workers:[{config:{
 const db=await mf.getD1Database("DB"),env={DB:db};
 const ops={userId:"ops-user",role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1};
 const deputy={...ops,userId:"deputy-user",role:"deputy_accounts"};
-const period="period-final-0001",employee="employee-final-0001",pe="period-employee-final-0001";
-const calc="calculation-final-0001",late="lateness-final-0001";
+const period="10000000-0000-4000-8000-000000000101",employee="20000000-0000-4000-8000-000000000101",pe="30000000-0000-4000-8000-000000000101";
+const calc="40000000-0000-4000-8000-000000000101",late="50000000-0000-4000-8000-000000000101";
 const sha=async s=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,"0")).join("");
 const req=(key,ids=[employee])=>new Request("https://local.test/admin/payroll-periods/final-pay",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,employee_ids:ids,idempotency_key:key})});
 const result=async r=>({status:r.status,body:await r.json()});
