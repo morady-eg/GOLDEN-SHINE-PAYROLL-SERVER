@@ -157,3 +157,8 @@ These are blockers, not optional polish:
 - The reconciliation endpoint no longer uses SQLite `SUM()` for monetary totals. It reads integer-piastre values as decimal strings and aggregates them with JavaScript `BigInt`, avoiding SQLite 64-bit aggregate overflow and floating-point loss.
 - It inspects immutable attendance snapshots embedded in day calculations and reports actual late minutes, chargeable late minutes, late-attendance days and the monthly per-employee lateness deduction total. The amount is calculated for reconciliation only; it is not yet applied to an immutable final-pay result or deduction cap.
 - The report explicitly identifies bonus, extra-shift and payroll-carryover sources as not implemented. These are blockers, not assumed zero values. The final net-pay result remains unavailable.
+
+
+### Lateness eligibility and source integrity
+- Rejected attendance is an unpaid absence and is excluded from lateness-minute and lateness-money totals, preventing a second deduction for the same rejected day. Only accepted attendance contributes lateness deductions; unresolved attendance cannot be used for payroll calculation.
+- Reconciliation verifies each immutable day-calculation source JSON against its stored SHA-256 hash before reading salary or attendance values. Missing/invalid lateness counters fail closed rather than being treated as zero.
