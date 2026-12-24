@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS payroll_day_calculations (
  base_pay_piasters INTEGER NOT NULL CHECK(typeof(base_pay_piasters)='integer' AND base_pay_piasters>=0),
  source_hash TEXT NOT NULL CHECK(length(source_hash)=64),
  source_snapshot_json TEXT NOT NULL CHECK(json_valid(source_snapshot_json)),
- calculation_version TEXT NOT NULL CHECK(calculation_version='payable-days-v2'),
+ calculation_version TEXT NOT NULL CHECK(calculation_version='payable-days-v3'),
  created_by_user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
  request_id TEXT NOT NULL CHECK(length(trim(request_id))>=8),
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
