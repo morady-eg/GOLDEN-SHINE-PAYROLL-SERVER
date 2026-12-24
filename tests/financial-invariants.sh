@@ -138,6 +138,36 @@ VALUES('gs-expense','pe1','emp',100,'Unauthorized source','sup_user','gs-expense
 "
 expect_fail "EXPENSE_SOURCE_IMMUTABLE" "UPDATE expense_requests SET amount_piasters=1 WHERE id='exp-1';"
 expect_fail "EXPENSE_SOURCE_IMMUTABLE" "DELETE FROM expense_requests WHERE id='exp-1';"
+expect_fail "PENALTY_RULE_OPS_OR_OVERLAP_INVALID" "
+INSERT INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,created_by_user_id,request_id)
+VALUES('rule-gs','RULE-GS',1,'Unauthorized rule',100,'2026-01-01','sup_user','rule-gs-create-0001');
+"
+expect_fail "PENALTY_RULE_OPS_OR_OVERLAP_INVALID" "
+INSERT INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,created_by_user_id,request_id)
+VALUES('rule-overlap','RULE-1',2,'Overlapping rule',2,'2026-02-01','ops','rule-overlap-0001');
+"
+expect_fail "PENALTY_RULE_IMMUTABLE" "UPDATE penalty_rules SET amount_piasters=2 WHERE id='rule-1';"
+expect_fail "PENALTY_RULE_IMMUTABLE" "DELETE FROM penalty_rules WHERE id='rule-1';"
+expect_fail "PENALTY_SOURCE_ACTOR_SCOPE_RULE_OR_PERIOD_INVALID" "
+INSERT INTO penalty_requests(id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,amount_piasters,incident_date,reason,created_by_user_id,request_id)
+VALUES('employee-penalty','pe1','emp','rule-100','RULE-100',1,100,'2026-01-10','Employee cannot propose penalty','employee_user','employee-penalty-0001');
+"
+expect_fail "PENALTY_SOURCE_ACTOR_SCOPE_RULE_OR_PERIOD_INVALID" "
+INSERT INTO penalty_requests(id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,amount_piasters,incident_date,reason,created_by_user_id,request_id)
+VALUES('wrong-employee-penalty','pe1','report_emp','rule-100','RULE-100',1,100,'2026-01-10','Not a direct report','sup_user','wrong-employee-penalty-0001');
+"
+expect_fail "PENALTY_SOURCE_ACTOR_SCOPE_RULE_OR_PERIOD_INVALID" "
+INSERT INTO penalty_requests(id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,amount_piasters,incident_date,reason,created_by_user_id,request_id)
+VALUES('forged-penalty-amount','pe1','emp','rule-100','RULE-100',1,999,'2026-01-10','Forged amount','sup_user','forged-penalty-amount-0001');
+"
+expect_fail "PENALTY_SOURCE_ACTOR_SCOPE_RULE_OR_PERIOD_INVALID" "
+INSERT INTO penalty_requests(id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,amount_piasters,incident_date,reason,created_by_user_id,request_id)
+VALUES('wrong-month-penalty','pe1','emp','rule-100','RULE-100',1,100,'2026-02-10','Wrong payroll month','sup_user','wrong-month-penalty-0001');
+"
+expect_fail "PENALTY_SOURCE_IMMUTABLE" "UPDATE penalty_requests SET amount_piasters=1 WHERE id='pen-1';"
+expect_fail "PENALTY_SOURCE_IMMUTABLE" "DELETE FROM penalty_requests WHERE id='pen-1';"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='penalty_rules';" "4" "penalty rule versions are audited"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='penalty_requests';" "5" "penalty proposals are audited"
 
 expect_fail "SALARY_HISTORY_OPS_ONLY_OR_NON_MONOTONIC" "
 INSERT INTO employee_salary_history(
