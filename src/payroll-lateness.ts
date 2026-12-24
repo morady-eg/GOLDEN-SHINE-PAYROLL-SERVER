@@ -6,7 +6,7 @@
 export const PAYROLL_GRACE_MINUTES = 15;
 
 export type LatenessResult =
-  | { ready: true; actual_late_minutes: number; chargeable_late_minutes: number }
+  | { ready: true; actual_late_minutes: number | null; chargeable_late_minutes: number }
   | { ready: false; reason: "INVALID_INPUT" | "LEGACY_LATENESS_AMBIGUOUS" };
 
 export function deriveChargeableLateMinutes(
@@ -26,12 +26,13 @@ export function deriveChargeableLateMinutes(
     return { ready: false, reason: "LEGACY_LATENESS_AMBIGUOUS" };
   }
 
+  // A zero excess only proves that lateness did not exceed the captured
+  // shift grace; the exact clock-in delay inside that grace is not stored.
+  if (lateMinutesAfterGrace === 0) {
+    return { ready: true, actual_late_minutes: null, chargeable_late_minutes: 0 };
+  }
+
   const actual = lateMinutesAfterGrace + capturedGraceMinutes;
   if (!Number.isSafeInteger(actual)) return { ready: false, reason: "INVALID_INPUT" };
-
-  return {
-    ready: true,
-    actual_late_minutes: actual,
-    chargeable_late_minutes: actual > PAYROLL_GRACE_MINUTES ? actual : 0
-  };
+  return { ready: true, actual_late_minutes: actual, chargeable_late_minutes: actual > PAYROLL_GRACE_MINUTES ? actual : 0 };
 }
