@@ -17,7 +17,10 @@ const fingerprint = "golden-shine-device-fingerprint-001";
 const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 async function passwordHash(password,salt) {
  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
- const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:new TextEncoder().encode(salt),iterations:100000},key,256);
+ const normalized=salt.replace(/-/g,"+").replace(/_/g,"/");
+ const padded=normalized+"=".repeat((4-normalized.length%4)%4);
+ const saltBytes=Uint8Array.from(atob(padded),c=>c.charCodeAt(0));
+ const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:saltBytes,iterations:100000},key,256);
  return "pbkdf2-sha256$100000$"+b64(bits);
 }
 const request=(path,body,ip="198.51.100.10")=>new Request("https://local.test"+path,{
@@ -45,7 +48,7 @@ async function applyMigration(path) {
 before(async()=>{
  const names=(await readdir(new URL("../migrations/",import.meta.url))).filter(n=>/^\d+_.+\.sql$/.test(n)).sort();
  for(const name of names)await applyMigration(new URL("../migrations/"+name,import.meta.url));
- const salt="identity-test-salt-001";
+ const salt=b64(new TextEncoder().encode("identity-test-salt-001"));
  const hash=await passwordHash("CorrectHorse9Battery",salt);
  await db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,is_active,token_version,must_change_password) VALUES(?,?,?,?, 'ops_manager',1,1,0),(?,?,?,?, 'ops_manager',1,1,0)")
   .bind(uid(1),"ops.one",hash,salt,uid(2),"ops.two",hash,salt).run();
