@@ -111,7 +111,7 @@ WHEN NEW.status IN ('pending_supervisor','pending_ops','approved','applied')
    WHERE pe.id=NEW.payroll_period_employee_id AND pe.employee_id=NEW.employee_id
     AND pe.payroll_period_id=NEW.payroll_period_id)
  )
-BEGIN SELECT RAISE(ABORT,'DEDUCTION_CAP_OR_LATENESS_RESERVATION_OR_PERIOD_CLOSED'); END;
+BEGIN SELECT RAISE(ABORT,'DEDUCTION_CAP_OR_PERIOD_CLOSED'); END;
 
 DROP TRIGGER IF EXISTS trg_deduction_cap_update;
 CREATE TRIGGER trg_deduction_cap_update
@@ -159,7 +159,7 @@ WHEN (
    )
   )
 )
-BEGIN SELECT RAISE(ABORT,'DEDUCTION_IMMUTABLE_OR_CAP_OR_LATENESS_RESERVATION_OR_PERIOD_CLOSED'); END;
+BEGIN SELECT RAISE(ABORT,'DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED'); END;
 
 -- Do not close a structurally complete month until every roster employee has
 -- a ready, immutable lateness reservation.
