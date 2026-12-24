@@ -305,12 +305,13 @@ INSERT INTO deduction_ledger(
 ) VALUES('forged-penalty','p-cap','pe-cap','cap_emp','penalty','penalty','pen-1',3000,'pending_ops','sup_user','penalty-source-pen-1');
 "
 
-expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
+sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('over-cap','p-cap','pe-cap','cap_emp','penalty','penalty','pen-1',3001,'pending_ops','sup_user','penalty-source-pen-1');
 "
+assert_eq "SELECT amount_piasters FROM deduction_ledger WHERE id='over-cap';" "3001" "deduction request above base salary is retained for earned-pay allocation"
 sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
@@ -549,10 +550,12 @@ WHERE payroll_period_employee_id='pe2' AND request_id='payroll-calc-pe2-0001';
 "
 expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "UPDATE attendance_days SET status='rejected' WHERE id='calc-att';"
 add_expense_source 'expense-late-cap' 'pe2' 'emp' 11987 'employee_user' 'expense-late-cap-0001'
-expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
+sql "
 INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id)
 VALUES('expense-late-cap-ledger','p2','pe2','emp','expense','expense','expense-late-cap',11987,'pending_supervisor','employee_user','expense-late-cap-0001');
 "
+assert_eq "SELECT amount_piasters FROM deduction_ledger WHERE id='expense-late-cap-ledger';" "11987" "expense request may exceed base pay before final allocation"
+sql "UPDATE deduction_ledger SET status='cancelled',last_actor_user_id='ops',last_request_id='cancel-late-cap-0001',decision_reason='Test request cancelled',updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
 expect_fail "PAYROLL_LATENESS_RESERVATION_IMMUTABLE" "UPDATE payroll_lateness_reservations SET amount_piasters=0 WHERE id='late-res-pe2';"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_lateness_reservations' AND target_id='late-res-pe2';" "1" "lateness reservation is audited"
 expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "
@@ -566,10 +569,16 @@ VALUES('assign-emp-feb','emp','2026-02-15','ops','close-after-calc-0001');
 expect_fail "PAYROLL_ROSTER_COVERAGE_INCOMPLETE" "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p1-0002' WHERE id='p1';"
 expect_fail "PAYROLL_APPROVED_DEDUCTIONS_NOT_APPLIED" "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-approved-0001' WHERE id='p2';"
 sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='apply-d7-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d7';"
-expect_fail "PAYROLL_FINAL_PAY_ENGINE_NOT_IMPLEMENTED" "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0002' WHERE id='p2';"
-# Simulate the later final-pay result gate being satisfied only for the legacy
-# closed-period immutability test below; production keeps this fail-closed trigger.
-sql "DROP TRIGGER trg_payroll_period_close_requires_final_pay_engine; UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-test-0001' WHERE id='p2';"
+expect_fail "PAYROLL_FINAL_PAY_SNAPSHOTS_INCOMPLETE" "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0002' WHERE id='p2';"
+sql "
+INSERT INTO payroll_final_pay_snapshots(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,base_pay_piasters,earnings_total_piasters,
+ gross_entitlement_piasters,deductions_requested_piasters,deductions_withheld_piasters,
+ deductions_uncollected_piasters,net_pay_piasters,source_hash,calculation_json,created_by_user_id,request_id
+) VALUES('final-pe2','p2','pe2','emp',12000,0,12000,14,14,0,11986,lower(printf('%064d',0)),
+ json_object('allocation_policy','penalty_then_lateness_then_expense','net_pay_piasters','11986'),'ops','final-pay-pe2-0001');
+"
+sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-test-0001' WHERE id='p2';"
 expect_fail "SALARY_HISTORY_PERIOD_IMMUTABLE" "
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('salary-rewrite-closed','emp','2026-02-15',13000,'ops','salary-rewrite-closed-0001');
