@@ -18,6 +18,7 @@ function run(args) {
     cwd: new URL("..", import.meta.url),
     encoding: "utf8",
     stdio: ["inherit", "pipe", "inherit"],
+    shell: process.platform === "win32",
   });
 }
 function walk(value, predicate) {
