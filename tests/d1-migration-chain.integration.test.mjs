@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { Miniflare } from "miniflare";
 import { listGeneralSupervisorAssignments, mutateGeneralSupervisorAssignment } from "../src/supervisor-assignments.ts";
 
@@ -68,8 +68,6 @@ test("all repository migrations apply in order to a clean local D1 database", as
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();
       assert.ok(row, "Missing close guard trigger after migrations: " + name);
     }
-  } finally {
-    await mf.dispose();
   }
 });
 
@@ -133,3 +131,5 @@ test("general supervisors are site-independent and see only explicit cross-site 
   const listed = await listGeneralSupervisorAssignments(env, opsSession);
   assert.equal(listed.status, 200);
 });
+
+after(async () => { await mf.dispose(); });
