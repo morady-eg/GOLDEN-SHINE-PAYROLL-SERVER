@@ -2,7 +2,7 @@
 
 Cloudflare Workers + D1 + TypeScript implementation of the Golden Shine payroll backend.
 
-**Safety status:** development only. The existing production backend remains authoritative. No remote D1 database or Worker has been changed or deployed. The open pull request must not be merged or deployed until the outstanding D1 integration/concurrency validation and release review are complete.
+**Safety status:** isolated staging only. The existing production backend remains authoritative. A dedicated remote staging D1 database (`golden-shine-payroll-staging-20261224`) and a separate staging Worker are provisioned and deployed; the Worker is bound only to that staging database. Production D1 and production Workers have not been changed. The staging database currently contains no test users, employees, payroll periods, or financial records. The open pull request must not be merged or deployed to production until remote end-to-end validation and release review are complete.
 
 ## Current implementation
 
@@ -40,7 +40,7 @@ Apply migrations `0001` through `0040` in numeric order to a disposable local D1
 - `bash tests/financial-invariants.sh`
 - `npm run test:d1` (local Miniflare D1 runtime tests; no remote database)
 
-CI runs TypeScript checks, Node unit tests, local Miniflare D1 runtime tests, and SQLite migration/financial-invariant tests. The D1 runtime tests currently use focused test schemas and selected migrations; they do not prove that the entire production migration chain and deployed Worker operate correctly against a separately provisioned Cloudflare D1 database. Remote staging validation, full-schema D1 migration execution, D1 batch rollback under failure, real concurrent duplicate requests, Worker-to-D1 binding verification and end-to-end payroll parity remain release blockers.
+CI runs TypeScript checks, Node unit tests, local Miniflare D1 runtime tests, and SQLite migration/financial-invariant tests. The D1 runtime tests currently use focused test schemas and selected migrations; they do not prove that the entire production migration chain and deployed Worker operate correctly against the remote staging database. The staging Worker health endpoint has returned HTTP 200, and its deployed D1 binding has been verified to point only to the isolated staging database. The staging database schema has been provisioned, but the end-to-end payroll workflow has not yet been exercised with authenticated synthetic users and employees. Remote transactional rollback under failure, real concurrent duplicate requests against the remote staging D1, and end-to-end payroll parity remain release blockers.
 
 ## Repository layout
 
@@ -49,4 +49,4 @@ CI runs TypeScript checks, Node unit tests, local Miniflare D1 runtime tests, an
 - `src/`: Worker handlers and payroll logic.
 - `tests/`: unit tests and SQLite financial invariants.
 
-No production deployment or remote Cloudflare resource changes are part of this development work.
+An isolated staging Worker and staging D1 database are deployed for validation. No production deployment or production Cloudflare resource changes are part of this work.
