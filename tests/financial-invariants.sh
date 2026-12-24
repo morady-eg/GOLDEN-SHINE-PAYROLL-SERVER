@@ -63,12 +63,25 @@ INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
 VALUES('emp','E1','Employee','job','site');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('employee_user','employee','x','x','employee','emp',1);
+INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
+VALUES('supemp','S1','Supervisor','job','site');
+INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
+VALUES('sup_user','supervisor','x','x','general_supervisor','supemp',1);
+INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_employee_id)
+VALUES('report_emp','E2','Report','job','site','supemp');
+INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
+VALUES('report_user','report','x','x','employee','report_emp',1);
 
 INSERT INTO payroll_periods(id,month_key,created_by_user_id)
 VALUES('p1','2026-01','ops');
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
 ) VALUES('pe1','p1','emp',10000,'{}','salary-v1');
+"
+sql "
+INSERT INTO payroll_period_employees(
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
+) VALUES('pe-report','p1','report_emp',10000,'{}','salary-v1');
 "
 
 expect_fail "DEDUCTION_MUST_START_PENDING_ACTIVE_ACTOR" "
@@ -77,6 +90,20 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('bad-approved','p1','pe1','emp','expense','expense','x',100,'approved','ops','test-request-0001');
 "
+sql "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('supervisor-flow','p1','pe-report','report_emp','expense','expense','sup-exp',100,'pending_supervisor','report_user','supervisor-create-0001');
+"
+expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
+UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='ops',last_request_id='wrong-supervisor-0001'
+WHERE id='supervisor-flow';
+"
+sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='supervisor-handoff-0001',updated_at=CURRENT_TIMESTAMP WHERE id='supervisor-flow';"
+sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='supervisor-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='supervisor-flow';"
+assert_eq "SELECT COUNT(*) FROM deduction_approval_events WHERE deduction_id='supervisor-flow';" "3" "supervisor handoff and ops approval are both audited"
+
 
 expect_fail "CHECK constraint failed" "
 INSERT INTO deduction_ledger(
