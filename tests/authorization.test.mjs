@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { effectivePermissions } from "../src/authorization.ts";
+
+const perms=(role)=>new Set(effectivePermissions(role,[]));
+
+test("Ops alone can manage application prices and bonus awards",()=>{
+ const ops=perms("ops_manager"),gm=perms("gm"),deputy=perms("deputy_accounts");
+ assert.equal(ops.has("extra_shifts.manage"),true);
+ assert.equal(ops.has("bonuses.manage"),true);
+ assert.equal(gm.has("extra_shifts.manage"),false);
+ assert.equal(gm.has("bonuses.manage"),false);
+ assert.equal(deputy.has("extra_shifts.manage"),false);
+ assert.equal(deputy.has("bonuses.manage"),false);
+});
+
+test("GS can confirm but cannot set prices or award bonuses",()=>{
+ const gs=perms("general_supervisor");
+ assert.equal(gs.has("extra_shifts.confirm"),true);
+ assert.equal(gs.has("extra_shifts.manage"),false);
+ assert.equal(gs.has("bonuses.manage"),false);
+});
+
+test("employee can request and read only own application/bonus views",()=>{
+ const employee=perms("employee");
+ assert.equal(employee.has("extra_shifts.request"),true);
+ assert.equal(employee.has("extra_shifts.read"),true);
+ assert.equal(employee.has("bonuses.read"),true);
+ assert.equal(employee.has("extra_shifts.confirm"),false);
+ assert.equal(employee.has("bonuses.manage"),false);
+});
