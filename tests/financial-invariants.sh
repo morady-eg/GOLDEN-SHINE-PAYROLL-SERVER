@@ -477,6 +477,37 @@ sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last
 sql "INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id) VALUES('d7','p2','pe2','emp','expense','expense','exp-7',1,'pending_supervisor','employee_user','test-request-0012');"
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d7-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d7';"
 sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='approve-d7-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d7';"
+# Shift assignment snapshots are immutable and survive later shift edits.
+assert_eq "SELECT start_time_snapshot||'|'||end_time_snapshot||'|'||grace_minutes_snapshot FROM employee_shift_assignments WHERE id='assign-emp';" "09:00|17:00|15" "shift assignment captures the original shift definition"
+sql "UPDATE shifts SET start_time='10:00',end_time='18:00',grace_minutes=30 WHERE id='shift-1';"
+assert_eq "SELECT start_time_snapshot||'|'||end_time_snapshot||'|'||grace_minutes_snapshot FROM employee_shift_assignments WHERE id='assign-emp';" "09:00|17:00|15" "later shift edits do not rewrite historical assignment"
+assert_eq "SELECT site_id_snapshot||'|'||timezone_snapshot FROM employee_shift_assignments WHERE id='assign-emp';" "site|Africa/Cairo" "assignment captures historical site and timezone"
+assert_eq "SELECT snapshot_provenance FROM employee_shift_assignments WHERE id='assign-emp';" "captured_at_assignment" "new shift assignment has verifiable capture provenance"
+assert_eq "SELECT dflt_value FROM pragma_table_info('employee_shift_assignments') WHERE name='snapshot_provenance';" "'legacy_backfill'" "pre-migration assignments are explicitly marked unverified"
+sql "UPDATE sites SET timezone='Asia/Riyadh' WHERE id='site';"
+assert_eq "SELECT timezone_snapshot FROM employee_shift_assignments WHERE id='assign-emp';" "Africa/Cairo" "later site timezone edits do not rewrite assignment timezone"
+sql "UPDATE sites SET timezone='Africa/Cairo' WHERE id='site';"
+expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "UPDATE employee_shift_assignments SET end_time_snapshot='19:00' WHERE id='assign-emp';"
+expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "DELETE FROM employee_shift_assignments WHERE id='assign-emp';"
+sql "
+INSERT INTO employee_shift_assignment_closures(assignment_id,employee_id,effective_to,created_by_user_id,request_id)
+VALUES('assign-emp','emp','2026-01-31','ops','close-assign-emp-0001');
+INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance)
+VALUES('assign-emp-feb','emp','shift-1','2026-02-01',NULL,'ops','DAY','Day shift','10:00','18:00',30,'site','Africa/Cairo','captured_at_assignment');
+"
+assert_eq "SELECT COALESCE(cl.effective_to,a.effective_to) FROM employee_shift_assignments a LEFT JOIN employee_shift_assignment_closures cl ON cl.assignment_id=a.id WHERE a.id='assign-emp';" "2026-01-31" "assignment closure event ends prior open-ended assignment"
+assert_eq "SELECT start_time_snapshot||'|'||end_time_snapshot||'|'||grace_minutes_snapshot FROM employee_shift_assignments WHERE id='assign-emp-feb';" "10:00|18:00|30" "replacement assignment captures the new shift definition"
+expect_fail "SHIFT_ASSIGNMENT_CLOSURE_IMMUTABLE" "UPDATE employee_shift_assignment_closures SET effective_to='2026-02-01' WHERE assignment_id='assign-emp';"
+expect_fail "SHIFT_ASSIGNMENT_OVERLAP" "
+INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance)
+VALUES('assign-overlap','emp','shift-1','2026-01-15',NULL,'ops','DAY','Day shift','10:00','18:00',30,'site','Africa/Cairo','captured_at_assignment');
+"
+expect_fail "SHIFT_ASSIGNMENT_SOURCE_OR_ACTOR_INVALID" "
+INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance)
+VALUES('assign-gm','cap_emp','shift-1','2099-01-01',NULL,'gm_user','DAY','Day shift','10:00','18:00',30,'site','Africa/Cairo','captured_at_assignment');
+"
+
+
 # Persist an immutable, source-linked day calculation before closing this test period.
 sql "
 INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,status)
@@ -532,36 +563,6 @@ expect_fail "PAYROLL_SNAPSHOT_OPS_REQUEST_OR_OPEN_PERIOD_REQUIRED" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe3','p2','emp',5000,'{}','salary-v1','ops','snapshot-pe3-closed-0001');
-"
-
-# Shift assignment snapshots are immutable and survive later shift edits.
-assert_eq "SELECT start_time_snapshot||'|'||end_time_snapshot||'|'||grace_minutes_snapshot FROM employee_shift_assignments WHERE id='assign-emp';" "09:00|17:00|15" "shift assignment captures the original shift definition"
-sql "UPDATE shifts SET start_time='10:00',end_time='18:00',grace_minutes=30 WHERE id='shift-1';"
-assert_eq "SELECT start_time_snapshot||'|'||end_time_snapshot||'|'||grace_minutes_snapshot FROM employee_shift_assignments WHERE id='assign-emp';" "09:00|17:00|15" "later shift edits do not rewrite historical assignment"
-assert_eq "SELECT site_id_snapshot||'|'||timezone_snapshot FROM employee_shift_assignments WHERE id='assign-emp';" "site|Africa/Cairo" "assignment captures historical site and timezone"
-assert_eq "SELECT snapshot_provenance FROM employee_shift_assignments WHERE id='assign-emp';" "captured_at_assignment" "new shift assignment has verifiable capture provenance"
-assert_eq "SELECT dflt_value FROM pragma_table_info('employee_shift_assignments') WHERE name='snapshot_provenance';" "'legacy_backfill'" "pre-migration assignments are explicitly marked unverified"
-sql "UPDATE sites SET timezone='Asia/Riyadh' WHERE id='site';"
-assert_eq "SELECT timezone_snapshot FROM employee_shift_assignments WHERE id='assign-emp';" "Africa/Cairo" "later site timezone edits do not rewrite assignment timezone"
-sql "UPDATE sites SET timezone='Africa/Cairo' WHERE id='site';"
-expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "UPDATE employee_shift_assignments SET end_time_snapshot='19:00' WHERE id='assign-emp';"
-expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "DELETE FROM employee_shift_assignments WHERE id='assign-emp';"
-sql "
-INSERT INTO employee_shift_assignment_closures(assignment_id,employee_id,effective_to,created_by_user_id,request_id)
-VALUES('assign-emp','emp','2026-01-31','ops','close-assign-emp-0001');
-INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance)
-VALUES('assign-emp-feb','emp','shift-1','2026-02-01',NULL,'ops','DAY','Day shift','10:00','18:00',30,'site','Africa/Cairo','captured_at_assignment');
-"
-assert_eq "SELECT COALESCE(cl.effective_to,a.effective_to) FROM employee_shift_assignments a LEFT JOIN employee_shift_assignment_closures cl ON cl.assignment_id=a.id WHERE a.id='assign-emp';" "2026-01-31" "assignment closure event ends prior open-ended assignment"
-assert_eq "SELECT start_time_snapshot||'|'||end_time_snapshot||'|'||grace_minutes_snapshot FROM employee_shift_assignments WHERE id='assign-emp-feb';" "10:00|18:00|30" "replacement assignment captures the new shift definition"
-expect_fail "SHIFT_ASSIGNMENT_CLOSURE_IMMUTABLE" "UPDATE employee_shift_assignment_closures SET effective_to='2026-02-01' WHERE assignment_id='assign-emp';"
-expect_fail "SHIFT_ASSIGNMENT_OVERLAP" "
-INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance)
-VALUES('assign-overlap','emp','shift-1','2026-01-15',NULL,'ops','DAY','Day shift','10:00','18:00',30,'site','Africa/Cairo','captured_at_assignment');
-"
-expect_fail "SHIFT_ASSIGNMENT_SOURCE_OR_ACTOR_INVALID" "
-INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance)
-VALUES('assign-gm','cap_emp','shift-1','2099-01-01',NULL,'gm_user','DAY','Day shift','10:00','18:00',30,'site','Africa/Cairo','captured_at_assignment');
 "
 
 # Weekly rest schedules are append-only, audited and cannot rewrite payroll snapshots.
