@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { PASSWORD_ITERATIONS, sessionLifetimeMs } from "../src/identity.ts";
+import { PASSWORD_ITERATIONS, sessionLifetimeMs, requireSession } from "../src/identity.ts";
 
 test("new and changed passwords use the approved PBKDF2 work factor", () => {
   assert.equal(PASSWORD_ITERATIONS, 100000);
@@ -32,4 +32,59 @@ test("device decisions rely on the single canonical D1 audit trigger", () => {
   const source = identitySource.slice(start);
   assert.doesNotMatch(source, /INSERT INTO audit_events/);
   assert.match(deviceMigration, /CREATE TRIGGER IF NOT EXISTS trg_device_decision_audit/);
+});
+
+
+test("requireSession denies access when the conditional last-seen update loses a revocation race", async () => {
+  const token = "A".repeat(43);
+  const row = {
+    user_id: "user-1", role: "ops_manager", employee_id: null,
+    must_change_password: 0, token_version: 3
+  };
+  let updateSql = "";
+  const env = { DB: {
+    prepare(sql) {
+      return {
+        bind() {
+          if (sql.startsWith("SELECT")) return { first: async () => row };
+          updateSql = sql;
+          return { run: async () => ({ meta: { changes: 0 } }) };
+        }
+      };
+    }
+  } };
+  const request = new Request("https://local.test/admin/users", {
+    headers: { authorization: `Bearer ${token}` }
+  });
+  const session = await requireSession(request, env);
+  assert.equal(session, null);
+  assert.match(updateSql, /revoked_at IS NULL/);
+  assert.match(updateSql, /token_version/);
+  assert.match(updateSql, /status='approved'/);
+});
+
+test("requireSession returns the session only when the conditional touch succeeds", async () => {
+  const token = "B".repeat(43);
+  const row = {
+    user_id: "user-2", role: "ops_manager", employee_id: null,
+    must_change_password: 0, token_version: 4
+  };
+  const env = { DB: {
+    prepare(sql) {
+      return {
+        bind() {
+          if (sql.startsWith("SELECT")) return { first: async () => row };
+          return { run: async () => ({ meta: { changes: 1 } }) };
+        }
+      };
+    }
+  } };
+  const request = new Request("https://local.test/admin/users", {
+    headers: { authorization: `Bearer ${token}` }
+  });
+  const session = await requireSession(request, env);
+  assert.deepEqual(session, {
+    userId: "user-2", role: "ops_manager", employeeId: null,
+    mustChangePassword: false, tokenVersion: 4
+  });
 });
