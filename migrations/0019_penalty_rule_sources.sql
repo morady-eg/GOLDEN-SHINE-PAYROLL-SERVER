@@ -34,11 +34,10 @@ WHEN NOT EXISTS(
  WHERE r.rule_code=NEW.rule_code
   AND (
    r.effective_from>=NEW.effective_from
-   OR ((r.effective_to IS NULL OR r.effective_to>NEW.effective_from)
-       AND (NEW.effective_to IS NULL OR NEW.effective_to>r.effective_from))
+   OR (r.effective_to IS NOT NULL AND NEW.effective_from<r.effective_to)
   )
  )
-BEGIN SELECT RAISE(ABORT,'PENALTY_RULE_OPS_OR_OVERLAP_INVALID'); END;
+BEGIN SELECT RAISE(ABORT,'PENALTY_RULE_OPS_OR_VERSION_INVALID'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_penalty_rules_no_update
 BEFORE UPDATE ON penalty_rules
@@ -112,6 +111,12 @@ WHEN NOT EXISTS(
   AND r.amount_piasters=NEW.amount_piasters
   AND NEW.incident_date>=r.effective_from
   AND (r.effective_to IS NULL OR NEW.incident_date<r.effective_to)
+  AND NOT EXISTS(
+   SELECT 1 FROM penalty_rules newer
+   WHERE newer.rule_code=r.rule_code
+    AND newer.effective_from>r.effective_from
+    AND newer.effective_from<=NEW.incident_date
+  )
 )
 BEGIN SELECT RAISE(ABORT,'PENALTY_SOURCE_ACTOR_SCOPE_RULE_OR_PERIOD_INVALID'); END;
 
