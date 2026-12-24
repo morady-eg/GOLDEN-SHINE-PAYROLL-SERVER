@@ -196,7 +196,7 @@ test("closed payroll period rejects direct D1 writes, updates, deletes, and reop
   ["UPDATE payroll_day_calculations SET source_hash='changed' WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_OR_FINAL_PAY_IMMUTABLE)/,[calc]],
   ["DELETE FROM payroll_day_calculations WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_OR_FINAL_PAY_IMMUTABLE)/,[calc]],
   ["DELETE FROM payroll_period_roster WHERE payroll_period_id=? AND employee_id=?",/PAYROLL_(?:APPROVED|PERIOD_CLOSED)_IMMUTABLE/,[period,employee]],
-  ["UPDATE payroll_period_roster_manifests SET roster_employee_count=1 WHERE payroll_period_id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[period]],
+  ["UPDATE payroll_period_roster_manifests SET roster_employee_count=1 WHERE payroll_period_id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|ROSTER_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[period]],
   ["UPDATE payroll_period_employees SET base_salary_piasters=1 WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[pe]],
   ["UPDATE payroll_periods SET status='open' WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[period]],
   ["UPDATE payroll_periods SET closed_at='tampered' WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[period]],
