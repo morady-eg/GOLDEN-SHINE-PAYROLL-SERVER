@@ -826,13 +826,13 @@ INSERT INTO extra_shift_prices(id,catalog_id,price_piasters,effective_from,creat
 VALUES('app-clean-price-future','app-clean',700,'2099-01-01','ops','app-price-future-0001');
 "
 assert_eq "SELECT amount_piasters||'|'||(SELECT price_version_id FROM extra_shift_requests WHERE id='app-req-employee') FROM payroll_earnings WHERE earning_type='extra_shift' AND source_id='app-req-employee';" "500|app-clean-price" "future price changes do not rewrite approved historical earnings"
-expect_fail "EXTRA_SHIFT_REQUEST_ACTOR_SCOPE_OR_PERIOD_INVALID" "
+expect_fail "PAYROLL_APPROVED_IMMUTABLE" "
 INSERT INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,
  source_kind,status,created_by_user_id,created_by_role,request_id)
 VALUES('app-closed-period','p2','pe2','emp','app-clean','2026-02-15',
  'employee','pending_gs','employee_user','employee','app-closed-period-0001');
 "
-expect_fail "BONUS_AWARD_OPS_OR_PERIOD_INVALID" "
+expect_fail "PAYROLL_APPROVED_IMMUTABLE" "
 INSERT INTO bonus_awards(id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,reason,created_by_user_id,request_id)
 VALUES('bonus-closed-period','p2','pe2','emp',100,'Closed period bonus','ops','bonus-closed-period-0001');
 "
