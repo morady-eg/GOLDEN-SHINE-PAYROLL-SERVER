@@ -75,6 +75,7 @@ async function validSupervisor(env:Env,supervisorId:string|null,siteId:string){
  if(!supervisorId)return true;
  const r=await env.DB.prepare("SELECT 1 FROM employees e JOIN users u ON u.employee_id=e.id WHERE e.id=? AND e.employment_status='active' AND u.role='general_supervisor' AND u.is_active=1 LIMIT 1").bind(supervisorId).first();
  return !!r;
+}
 export async function saveEmployee(req:Request,env:Env,actor:Session,update=false){
  if(!(await allowed(env,actor,"employees.manage")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
