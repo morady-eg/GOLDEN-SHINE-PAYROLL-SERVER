@@ -102,13 +102,12 @@ export async function decideDevice(request:Request,env:Env,actor:Session):Promis
  if(decision==="approve"&&device.status!=="pending")return reply({error:"INVALID_STATE"},409);
  if(decision==="unblock"&&device.status!=="blocked")return reply({error:"INVALID_STATE"},409);
  if(decision==="block"&&device.status==="blocked")return reply({error:"INVALID_STATE"},409);
- const at=now();const status=decision==="block"?"blocked":"approved";const auditId=uuid();const requestId=uuid();
+ const at=now();const status=decision==="block"?"blocked":"approved";
  const update=decision==="block"
  ?env.DB.prepare("UPDATE devices SET status='blocked',blocked_by=?,blocked_at=? WHERE id=? AND status<>'blocked'").bind(actor.userId,at,deviceId)
  :env.DB.prepare("UPDATE devices SET status='approved',approved_by=?,approved_at=?,blocked_by=NULL,blocked_at=NULL WHERE id=? AND status=?").bind(actor.userId,at,deviceId,decision==="approve"?"pending":"blocked");
  const proofColumn=decision==="block"?"blocked_at":"approved_at";
  const results=await env.DB.batch([update,
- env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(auditId,actor.userId,actor.role,"device."+decision,"device",deviceId,JSON.stringify({status:device.status}),JSON.stringify({status}),requestId),
  env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM devices WHERE id=? AND status=? AND "+proofColumn+"=? AND "+(decision==="block"?"blocked_by":"approved_by")+"=?)").bind(at,deviceId,deviceId,status,at,actor.userId)]);
  if(!results[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
  return reply({ok:true,device_id:deviceId,status});
