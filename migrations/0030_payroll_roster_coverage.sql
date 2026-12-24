@@ -104,7 +104,11 @@ BEGIN SELECT RAISE(ABORT,'PAYROLL_ROSTER_EMPLOYEE_SET_FROZEN'); END;
 -- Snapshot writes must belong to the frozen roster.
 CREATE TRIGGER trg_payroll_snapshot_must_be_in_frozen_roster
 BEFORE INSERT ON payroll_period_employees
-WHEN EXISTS(SELECT 1 FROM payroll_period_roster_manifests m WHERE m.payroll_period_id=NEW.payroll_period_id)
+WHEN EXISTS(
+ SELECT 1 FROM payroll_period_roster_manifests m
+ JOIN payroll_periods p ON p.id=m.payroll_period_id
+ WHERE m.payroll_period_id=NEW.payroll_period_id AND p.status='open'
+)
  AND NOT EXISTS(
  SELECT 1 FROM payroll_period_roster r JOIN payroll_periods p ON p.id=r.payroll_period_id
  WHERE r.payroll_period_id=NEW.payroll_period_id AND r.employee_id=NEW.employee_id AND p.status='open'
