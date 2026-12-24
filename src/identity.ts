@@ -1,6 +1,6 @@
 export interface Env { DB: D1Database }
 type User = {id:string;username:string;password_hash:string;password_salt:string;role:string;employee_id:string|null;is_active:number;token_version:number;must_change_password:number};
-type Session = {userId:string;role:string;employeeId:string|null;mustChangePassword:boolean;tokenVersion:number};
+export type Session = {userId:string;role:string;employeeId:string|null;mustChangePassword:boolean;tokenVersion:number};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
 const b64=(b:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");

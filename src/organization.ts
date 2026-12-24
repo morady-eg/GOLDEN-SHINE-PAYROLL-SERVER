@@ -1,0 +1,97 @@
+import type { Env, Session } from "./identity";
+import { loadPermissions } from "./authorization";
+
+const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
+const uuid=()=>crypto.randomUUID();
+const now=()=>new Date().toISOString();
+const idOk=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f-]{36}$/i.test(v);
+async function read(req:Request):Promise<Record<string,unknown>>{
+  const declared=Number(req.headers.get("content-length")||0);
+  if(declared>8192)throw new Error("SIZE");
+  if(!req.body)throw new Error("BODY");
+  const reader=req.body.getReader();const chunks:Uint8Array[]=[];let size=0;
+  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>8192){await reader.cancel();throw new Error("SIZE");}chunks.push(value);}
+  const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.byteLength;}
+  const value=JSON.parse(new TextDecoder().decode(bytes));
+  if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("BODY");
+  return value as Record<string,unknown>;
+}
+async function allowed(env:Env,session:Session,key:string){return (await loadPermissions(env,session)).includes(key);}
+function text(v:unknown,max:number){return typeof v==="string"?v.trim().slice(0,max):"";}
+
+export async function listSites(env:Env,session:Session){
+ if(!(await allowed(env,session,"sites.read")))return json({error:"FORBIDDEN"},403);
+ const r=await env.DB.prepare("SELECT id,code,name,is_active FROM sites ORDER BY name LIMIT 500").all();
+ return json({sites:r.results||[]});
+}
+export async function listJobs(env:Env,session:Session){
+ if(!(await allowed(env,session,"employees.read")))return json({error:"FORBIDDEN"},403);
+ const r=await env.DB.prepare("SELECT id,code,title,is_active FROM jobs ORDER BY title LIMIT 500").all();
+ return json({jobs:r.results||[]});
+}
+export async function saveSite(req:Request,env:Env,actor:Session,update=false){
+ if(!(await allowed(env,actor,"sites.manage")))return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const code=text(d.code,40).toUpperCase(),name=text(d.name,120),active=d.is_active;
+ if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>120|| (update&&(!idOk(d.site_id)||typeof active!=="boolean")) || (!update&&active!==undefined))return json({error:"INVALID_REQUEST"},400);
+ const id=update?d.site_id as string:uuid(),at=now();
+ try{
+  const statements=update?[
+   env.DB.prepare("UPDATE sites SET code=?,name=?,is_active=?,updated_at=? WHERE id=?").bind(code,name,active?1:0,at,id),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"site.updated","site",id,null,JSON.stringify({code,name,is_active:active}),uuid())
+  ]:[
+   env.DB.prepare("INSERT INTO sites(id,code,name) VALUES(?,?,?)").bind(id,code,name),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"site.created","site",id,JSON.stringify({code,name}),uuid())
+  ];
+  const r=await env.DB.batch(statements);if(!r[0].meta.changes)return json({error:"NOT_FOUND"},404);
+  return json({ok:true,site:{id,code,name,is_active:update?active:true}});
+ }catch{return json({error:"SITE_CONFLICT"},409)}
+}
+export async function saveJob(req:Request,env:Env,actor:Session,update=false){
+ if(!(await allowed(env,actor,"employees.manage")))return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const code=text(d.code,40).toUpperCase(),title=text(d.title,120),active=d.is_active;
+ if(!/^[A-Z0-9_-]{2,40}$/.test(code)||title.length<2||title.length>120||(update&&(!idOk(d.job_id)||typeof active!=="boolean"))||(!update&&active!==undefined))return json({error:"INVALID_REQUEST"},400);
+ const id=update?d.job_id as string:uuid(),at=now();
+ try{
+  const statements=update?[
+   env.DB.prepare("UPDATE jobs SET code=?,title=?,is_active=?,updated_at=? WHERE id=?").bind(code,title,active?1:0,at,id),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"job.updated","job",id,JSON.stringify({code,title,is_active:active}),uuid())
+  ]:[
+   env.DB.prepare("INSERT INTO jobs(id,code,title) VALUES(?,?,?)").bind(id,code,title),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"job.created","job",id,JSON.stringify({code,title}),uuid())
+  ];
+  const r=await env.DB.batch(statements);if(!r[0].meta.changes)return json({error:"NOT_FOUND"},404);
+  return json({ok:true,job:{id,code,title,is_active:update?active:true}});
+ }catch{return json({error:"JOB_CONFLICT"},409)}
+}
+async function validSupervisor(env:Env,supervisorId:string|null){
+ if(!supervisorId)return true;
+ const r=await env.DB.prepare("SELECT 1 FROM employees e JOIN users u ON u.employee_id=e.id WHERE e.id=? AND e.employment_status='active' AND u.role='general_supervisor' AND u.is_active=1 LIMIT 1").bind(supervisorId).first();
+ return !!r;
+}
+export async function saveEmployee(req:Request,env:Env,actor:Session,update=false){
+ if(!(await allowed(env,actor,"employees.manage")))return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const code=text(d.employee_code,40).toUpperCase(),name=text(d.full_name,160),jobId=d.job_id,siteId=d.site_id;
+ const supervisorId=d.supervisor_employee_id===null||d.supervisor_employee_id===""||d.supervisor_employee_id===undefined?null:d.supervisor_employee_id;
+ const status=update?d.employment_status:"active";
+ if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>160||!idOk(jobId)||!idOk(siteId)||(supervisorId!==null&&!idOk(supervisorId))||!["active","suspended","terminated"].includes(String(status))||(update&&!idOk(d.employee_id))||(d.hired_at!==undefined&&d.hired_at!==null&&(typeof d.hired_at!=="string"||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(d.hired_at))))return json({error:"INVALID_REQUEST"},400);
+ if(!(await validSupervisor(env,supervisorId as string|null)))return json({error:"INVALID_SUPERVISOR"},400);
+ const id=update?d.employee_id as string:uuid(),at=now();
+ if(update&&supervisorId){
+  const cycle=await env.DB.prepare("WITH RECURSIVE descendants(id) AS (SELECT id FROM employees WHERE supervisor_employee_id=? UNION ALL SELECT e.id FROM employees e JOIN descendants d ON e.supervisor_employee_id=d.id) SELECT 1 FROM descendants WHERE id=? LIMIT 1").bind(id,supervisorId).first();
+  if(cycle)return json({error:"SUPERVISOR_CYCLE"},409);
+ }
+ try{
+  const statements=update?[
+   env.DB.prepare("UPDATE employees SET employee_code=?,full_name=?,job_id=?,site_id=?,supervisor_employee_id=?,employment_status=?,hired_at=?,updated_at=? WHERE id=?").bind(code,name,jobId,siteId,supervisorId,status,d.hired_at??null,at,id),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"employee.updated","employee",id,JSON.stringify({employee_code:code,full_name:name,job_id:jobId,site_id:siteId,supervisor_employee_id:supervisorId,employment_status:status,hired_at:d.hired_at??null}),uuid())
+  ]:[
+   env.DB.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_employee_id,employment_status,hired_at) VALUES(?,?,?,?,?,?,?,?)").bind(id,code,name,jobId,siteId,supervisorId,"active",d.hired_at??null),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"employee.created","employee",id,JSON.stringify({employee_code:code,full_name:name,job_id:jobId,site_id:siteId,supervisor_employee_id:supervisorId,employment_status:"active",hired_at:d.hired_at??null}),uuid())
+  ];
+  const r=await env.DB.batch(statements);if(!r[0].meta.changes)return json({error:"NOT_FOUND"},404);
+  return json({ok:true,employee:{id,employee_code:code,full_name:name,job_id:jobId,site_id:siteId,supervisor_employee_id:supervisorId,employment_status:status,hired_at:d.hired_at??null}});
+ }catch{return json({error:"EMPLOYEE_CONFLICT_OR_REFERENCE"},409)}
+}

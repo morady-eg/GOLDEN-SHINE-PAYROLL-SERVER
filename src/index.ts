@@ -2,6 +2,7 @@ import { login, logout, requireSession, changePassword, listDevices, decideDevic
 import { loadPermissions, PERMISSIONS } from "./authorization";
 import { listUsers, createUser, updateUser } from "./users";
 import { listEmployees } from "./employees";
+import { listSites, listJobs, saveSite, saveJob, saveEmployee } from "./organization";
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
@@ -20,6 +21,14 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="GET"&&url.pathname==="/auth/permissions")return json({permissions:await loadPermissions(env,session)});
   if(session.mustChangePassword)return json({error:"PASSWORD_CHANGE_REQUIRED"},403);
   if(request.method==="GET"&&url.pathname==="/employees")return await listEmployees(request,env,session);
+  if(request.method==="GET"&&url.pathname==="/sites")return await listSites(env,session);
+  if(request.method==="GET"&&url.pathname==="/jobs")return await listJobs(env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/sites")return await saveSite(request,env,session,false);
+  if(request.method==="POST"&&url.pathname==="/admin/sites/update")return await saveSite(request,env,session,true);
+  if(request.method==="POST"&&url.pathname==="/admin/jobs")return await saveJob(request,env,session,false);
+  if(request.method==="POST"&&url.pathname==="/admin/jobs/update")return await saveJob(request,env,session,true);
+  if(request.method==="POST"&&url.pathname==="/admin/employees")return await saveEmployee(request,env,session,false);
+  if(request.method==="POST"&&url.pathname==="/admin/employees/update")return await saveEmployee(request,env,session,true);
   if(session.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
   if(request.method==="GET"&&url.pathname==="/admin/permissions/catalog")return json({permissions:PERMISSIONS});
   if(request.method==="GET"&&url.pathname==="/admin/users")return await listUsers(env);

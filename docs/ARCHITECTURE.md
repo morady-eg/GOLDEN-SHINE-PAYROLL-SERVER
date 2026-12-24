@@ -25,3 +25,11 @@ Migration: keep old backend authoritative; run both engines in parallel on contr
 - The initial employee list response deliberately excludes salary, national ID, attachments and approver identity.
 - General supervisors see only themselves and directly assigned employees. The server derives this scope from the authenticated account's employee link; request query parameters cannot widen it.
 - GM, deputy_accounts and ops_manager may read the directory according to the current role ceiling. This does not imply access to payroll or attachments.
+
+## Organization administration endpoints
+- `GET /sites` requires `sites.read`; `GET /jobs` requires `employees.read`.
+- Site create/update requires `sites.manage`; job and employee create/update requires `employees.manage`.
+- Records are deactivated/terminated rather than hard-deleted, preserving historical references.
+- Employee creation/update validates active site/job references. A supervisor assignment is accepted only when that employee is active and linked to an active general_supervisor login.
+- Updating a reporting line rejects self-reference and descendant cycles.
+- Mutations write audit records in the same D1 batch as the data change. Request bodies are bounded by actual streamed bytes, not only Content-Length.
