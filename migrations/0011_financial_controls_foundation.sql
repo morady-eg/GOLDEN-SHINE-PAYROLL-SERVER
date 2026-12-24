@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS deduction_ledger (
  payroll_period_employee_id TEXT NOT NULL,
  employee_id TEXT NOT NULL,
  category TEXT NOT NULL CHECK(category IN ('expense','penalty','lateness')),
+ CHECK((category='expense' AND source_type='expense') OR (category='penalty' AND source_type='penalty') OR (category='lateness' AND source_type='attendance')),
  source_type TEXT NOT NULL CHECK(source_type IN ('expense','penalty','attendance')),
  source_id TEXT NOT NULL,
  amount_piasters INTEGER NOT NULL CHECK(typeof(amount_piasters)='integer' AND amount_piasters>0),
@@ -49,6 +50,11 @@ CREATE INDEX IF NOT EXISTS idx_deduction_employee_period
 
 -- All financially reserved states consume the cap, including requests awaiting approval.
 -- Rejected/cancelled records release their reservation. Applied records remain counted.
+CREATE TRIGGER IF NOT EXISTS trg_deduction_period_open_insert
+BEFORE INSERT ON deduction_ledger
+WHEN NOT EXISTS (SELECT 1 FROM payroll_periods p WHERE p.id=NEW.payroll_period_id AND p.status='open')
+BEGIN SELECT RAISE(ABORT,'PAYROLL_PERIOD_CLOSED'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_deduction_cap_insert
 BEFORE INSERT ON deduction_ledger
 WHEN NEW.status IN ('pending_supervisor','pending_ops','approved','applied')
@@ -103,13 +109,19 @@ CREATE TRIGGER IF NOT EXISTS trg_deduction_no_delete
 BEFORE DELETE ON deduction_ledger
 BEGIN SELECT RAISE(ABORT,'DEDUCTION_LEDGER_IMMUTABLE'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_payroll_period_employee_insert_open
+BEFORE INSERT ON payroll_period_employees
+WHEN NOT EXISTS(SELECT 1 FROM payroll_periods p WHERE p.id=NEW.payroll_period_id AND p.status='open')
+BEGIN SELECT RAISE(ABORT,'PAYROLL_PERIOD_CLOSED'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_payroll_period_close_ops
 BEFORE UPDATE OF status,closed_by_user_id,closed_at ON payroll_periods
 WHEN OLD.status<>'open'
  OR NEW.status<>'closed'
  OR NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.closed_by_user_id AND u.role='ops_manager' AND u.is_active=1)
  OR NEW.closed_at IS NULL
-BEGIN SELECT RAISE(ABORT,'PAYROLL_CLOSE_OPS_ONLY_OR_ALREADY_CLOSED'); END;
+ OR EXISTS(SELECT 1 FROM deduction_ledger d WHERE d.payroll_period_id=OLD.id AND d.status IN ('pending_supervisor','pending_ops'))
+BEGIN SELECT RAISE(ABORT,'PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_payroll_period_no_delete
 BEFORE DELETE ON payroll_periods
