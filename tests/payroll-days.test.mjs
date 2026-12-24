@@ -31,6 +31,7 @@ test("full calendar month pays the 30-day basis when there are no absences",()=>
   const input=structuredClone(base);
   acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
   const result=derivePayableDays(input);
+  console.log("debug result", result);
   assert.equal(result.ready,true);
   if(result.ready) {
     assert.equal(result.mode,"full_month_30_day_basis");
@@ -60,7 +61,7 @@ test("a 31-day month with an absence blocks until day-31 allocation is specified
   acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
   input.attendance.find(x=>x.work_date==="2026-01-05").status="rejected";
   const result=derivePayableDays(input);
-  assert.deepEqual(result,{ready:false,reason:"PAYROLL_31_DAY_MONTH_POLICY_REQUIRED",dates:["2026-04-30"]});
+  assert.deepEqual(result,{ready:false,reason:"PAYROLL_31_DAY_MONTH_POLICY_REQUIRED",dates:["2026-01-31"]});
 });
 
 test("a partial hire in a 31-day month blocks until the 30-day allocation is specified",()=>{
@@ -168,7 +169,7 @@ test("an incomplete payroll month cannot be calculated",()=>{
 test("a missing punch becomes an absence only after the shift window closes",()=>{
   const input=structuredClone(base);
   input.month_key="2026-04";
-  input.now_iso="2026-05-02T12:00:00Z";
+  input.now_iso="2026-05-03T00:00:00Z";
   input.rest_schedules=[{effective_from:"2026-04-01",day_of_week:5}];
   acceptedForWorkingDays(input,"2026-04-01","2026-04-30");
   input.attendance=input.attendance.filter(x=>x.work_date!=="2026-04-06");
@@ -189,7 +190,7 @@ test("an overnight shift remains open until six hours after its next-day end",()
   acceptedForWorkingDays(input,"2026-04-01","2026-04-30");
   input.attendance=input.attendance.filter(x=>x.work_date!=="2026-04-30");
   const result=derivePayableDays(input);
-  assert.deepEqual(result,{ready:false,reason:"SHIFT_WINDOW_NOT_CLOSED",dates:["2026-01-31"]});
+  assert.deepEqual(result,{ready:false,reason:"SHIFT_WINDOW_NOT_CLOSED",dates:["2026-04-30"]});
 });
 
 test("an approved rest day overlapping fixed rest is paid once",()=>{
