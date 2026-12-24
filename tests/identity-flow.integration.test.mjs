@@ -76,7 +76,7 @@ test("device enrollment, Ops approval, login, session validation and logout work
   assert.equal(pending.status, 403);
   assert.equal((await pending.json()).error, "DEVICE_PENDING_APPROVAL");
 
-  const device = await db.prepare("SELECT id,status,device_fingerprint_hash FROM devices WHERE user_id=?")
+  const device = await db.prepare("SELECT id,status,device_fingerprint_hash FROM devices WHERE user_id=? AND status='pending'")
     .bind("employee-user").first();
   assert.equal(device.status, "pending");
   assert.match(device.device_fingerprint_hash, /^[0-9a-f]{64}$/);
