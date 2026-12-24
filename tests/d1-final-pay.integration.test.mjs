@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Miniflare } from "miniflare";
 import { createPayrollFinalPaySnapshots } from "../src/payroll.ts";
+import { closePayrollPeriod } from "../src/payroll-close.ts";
 
 const mf=new Miniflare({workers:[{config:{
  name:"final-pay-d1-integration",compatibilityDate:"2026-12-24",
@@ -37,7 +38,7 @@ before(async()=>{
  await db.exec(`
  CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT NOT NULL,is_active INTEGER NOT NULL,employee_id TEXT);
  CREATE TABLE employees(id TEXT PRIMARY KEY);
- CREATE TABLE payroll_periods(id TEXT PRIMARY KEY,month_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',close_request_id TEXT);
+ CREATE TABLE payroll_periods(id TEXT PRIMARY KEY,month_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',closed_by_user_id TEXT,closed_at TEXT,close_request_id TEXT);
  CREATE TABLE payroll_period_employees(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,employee_id TEXT NOT NULL,base_salary_piasters INTEGER NOT NULL,UNIQUE(id,employee_id,payroll_period_id));
  CREATE TABLE payroll_period_roster(payroll_period_id TEXT NOT NULL,employee_id TEXT NOT NULL,PRIMARY KEY(payroll_period_id,employee_id));
  CREATE TABLE payroll_period_roster_manifests(payroll_period_id TEXT PRIMARY KEY,roster_employee_count INTEGER NOT NULL,roster_frozen_at TEXT NOT NULL);
@@ -70,6 +71,15 @@ before(async()=>{
 });
 after(async()=>{await mf.dispose();});
 
+
+test("actual close endpoint rejects a roster employee with no final-pay snapshot",async()=>{
+ const blocked=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-missing-final-pay"})}),env,ops));
+ assert.equal(blocked.status,409,JSON.stringify(blocked.body));
+ assert.equal(blocked.body.error,"PAYROLL_PERIOD_CLOSE_BLOCKED");
+ const state=await db.prepare("SELECT status FROM payroll_periods WHERE id=?").bind(period).first();
+ assert.equal(state.status,"open");
+});
+
 test("actual final-pay endpoint reconciles and persists the complete snapshot on D1",async()=>{
  const attempts=await Promise.all([
   createPayrollFinalPaySnapshots(req("final-pay-d1-key-0001"),env,ops).then(result),
@@ -92,6 +102,20 @@ test("actual final-pay endpoint reconciles and persists the complete snapshot on
  const count=await db.prepare("SELECT COUNT(*) AS n FROM payroll_final_pay_snapshots").first();assert.equal(count.n,1);
 });
 
+
+test("actual close endpoint closes after final-pay coverage and replays idempotently",async()=>{
+ const closed=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-complete-final-pay"})}),env,ops));
+ assert.equal(closed.status,200,JSON.stringify(closed.body));
+ assert.equal(closed.body.period.status,"closed");
+ const state=await db.prepare("SELECT status,closed_by_user_id,closed_at,close_request_id FROM payroll_periods WHERE id=?").bind(period).first();
+ assert.deepEqual([state.status,state.closed_by_user_id,state.closed_at!==null,state.close_request_id!==null],["closed",ops.userId,true,true]);
+ const replay=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-complete-final-pay"})}),env,ops));
+ assert.equal(replay.status,200);
+ assert.equal(replay.body.request_id,closed.body.request_id);
+ const differentKey=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-different-key"})}),env,ops));
+ assert.equal(differentKey.status,409);
+});
+
 test("duplicate final-pay request is rejected and snapshot inputs become immutable",async()=>{
  const duplicate=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-0003"),env,ops));
  assert.equal(duplicate.status,409);assert.equal(duplicate.body.error,"PAYROLL_FINAL_PAY_ALREADY_EXISTS");
@@ -103,7 +127,8 @@ test("duplicate final-pay request is rejected and snapshot inputs become immutab
 test("final-pay endpoint is Ops-only and rejects closed periods",async()=>{
  const denied=await result(await createPayrollFinalPaySnapshots(req("deputy-final-pay-key-0001"),env,deputy));
  assert.equal(denied.status,403);
- await db.prepare("UPDATE payroll_periods SET status='closed',close_request_id='final-pay-close-d1-test-0001' WHERE id=?").bind(period).run();
+ const closedPeriod=await db.prepare("SELECT status FROM payroll_periods WHERE id=?").bind(period).first();
+ assert.equal(closedPeriod.status,"closed");
  const closed=await result(await createPayrollFinalPaySnapshots(req("closed-final-pay-key-0001"),env,ops));
  assert.equal(closed.status,409);assert.equal(closed.body.error,"PAYROLL_PERIOD_CLOSED");
 });
