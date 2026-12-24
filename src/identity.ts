@@ -1,4 +1,4 @@
-export interface Env { DB: D1Database; BOOTSTRAP_SECRET?: string }
+export interface Env { DB: D1Database }
 type User = {id:string;username:string;password_hash:string;password_salt:string;role:string;employee_id:string|null;is_active:number;token_version:number;must_change_password:number};
 export type Session = {userId:string;role:string;employeeId:string|null;mustChangePassword:boolean;tokenVersion:number};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
@@ -103,29 +103,4 @@ export async function decideDevice(request:Request,env:Env,actor:Session):Promis
  env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM devices WHERE id=? AND status=? AND "+proofColumn+"=? AND "+(decision==="block"?"blocked_by":"approved_by")+"=?)").bind(at,deviceId,deviceId,status,at,actor.userId)]);
  if(!results[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
  return reply({ok:true,device_id:deviceId,status});
-}
-
-
-/** One-time, secret-gated bootstrap for an empty isolated staging database only. */
-export async function bootstrapFirstOps(request:Request,env:Env):Promise<Response>{
- const supplied=request.headers.get("x-staging-bootstrap")||"";
- const expected=env.BOOTSTRAP_SECRET||"";
- if(expected.length<32||!safeEqual(supplied,expected))return reply({error:"UNAUTHORIZED"},401);
- let data:Record<string,unknown>;try{data=await body(request)}catch{return reply({error:"INVALID_REQUEST"},400)}
- const username=typeof data.username==="string"?data.username.trim().toLowerCase():"";
- const password=typeof data.password==="string"?data.password:"";
- const fingerprint=typeof data.device_fingerprint==="string"?data.device_fingerprint:"";
- if(!/^[a-z0-9._@-]{3,100}$/.test(username)||password.length<12||password.length>128||!/[a-z]/.test(password)||!/[A-Z]/.test(password)||!/[0-9]/.test(password)||fingerprint.length<16||fingerprint.length>512)return reply({error:"INVALID_REQUEST"},400);
- const existing=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first<{n:number}>();
- if(!existing||existing.n!==0)return reply({error:"BOOTSTRAP_ALREADY_USED"},409);
- const userId=uuid(),deviceId=uuid(),at=now(),requestId=uuid(),record=await passwordRecord(password),fpHash=await sha(fingerprint);
- try{
-  const result=await env.DB.batch([
-   env.DB.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password,created_at,updated_at) VALUES(?,?,?,?,'ops_manager',NULL,1,1,0,?,?)").bind(userId,username,record.hash,record.salt,at,at),
-   env.DB.prepare("INSERT INTO devices(id,user_id,device_fingerprint_hash,status,approved_by,approved_at,created_at) VALUES(?,?,?,'approved',NULL,?,?)").bind(deviceId,userId,fpHash,at,at),
-   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) VALUES(?,NULL,'system','staging.bootstrap_ops','user',?,?,?)").bind(uuid(),userId,JSON.stringify({username,role:"ops_manager",device_id:deviceId}),requestId)
-  ]);
-  if(!result[0].meta.changes||!result[1].meta.changes)return reply({error:"BOOTSTRAP_FAILED"},409);
-  return reply({ok:true,user_id:userId,device_id:deviceId,username,role:"ops_manager"});
- }catch{return reply({error:"BOOTSTRAP_CONFLICT"},409)}
 }
