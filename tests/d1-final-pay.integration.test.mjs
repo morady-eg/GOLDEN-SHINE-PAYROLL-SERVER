@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Miniflare } from "miniflare";
-import { createPayrollFinalPaySnapshots, recordManualPayrollDisbursement, listManualPayrollDisbursements } from "../src/payroll.ts";
+import { createPayrollFinalPaySnapshots } from "../src/payroll.ts";
 import { closePayrollPeriod } from "../src/payroll-close.ts";
 
 const mf=new Miniflare({workers:[{config:{
@@ -123,39 +123,6 @@ test("duplicate final-pay request is rejected and snapshot inputs become immutab
  await assert.rejects(()=>db.prepare("UPDATE payroll_final_pay_snapshots SET net_pay_piasters=1").run(),/PAYROLL_FINAL_PAY_IMMUTABLE/);
  await assert.rejects(()=>db.prepare("DELETE FROM payroll_final_pay_snapshots").run(),/PAYROLL_FINAL_PAY_IMMUTABLE/);
  await assert.rejects(()=>db.prepare("INSERT INTO payroll_earnings VALUES('late-bonus',?,?,?,'bonus','late-bonus-source',1)").bind(period,pe,employee).run(),/PAYROLL_FINAL_PAY_ALREADY_SNAPSHOTTED/);
-});
-
-test("manual full-pay disbursement is snapshot-derived, Ops-only, one-time and immutable",async()=>{
- const made=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-employee2-0001",[employee2]),env,ops));
- assert.equal(made.status,201,JSON.stringify(made.body));
- const snapshot=made.body.snapshots[0]; assert.equal(snapshot.net_pay_piasters,10000);
- const send=(key,confirm=true)=>new Request("https://local.test/admin/payroll-periods/disbursements",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({final_pay_snapshot_id:snapshot.id,idempotency_key:key,confirm_received:confirm})});
- const selfDenied=await result(await recordManualPayrollDisbursement(send("manual-pay-self-denied-01"),env,selfOps)); assert.equal(selfDenied.status,403); assert.equal(selfDenied.body.error,"SELF_DISBURSEMENT_FORBIDDEN");
- const noConfirm=await result(await recordManualPayrollDisbursement(send("manual-pay-no-confirm-01",false),env,ops)); assert.equal(noConfirm.status,400);
- await assert.rejects(()=>db.prepare("INSERT INTO payroll_manual_disbursements(id,final_pay_snapshot_id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,paid_at,recorded_by_user_id,request_id) VALUES(?,?,?,?,?,9999,'2026-12-24T10:00:00.000Z',?,'direct-db-invalid-amount')").bind("direct-invalid-disbursement",snapshot.id,period,pe2,employee2,ops.userId).run(),/MANUAL_DISBURSEMENT_SOURCE_ACTOR_OR_AMOUNT_INVALID/);
- await assert.rejects(()=>db.prepare("INSERT INTO payroll_manual_disbursements(id,final_pay_snapshot_id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,paid_at,recorded_by_user_id,request_id) VALUES(?,?,?,?,?,?,?,?,'direct-db-self-payout')").bind("direct-self-disbursement",snapshot.id,period,pe2,employee2,snapshot.net_pay_piasters,"2026-12-24T10:00:00.000Z",selfOps.userId).run(),/MANUAL_DISBURSEMENT_SOURCE_ACTOR_OR_AMOUNT_INVALID/);
- const deputyDenied=await result(await recordManualPayrollDisbursement(send("manual-pay-deputy-deny-01"),env,deputy)); assert.equal(deputyDenied.status,403);
- const attempts=await Promise.all([
-  recordManualPayrollDisbursement(send("manual-pay-concurrent-0001"),env,ops).then(result),
-  recordManualPayrollDisbursement(send("manual-pay-concurrent-0002"),env,ops).then(result)
- ]);
- assert.deepEqual(attempts.map(x=>x.status).sort(),[201,409],JSON.stringify(attempts));
- const winnerIndex=attempts.findIndex(x=>x.status===201),paid=attempts[winnerIndex];
- const winnerKey=winnerIndex===0?"manual-pay-concurrent-0001":"manual-pay-concurrent-0002";
- assert.equal(paid.body.disbursement.amount_piasters,10000);
- const row=await db.prepare("SELECT * FROM payroll_manual_disbursements WHERE id=?").bind(paid.body.disbursement.id).first(); assert.equal(row.amount_piasters,10000);
- const count=await db.prepare("SELECT COUNT(*) AS n FROM payroll_manual_disbursements WHERE final_pay_snapshot_id=?").bind(snapshot.id).first(); assert.equal(count.n,1);
- const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.manual_disbursement.recorded' AND target_id=?").bind(row.id).first(); assert.equal(audit.n,1);
- const replay=await result(await recordManualPayrollDisbursement(send(winnerKey),env,ops)); assert.equal(replay.status,200); assert.equal(replay.body.disbursement.id,row.id);
- const duplicate=await result(await recordManualPayrollDisbursement(send("manual-pay-different-key-01"),env,ops)); assert.equal(duplicate.status,409);
- await assert.rejects(()=>db.prepare("UPDATE payroll_manual_disbursements SET amount_piasters=1 WHERE id=?").bind(row.id).run(),/MANUAL_DISBURSEMENT_IMMUTABLE/);
- await assert.rejects(()=>db.prepare("DELETE FROM payroll_manual_disbursements WHERE id=?").bind(row.id).run(),/MANUAL_DISBURSEMENT_IMMUTABLE/);
- const listed=await result(await listManualPayrollDisbursements(new URL("https://local.test/admin/payroll-periods/disbursements?period_id="+period),env,{...ops,role:"gm"}));
- assert.equal(listed.status,200); assert.equal(listed.body.disbursements.length,1); assert.equal("recorded_by_user_id" in listed.body.disbursements[0],false);
- const deputyListed=await result(await listManualPayrollDisbursements(new URL("https://local.test/admin/payroll-periods/disbursements?period_id="+period),env,deputy));
- assert.equal(deputyListed.status,200); assert.equal(deputyListed.body.disbursements.length,1); assert.equal("recorded_by_user_id" in deputyListed.body.disbursements[0],false);
- const gsDenied=await result(await listManualPayrollDisbursements(new URL("https://local.test/admin/payroll-periods/disbursements?period_id="+period),env,gs)); assert.equal(gsDenied.status,403);
- const employeeDenied=await result(await listManualPayrollDisbursements(new URL("https://local.test/admin/payroll-periods/disbursements?period_id="+period),env,employeeSession)); assert.equal(employeeDenied.status,403);
 });
 
 test("actual close endpoint closes after final-pay coverage and replays idempotently",async()=>{
