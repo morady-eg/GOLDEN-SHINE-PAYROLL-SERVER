@@ -115,3 +115,34 @@ export async function decidePenalty(req:Request,env:Env,actor:Session):Promise<R
   return json({ok:true,deduction_id:id,status:next,request_id:requestId});
  }catch{return json({error:"DECISION_REJECTED"},409);}
 }
+
+
+export async function listPenaltyRules(url:URL,env:Env,actor:Session):Promise<Response>{
+ const canRead=actor.role==="general_supervisor"
+  ?await permitted(env,actor,"penalties.create")
+  :["ops_manager","gm","deputy_accounts"].includes(actor.role)&&await permitted(env,actor,"penalties.read");
+ if(!canRead)return json({error:"FORBIDDEN"},403);
+ const onDate=url.searchParams.get("on_date")||cairoToday();
+ if(!dateOnly(onDate))return json({error:"INVALID_DATE"},400);
+ const rows=await env.DB.prepare("SELECT id,rule_code,version,label,amount_piasters,effective_from,effective_to FROM penalty_rules WHERE effective_from<=? AND (effective_to IS NULL OR effective_to>?) ORDER BY rule_code LIMIT 500").bind(onDate,onDate).all();
+ return json({rules:rows.results||[],on_date:onDate});
+}
+
+export async function createPenaltyRule(req:Request,env:Env,actor:Session):Promise<Response>{
+ if(actor.role!=="ops_manager"||!(await permitted(env,actor,"penalties.manage")))return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const code=typeof d.rule_code==="string"?d.rule_code.trim().toUpperCase():"";
+ const label=typeof d.label==="string"?d.label.trim():"";
+ const amount=d.amount_piasters,from=d.effective_from;
+ const to=d.effective_to===undefined||d.effective_to===null||d.effective_to===""?null:d.effective_to;
+ if(!/^[A-Z0-9_-]{2,64}$/.test(code)||label.length<2||label.length>160||
+  !Number.isSafeInteger(amount)||Number(amount)<1||Number(amount)>9000000000000000||
+  !dateOnly(from)||(to!==null&&(!dateOnly(to)||to<=String(from))))return json({error:"INVALID_REQUEST"},400);
+ const latest=await env.DB.prepare("SELECT COALESCE(MAX(version),0) AS version FROM penalty_rules WHERE rule_code=?").bind(code).first<{version:number}>();
+ const version=(latest?.version||0)+1,id=uuid(),requestId=uuid();
+ try{
+  await env.DB.prepare("INSERT INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,effective_to,created_by_user_id,request_id) VALUES(?,?,?,?,?,?,?,?,?)")
+   .bind(id,code,version,label,amount,from,to,actor.userId,requestId).run();
+  return json({ok:true,rule:{id,rule_code:code,version,label,amount_piasters:amount,effective_from:from,effective_to:to},request_id:requestId},201);
+ }catch{return json({error:"PENALTY_RULE_CONFLICT"},409);}
+}
