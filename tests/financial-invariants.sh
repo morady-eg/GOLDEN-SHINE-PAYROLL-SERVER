@@ -265,7 +265,7 @@ expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='rejected',last_actor_user_id='sup_user',last_request_id='gs-reject-0001',decision_reason='Rejected by GS'
 WHERE id='supervisor-flow';
 "
-expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
+expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='ops-early-approve-0001'
 WHERE id='supervisor-flow';
 "
