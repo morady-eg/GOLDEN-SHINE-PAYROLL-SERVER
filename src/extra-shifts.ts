@@ -33,6 +33,10 @@ function cairoToday(){
  const p=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));
  return `${p.year}-${p.month}-${p.day}`;
 }
+function cairoTimestamp(){
+ const p=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+ return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`;
+}
 
 export async function createExtraShiftRequest(req:Request,env:Env,actor:Session):Promise<Response>{
  if(!["employee","general_supervisor"].includes(actor.role)||!actor.employeeId||
@@ -99,7 +103,7 @@ export async function decideExtraShiftRequest(req:Request,env:Env,actor:Session)
  const row=await env.DB.prepare("SELECT id,status,created_by_user_id,catalog_id FROM extra_shift_requests WHERE id=?").bind(id).first<{id:string;status:string;created_by_user_id:string;catalog_id:string}>();
  if(!row)return json({error:"NOT_FOUND"},404);if(row.status!=="pending_ops")return json({error:"INVALID_STATE"},409);
  if(row.created_by_user_id===actor.userId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
- const at=now();let price:{id:string;price_piasters:number}|null=null;
+ const at=cairoTimestamp();let price:{id:string;price_piasters:number}|null=null;
  if(decision==="approve")price=await env.DB.prepare("SELECT id,price_piasters FROM extra_shift_prices WHERE catalog_id=? AND effective_from<=? ORDER BY effective_from DESC LIMIT 1").bind(row.catalog_id,cairoToday()).first<{id:string;price_piasters:number}>();
  if(decision==="approve"&&!price)return json({error:"EXTRA_SHIFT_PRICE_NOT_CONFIGURED"},409);
  const status=decision==="approve"?"approved":"rejected_ops";
