@@ -1,5 +1,5 @@
 import type { Env, Session } from "./identity";
-import { loadPermissions } from "./authorization";
+import { loadPermissions, isSelfApproval } from "./authorization";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -66,7 +66,7 @@ export async function decideWeeklyRest(req:Request,env:Env,actor:Session){
  const row=await env.DB.prepare("SELECT id,employee_id,requested_by_user_id,status,rest_date,week_start FROM weekly_rest_requests WHERE id=?").bind(id).first<{id:string;employee_id:string;requested_by_user_id:string;status:string;rest_date:string;week_start:string}>();
  if(!row)return json({error:"NOT_FOUND"},404);
  if(row.status!=="pending_ops")return json({error:"INVALID_STATE"},409);
- if(row.requested_by_user_id===actor.userId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
+ if(isSelfApproval(actor,row.employee_id,row.requested_by_user_id))return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  if(row.rest_date<cairoToday())return json({error:"REST_DATE_PASSED"},409);
  const status=decision==="approve"?"approved":"rejected",at=now(),requestId=uuid();
  const result=await env.DB.batch([
