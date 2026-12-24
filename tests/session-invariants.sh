@@ -12,6 +12,7 @@ trap 'rm -f "$db"' EXIT
 {
   echo "PRAGMA foreign_keys = ON;"
   cat migrations/0001_security_foundation.sql
+  cat migrations/0012_one_active_session_per_device.sql
 } | sqlite3 -batch -bail "$db"
 
 sql() {
@@ -71,6 +72,17 @@ INSERT INTO sessions(id,user_id,device_id,token_hash,token_version,created_at,la
 VALUES('session-b1','ops','device-b','token-b1',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'2099-01-01');
 "
 assert_eq "SELECT COUNT(*) FROM sessions WHERE revoked_at IS NULL AND device_id IN ('device-a','device-b');" "2" "different devices keep independent active sessions"
+
+# The database must reject a second active session for the same device even if
+# the application login flow is bypassed or a future code path forgets to revoke.
+if sql "
+INSERT INTO sessions(id,user_id,device_id,token_hash,token_version,created_at,last_seen_at,expires_at)
+VALUES('session-a-duplicate','ops','device-a','token-a-duplicate',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'2099-01-01');
+" >/dev/null 2>&1; then
+  echo "FAIL: database accepted two active sessions for one device" >&2
+  exit 1
+fi
+echo "PASS: database rejects a second active session for the same device"
 
 # A failed new-session insert must roll back the preceding revoke in the same transaction.
 if sql "
