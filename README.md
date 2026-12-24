@@ -10,7 +10,7 @@ The existing production backend remains untouched and authoritative during devel
 - User administration: create/update accounts and revoke sessions.
 - Organization directory: sites, jobs, employees, direct supervisor assignment.
 - Weekly rest requests and ops-only decisions; no payroll effect yet.
-- Financial foundation: immutable effective-dated salary history, snapshots tied to the canonical salary source, fail-closed handling of mid-month salary changes until proration is specified, integer-piastre deduction reservations, cap enforcement, expense sources, versioned penalty rules and supervisor-originated penalty proposals with append-only audit; no financial API is enabled yet.
+- Financial foundation: immutable salary history and source-verified snapshots; expense and penalty source records; Ops-managed immutable penalty rule versions; supervisor penalty proposals with idempotent source+ledger creation; Ops decisions; monthly cap enforcement and append-only audit. Other financial routes remain disabled.
 - Employee directory: permission-gated reads with general-supervisor site isolation.
 
 ## Migrations
