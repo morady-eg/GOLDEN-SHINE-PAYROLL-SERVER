@@ -33,19 +33,21 @@ test("all repository migrations apply in order to a clean local D1 database", as
   try {
     const names = (await readdir(new URL("../migrations/", import.meta.url)))
       .filter(name => /^\d+_.+\.sql$/.test(name)).sort();
-    assert.ok(names.length >= 36, `Expected complete migration chain, found ${names.length}`);
+    assert.ok(names.length >= 37, `Expected complete migration chain, found ${names.length}`);
     for (const name of names) await applyMigration(new URL("../migrations/" + name, import.meta.url));
     const fk = await db.prepare("PRAGMA foreign_key_check").all();
     assert.deepEqual(fk.results, []);
     const requiredTables = [
       "payroll_periods", "payroll_period_roster", "payroll_period_roster_manifests",
       "payroll_day_calculations", "payroll_lateness_reservations",
-      "payroll_final_pay_snapshots", "payroll_manual_disbursements"
+      "payroll_final_pay_snapshots"
     ];
     for (const name of requiredTables) {
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").bind(name).first();
       assert.ok(row, "Missing table after migrations: " + name);
     }
+    const removedDisbursementTable = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='payroll_manual_disbursements'").first();
+    assert.equal(removedDisbursementTable, null, "Payroll must not track post-close employee payment/receipt");
     const requiredTriggers = [
       "trg_payroll_period_close_requires_complete_roster",
       "trg_payroll_period_close_requires_applied_deductions",
