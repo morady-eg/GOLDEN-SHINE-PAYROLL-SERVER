@@ -3,7 +3,7 @@ import { fromB64Url, type Env, type Session } from "./identity.ts";
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 const uuid=()=>crypto.randomUUID(),now=()=>new Date().toISOString();
 const ROLES=["employee","general_supervisor","gm","deputy_accounts","ops_manager"];
-const b64=(bytes:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const b64=(bytes:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
 async function makePasswordRecord(password:string){
  const salt=b64(crypto.getRandomValues(new Uint8Array(16)).buffer);
  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
