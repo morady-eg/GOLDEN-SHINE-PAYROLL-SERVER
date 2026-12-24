@@ -1,69 +1,53 @@
 # Golden Shine Payroll Server
 
-New backend: Cloudflare Workers + D1 + TypeScript.
+Cloudflare Workers + D1 + TypeScript implementation of the Golden Shine payroll backend.
 
-The existing production backend remains untouched and authoritative during development. This repository is a development implementation, not approved for production use. It contains no live credentials.
+**Safety status:** development only. The existing production backend remains authoritative. No remote D1 database or Worker has been changed or deployed. The open pull request must not be merged or deployed until the outstanding D1 integration/concurrency validation and release review are complete.
 
-## Current modules
-- Identity: login, sessions, device approval and password changes.
-- Authorization: role ceilings and subtractive user permission overrides.
-- User administration: create/update accounts and revoke sessions.
-- Organization directory: sites, jobs, employees, direct supervisor assignment.
-- Weekly rest requests and ops-only decisions; no payroll effect yet.
-- Financial foundation: immutable salary history and source-verified snapshots; employee expense requests with supervisor handoff and Ops decisions; penalty source records; Ops-managed immutable penalty rule versions; supervisor penalty proposals with idempotent source+ledger creation; monthly cap enforcement and append-only audit. Other financial routes remain disabled.
-- Employee directory: permission-gated reads with general-supervisor site isolation.
+## Current implementation
+
+- Identity, session security, role ceilings and subtractive permission overrides.
+- Employee, site, job, shift and attendance workflows.
+- Weekly-rest requests and effective-dated employee rest schedules.
+- Frozen monthly payroll roster and immutable salary/day-pay calculations.
+- Monthly lateness reservation: 15-minute company grace; once exceeded, all actual minutes are chargeable; monthly amount is rounded once using integer-piastre arithmetic.
+- Source-backed expense and penalty ledgers with supervisor handoff, Ops financial decisions and audit.
+- Immutable extra-shift price versions and bonus earnings.
+- Immutable final-net-pay snapshots with database source reconciliation and deduction priority: penalties, lateness, expenses. Uncollected deductions do not become debt or carry forward.
+- Manual full-payroll disbursement recording: Ops confirms the handover after it happens; the amount is taken from the immutable final-pay snapshot; one record per employee/month; immutable and audited.
+- Guarded payroll-period close API. Database triggers remain the final authority for roster, calculation, lateness, deduction and final-pay completeness.
+
+## Payroll API
+
+- `POST /admin/payroll-periods` — create a month.
+- `POST /admin/payroll-periods/roster`, `GET /admin/payroll-periods/roster` — freeze/read the eligible employee roster.
+- `POST /admin/payroll-periods/snapshots` — create salary snapshots.
+- `POST /admin/payroll-periods/calculate` — calculate immutable payable days/base pay and lateness reservation.
+- `POST /admin/payroll-periods/final-pay` — create immutable final-pay snapshots.
+- `GET /admin/payroll-periods/reconciliation` — read reconciliation and blockers.
+- `POST /admin/payroll-periods/disbursements` — record Ops-confirmed manual full payment; requires `final_pay_snapshot_id`, `idempotency_key`, and `confirm_received: true`.
+- `GET /admin/payroll-periods/disbursements` — read recorded manual disbursements.
+- `POST /admin/payroll-periods/close` — close a month only if all database close guards pass.
+
+Actual cash/bank handover occurs outside the Worker. The system records Ops confirmation; it cannot independently verify that the employee physically received the money.
 
 ## Migrations
-Apply in numeric order to a disposable local D1 database first:
-1. `0001_security_foundation.sql`
-2. `0002_identity_rate_limit.sql`
-3. `0003_user_permissions.sql`
-4. `0004_organization_employees.sql`
-5. `0005_organization_invariants.sql`
-6. `0006_supervisor_site_scope.sql`
-7. `0007_supervisor_employee_link.sql`
-8. `0008_attendance_foundation.sql`
-9. `0009_weekly_rest_workflow.sql`
-10. `0010_weekly_rest_invariants.sql`
-11. `0011_financial_controls_foundation.sql`
-12. `0012_financial_approval_audit.sql`
-13. `0013_employee_supervisor_review_required.sql`
-14. `0014_employee_salary_history.sql`
-15. `0015_payroll_snapshot_write_guard.sql`
-16. `0016_payroll_period_audit.sql`
-17. `0017_expense_request_sources.sql`
-18. `0018_ops_visibility_and_supervisor_handoff.sql`
-19. `0019_penalty_rule_sources.sql`
-20. `0020_payroll_snapshot_salary_source_guard.sql`
-21. `0021_salary_history_closed_period_guard.sql`
-22. `0022_salary_history_first_effective_date_guard.sql`
-23. `0023_employee_hire_date_integrity.sql`
 
-Do not apply migrations to a remote or production database without separate explicit approval.
+Apply migrations `0001` through `0036` in numeric order to a disposable local D1 database first. Do not apply them to remote or production D1 without separate explicit approval.
 
-## Local checks
-- `npm install`
+## Validation
+
 - `npm run typecheck`
+- `npm run test:payroll-days`
+- `bash tests/financial-invariants.sh`
 
-CI runs TypeScript typechecking and the migration/financial-invariant suite against local SQLite. This is not a live D1 validation; D1 atomicity, concurrency, and payroll parity tests remain pending.
+CI runs TypeScript checks, Node unit tests, and SQLite migration/financial-invariant tests. These tests are not a substitute for actual D1 integration/concurrency tests. D1 batch rollback, real concurrent duplicate requests, Worker-to-D1 behavior and end-to-end payroll parity remain release blockers.
 
-## API outline
-- `GET /employees`, `GET /sites`, `GET /jobs`
-- `POST /admin/employees`, `POST /admin/employees/update`
-- `POST /admin/sites`, `POST /admin/sites/update`
-- `POST /admin/jobs`, `POST /admin/jobs/update`
-- `GET/POST /admin/users`, `POST /admin/users/update`
-- `GET /shifts`, `POST /admin/shifts`, `POST /admin/shifts/update`, `POST /admin/shift-assignments`
-- `POST /admin/sites/geofence`
-- `POST /attendance/punch`, `GET /attendance/me`, `GET /attendance/team`, `POST /attendance/review`
-- `POST /leave/weekly-rest`, `GET /leave/mine`, `GET /leave/team`, `POST /leave/weekly-rest/review`
+## Repository layout
 
-All business routes must continue to enforce both permission and row/site scope on the server.
+- `docs/`: architecture, security baseline and financial API contract.
+- `migrations/`: local-first D1 schema and invariants.
+- `src/`: Worker handlers and payroll logic.
+- `tests/`: unit tests and SQLite financial invariants.
 
-## Layout
-- docs/: architecture, security baseline and financial API contract
-- migrations/: local-first D1 schema
-- src/: Worker modules
-- tests/: release gates
-
-No remote Cloudflare resources have been created or changed, and no Worker has been deployed.
+No production deployment or remote Cloudflare resource changes are part of this development work.
