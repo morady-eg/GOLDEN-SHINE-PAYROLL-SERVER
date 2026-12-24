@@ -49,9 +49,10 @@ test("closes an open period through one guarded D1 batch and records the Ops act
  assert.deepEqual(insert.params.slice(4),["123e4567-e89b-42d3-a456-426614174000","ops-user","close-november-2026-01"]);
  const update=calls[0].find(x=>x.sql.startsWith("UPDATE payroll_periods"));
  assert.ok(update);
- assert.match(update.sql,/status='closed'.*WHERE id=\? AND status='open'/);
- assert.equal(update.params[0],"ops-user");
- assert.equal(update.params[3],"123e4567-e89b-42d3-a456-426614174000");
+ assert.match(update.sql,/status='closed'[\\s\\S]*WHERE id=\\? AND status='open'[\\s\\S]*EXISTS\\(SELECT 1 FROM idempotency_keys/);
+ assert.match(update.sql,/request_hash=\\? AND status='processing'/);
+ assert.deepEqual(update.params,["ops-user",update.params[1],update.params[2],"123e4567-e89b-42d3-a456-426614174000","ops-user","close-november-2026-01",update.params[6]]);
+ assert.equal(update.params[6].length,64);
 });
 
 test("does not persist a successful idempotency response when a competing close wins",async()=>{
