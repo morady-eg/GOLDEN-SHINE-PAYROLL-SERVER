@@ -25,7 +25,7 @@ Apply in numeric order to a disposable local D1 database first:
 8. `0008_attendance_foundation.sql`
 9. `0009_weekly_rest_workflow.sql`
 10. `0010_weekly_rest_invariants.sql`
-11. `0011_financial_controls_foundation.sql`\n12. `0012_financial_approval_audit.sql`
+11. `0011_financial_controls_foundation.sql`\n12. `0012_financial_approval_audit.sql`\n13. `0013_employee_supervisor_review_required.sql`
 
 Do not apply migrations to a remote or production database without separate explicit approval.
 
