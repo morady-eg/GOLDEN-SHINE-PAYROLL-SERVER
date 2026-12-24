@@ -179,8 +179,8 @@ export async function teamAttendance(url:URL,env:Env,actor:Session){
  const binds:(string|number)[]=[from,to];let scope="";
  if(actor.role==="general_supervisor"){
   if(!actor.employeeId)return json({attendance:[]});
-  scope=" AND a.site_id=(SELECT site_id FROM employees WHERE id=? AND employment_status='active') AND (a.employee_id=? OR a.employee_id IN (SELECT id FROM employees WHERE supervisor_employee_id=?))";
-  binds.push(actor.employeeId,actor.employeeId,actor.employeeId);
+  scope=" AND (a.employee_id=? OR a.employee_id IN (SELECT id FROM employees WHERE supervisor_employee_id=?))";
+  binds.push(actor.employeeId,actor.employeeId);
  }else if(!["ops_manager","gm","deputy_accounts"].includes(actor.role))return json({error:"FORBIDDEN"},403);
  const rows=await env.DB.prepare("SELECT a.id,a.employee_id,e.employee_code,e.full_name,a.work_date,a.shift_start_snapshot,a.shift_end_snapshot,a.clock_in_at,a.clock_out_at,a.late_minutes,a.status,a.review_reason FROM attendance_days a JOIN employees e ON e.id=a.employee_id WHERE a.work_date BETWEEN ? AND ?"+scope+" ORDER BY a.work_date DESC,e.employee_code LIMIT 2000").bind(...binds).all();
  return json({attendance:rows.results||[]});
@@ -190,12 +190,12 @@ export async function reviewAttendance(req:Request,env:Env,actor:Session){
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.attendance_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["accept","reject"].includes(String(decision))||reason.length>240)return json({error:"INVALID_REQUEST"},400);
- const row=await env.DB.prepare("SELECT a.id,a.employee_id,a.site_id,a.status,a.clock_in_at,a.clock_out_at,e.supervisor_employee_id,e.site_id AS employee_site_id,s.site_id AS supervisor_site_id FROM attendance_days a JOIN employees e ON e.id=a.employee_id LEFT JOIN employees s ON s.id=? AND s.employment_status='active' WHERE a.id=?").bind(actor.employeeId,id).first<{id:string;employee_id:string;site_id:string;status:string;clock_in_at:string|null;clock_out_at:string|null;supervisor_employee_id:string|null;employee_site_id:string;supervisor_site_id:string|null}>();
+ const row=await env.DB.prepare("SELECT a.id,a.employee_id,a.site_id,a.status,a.clock_in_at,a.clock_out_at,e.supervisor_employee_id FROM attendance_days a JOIN employees e ON e.id=a.employee_id WHERE a.id=?").bind(id).first<{id:string;employee_id:string;site_id:string;status:string;clock_in_at:string|null;clock_out_at:string|null;supervisor_employee_id:string|null}>();
  if(!row)return json({error:"NOT_FOUND"},404);
  if(row.status!=="pending_review")return json({error:"INVALID_STATE"},409);
  if(row.employee_id===actor.employeeId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  if(actor.role==="general_supervisor"){
-  if(!actor.employeeId||row.supervisor_employee_id!==actor.employeeId||!row.supervisor_site_id||row.employee_site_id!==row.supervisor_site_id||row.site_id!==row.supervisor_site_id)return json({error:"FORBIDDEN"},403);
+  if(!actor.employeeId||row.supervisor_employee_id!==actor.employeeId)return json({error:"FORBIDDEN"},403);
  }else if(actor.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
  if(decision==="reject"&&reason.length<3)return json({error:"REASON_REQUIRED"},400);
  if(decision==="accept"&&(!row.clock_in_at||!row.clock_out_at))return json({error:"BOTH_PUNCHES_REQUIRED"},409);
