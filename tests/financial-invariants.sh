@@ -80,13 +80,10 @@ INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_ac
 VALUES('employee_user','employee','x','x','employee','emp',1);
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('gm_user','gm','x','x','gm',1);
-INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
-VALUES('supemp','S1','Supervisor','job','site');
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
 VALUES('hire_test_emp','E-HIRE','Hire Date Test','job','site','2025-12-01');
-INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
-VALUES('sup_user','supervisor','x','x','general_supervisor','supemp',1);
-UPDATE employees SET supervisor_employee_id='supemp' WHERE id IN ('emp','cap_emp');
+INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
+VALUES('sup_user','supervisor','x','x','general_supervisor',1);
 INSERT INTO general_supervisor_assignments(id,supervisor_user_id,employee_id,assigned_by_user_id,is_active)
 VALUES('gs-assign-emp','sup_user','emp','ops',1),('gs-assign-cap','sup_user','cap_emp','ops',1);
 INSERT INTO shifts(id,code,name,start_time,end_time,grace_minutes) VALUES('shift-1','DAY','Day shift','09:00','17:00',15);
@@ -102,8 +99,8 @@ INSERT INTO employee_salary_history(
  id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id
 ) VALUES('salary-2','emp','2026-02-01',12000,'ops','salary-create-0002'),
  ('salary-cap','cap_emp','2026-03-01',10000,'ops','salary-cap-create-0001');
-INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_employee_id,hired_at)
-VALUES('report_emp','E2','Report','job','site','supemp','2025-12-01');
+INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
+VALUES('report_emp','E2','Report','job','site','2025-12-01');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('report_user','report','x','x','employee','report_emp',1);
 INSERT INTO general_supervisor_assignments(id,supervisor_user_id,employee_id,assigned_by_user_id,is_active)
