@@ -46,3 +46,7 @@ Migration: keep old backend authoritative; run both engines in parallel on contr
 - Site listings for general supervisors return only their own active site.
 - A report and its assigned general supervisor must belong to the same site. D1 triggers enforce this on direct writes as well as API validation.
 - A supervisor cannot be moved to another site or made inactive while active direct reports remain assigned; reassign reports first.
+
+## Employee account lifecycle
+- General-supervisor login accounts must be linked to an existing active employee. API validation and a D1 trigger enforce this.
+- Login rejects accounts linked to suspended or terminated employees. Session validation repeats the check on every protected request, so changing employee status invalidates access without waiting for token expiry.

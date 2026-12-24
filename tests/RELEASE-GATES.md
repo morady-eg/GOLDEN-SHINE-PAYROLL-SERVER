@@ -63,3 +63,6 @@
 - [ ] General supervisor site list contains only the supervisor's own active site.
 - [ ] API and D1 reject assigning a report to a supervisor from another site.
 - [ ] A supervisor cannot change site or become inactive while active direct reports remain assigned.
+
+- [ ] General-supervisor accounts cannot be created or changed without an active linked employee.
+- [ ] A suspended/terminated employee cannot log in, and an existing session is denied on its next request.

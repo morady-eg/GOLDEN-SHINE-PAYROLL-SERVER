@@ -24,7 +24,7 @@ export async function login(request:Request,env:Env):Promise<Response>{
  window_started_at=CASE WHEN datetime(auth_rate_limits.window_started_at)<=datetime('now','-15 minutes') THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END,
  updated_at=excluded.updated_at RETURNING attempt_count`).bind(rateKey,stamp,stamp).first<{attempt_count:number}>();
  if(!rate||rate.attempt_count>8)return reply({error:"RATE_LIMITED"},429);
- const user=await env.DB.prepare("SELECT id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password FROM users WHERE username=?").bind(username).first<User>();
+ const user=await env.DB.prepare("SELECT id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password FROM users WHERE username=? AND (employee_id IS NULL OR EXISTS (SELECT 1 FROM employees e WHERE e.id=users.employee_id AND e.employment_status='active'))").bind(username).first<User>();
  if(!user){await derive(password,"MDAwMDAwMDAwMDAwMDAwMA==",210000);return reply({error:"INVALID_CREDENTIALS"},401)}
  const parts=user.password_hash.split("$");if(parts.length!==3||parts[0]!=="pbkdf2-sha256")return reply({error:"AUTH_UNAVAILABLE"},503);
  const iterations=Number(parts[1]);if(!Number.isInteger(iterations)||iterations<210000||iterations>600000)return reply({error:"AUTH_UNAVAILABLE"},503);
@@ -45,7 +45,8 @@ export async function requireSession(request:Request,env:Env):Promise<Session|nu
  const token=tokenFrom(request);if(!token)return null;const tokenHash=await sha(token);
  const row=await env.DB.prepare(`SELECT u.id AS user_id,u.role,u.employee_id,u.must_change_password,u.token_version
  FROM sessions s JOIN users u ON u.id=s.user_id JOIN devices d ON d.id=s.device_id
- WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND s.last_seen_at>? AND s.token_version=u.token_version AND u.is_active=1 AND d.status='approved'`)
+ LEFT JOIN employees e ON e.id=u.employee_id
+ WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND s.last_seen_at>? AND s.token_version=u.token_version AND u.is_active=1 AND d.status='approved' AND (u.employee_id IS NULL OR e.employment_status='active')`)
  .bind(tokenHash,now(),new Date(Date.now()-7*86400000).toISOString()).first<{user_id:string;role:string;employee_id:string|null;must_change_password:number;token_version:number}>();
  if(!row)return null;
  await env.DB.prepare("UPDATE sessions SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now(),tokenHash).run();
