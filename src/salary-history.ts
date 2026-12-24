@@ -3,7 +3,7 @@ import { loadPermissions } from "./authorization";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
-const dateOnly=(v:unknown):v is string=>typeof v==="string"&&/^\\d{4}-\\d{2}-\\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
+const dateOnly=(v:unknown):v is string=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 function cairoToday(){const p=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${p.year}-${p.month}-${p.day}`;}
 async function body(req:Request):Promise<Record<string,unknown>>{
  const declared=Number(req.headers.get("content-length")||0);if(declared>8192||!req.body)throw new Error("BODY");
@@ -31,14 +31,21 @@ export async function createSalaryHistory(req:Request,env:Env,actor:Session):Pro
  const key=typeof d.idempotency_key==="string"?d.idempotency_key.trim():"";
  if(typeof employeeId!=="string"||!/^[0-9a-f-]{36}$/i.test(employeeId)||
   !Number.isSafeInteger(amount)||Number(amount)<1||Number(amount)>9000000000000000||
-  !dateOnly(effectiveFrom)||effectiveFrom<cairoToday()||
+  !dateOnly(effectiveFrom)||
   !/^[A-Za-z0-9._:-]{8,128}$/.test(key))return json({error:"INVALID_REQUEST"},400);
  const requestHash=await sha256(JSON.stringify({employee_id:employeeId,monthly_salary_piasters:amount,effective_from:effectiveFrom}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
- const employee=await env.DB.prepare("SELECT id FROM employees WHERE id=? AND employment_status='active'").bind(employeeId).first<{id:string}>();
+ const employee=await env.DB.prepare("SELECT id,hired_at FROM employees WHERE id=? AND employment_status='active'").bind(employeeId).first<{id:string;hired_at:string|null}>();
  if(!employee)return json({error:"ACTIVE_EMPLOYEE_NOT_FOUND"},404);
  const latest=await env.DB.prepare("SELECT effective_from FROM employee_salary_history WHERE employee_id=? ORDER BY effective_from DESC LIMIT 1").bind(employeeId).first<{effective_from:string}>();
- if(latest&&effectiveFrom<=latest.effective_from)return json({error:"SALARY_EFFECTIVE_DATE_NOT_MONOTONIC"},409);
+ if(!latest){
+  const hiredOn=employee.hired_at?.slice(0,10);
+  if(!hiredOn||!dateOnly(hiredOn))return json({error:"EMPLOYEE_HIRE_DATE_REQUIRED"},409);
+  if(effectiveFrom<hiredOn)return json({error:"SALARY_EFFECTIVE_BEFORE_HIRE_DATE"},409);
+ }else{
+  if(effectiveFrom<cairoToday())return json({error:"SALARY_EFFECTIVE_DATE_IN_PAST"},409);
+  if(effectiveFrom<=latest.effective_from)return json({error:"SALARY_EFFECTIVE_DATE_NOT_MONOTONIC"},409);
+ }
  const id=uuid(),requestId=uuid(),at=new Date().toISOString();
  const response={ok:true,salary_history:{id,employee_id:employeeId,monthly_salary_piasters:amount,effective_from:effectiveFrom},request_id:requestId};
  try{
