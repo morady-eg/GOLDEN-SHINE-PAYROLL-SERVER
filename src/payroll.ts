@@ -516,7 +516,7 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
 }
 
 
-type FinalPayCalculationRow={id:string;employee_id:string;base_pay_piasters:number;source_hash:string;source_snapshot_json:string};
+type FinalPayCalculationRow={id:string;payroll_period_employee_id:string;employee_id:string;base_pay_piasters:number;source_hash:string;source_snapshot_json:string};
 type FinalPayEarningRow={id:string;earning_type:"extra_shift"|"bonus";source_id:string;amount_piasters:number};
 type FinalPayDeductionRow={id:string;category:"expense"|"penalty"|"lateness";source_type:string;source_id:string;amount_piasters:number;created_at:string;status:string};
 type FinalPayLatenessRow={id:string;status:string;amount_piasters:number|null;source_hash:string};
@@ -537,7 +537,7 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
  if((roster?.n||0)!==sortedIds.length)return json({error:"PAYROLL_EMPLOYEE_NOT_IN_FROZEN_ROSTER"},409);
  const placeholders=sortedIds.map(()=>"?").join(",");
  const [calcResult,earningResult,deductionResult,latenessResult,existingResult]=await Promise.all([
-  env.DB.prepare(`SELECT id,employee_id,base_pay_piasters,source_hash,source_snapshot_json FROM payroll_day_calculations WHERE payroll_period_id=? AND employee_id IN (${placeholders})`).bind(periodId,...sortedIds).all<FinalPayCalculationRow>(),
+  env.DB.prepare(`SELECT id,payroll_period_employee_id,employee_id,base_pay_piasters,source_hash,source_snapshot_json FROM payroll_day_calculations WHERE payroll_period_id=? AND employee_id IN (${placeholders})`).bind(periodId,...sortedIds).all<FinalPayCalculationRow>(),
   env.DB.prepare(`SELECT id,employee_id,earning_type,source_id,amount_piasters FROM payroll_earnings WHERE payroll_period_id=? AND employee_id IN (${placeholders}) ORDER BY employee_id,id`).bind(periodId,...sortedIds).all<FinalPayEarningRow & {employee_id:string}>(),
   env.DB.prepare(`SELECT id,employee_id,category,source_type,source_id,amount_piasters,created_at,status FROM deduction_ledger WHERE payroll_period_id=? AND employee_id IN (${placeholders}) ORDER BY employee_id,created_at,id`).bind(periodId,...sortedIds).all<FinalPayDeductionRow & {employee_id:string}>(),
   env.DB.prepare(`SELECT id,employee_id,status,amount_piasters,source_hash FROM payroll_lateness_reservations WHERE payroll_period_id=? AND employee_id IN (${placeholders})`).bind(periodId,...sortedIds).all<FinalPayLatenessRow & {employee_id:string}>(),
@@ -581,7 +581,7 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
   const serialized=JSON.stringify({...result,source_snapshot:sourceSnapshot});
   const safe=(value:string)=>{const n=BigInt(value);if(n>BigInt(Number.MAX_SAFE_INTEGER))throw new Error("MONEY_RANGE");return Number(n);};
   try{
-   snapshots.push({id:uuid(),employee_id:calculation.employee_id,calculation_id:calculation.id,
+   snapshots.push({id:uuid(),employee_id:calculation.employee_id,calculation_id:calculation.id,payroll_period_employee_id:calculation.payroll_period_employee_id,
     base:safe(result.base_pay_piasters),earnings:safe(result.earnings_total_piasters),
     gross:safe(result.gross_entitlement_piasters),requested:safe(result.deductions_requested_piasters),
     withheld:safe(result.deductions_withheld_piasters),uncollected:safe(result.deductions_uncollected_piasters),
@@ -599,7 +599,7 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
     gross_entitlement_piasters,deductions_requested_piasters,deductions_withheld_piasters,
     deductions_uncollected_piasters,net_pay_piasters,source_hash,calculation_json,created_by_user_id,request_id
    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(
-    x.id,periodId,x.calculation_id,x.employee_id,x.base,x.earnings,x.gross,x.requested,x.withheld,
+    x.id,periodId,x.payroll_period_employee_id,x.employee_id,x.base,x.earnings,x.gross,x.requested,x.withheld,
     x.uncollected,x.net,x.sourceHash,x.calculationJson,actor.userId,requestId)),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
     .bind(JSON.stringify(response),createdAt,actor.userId,key,requestHash)
