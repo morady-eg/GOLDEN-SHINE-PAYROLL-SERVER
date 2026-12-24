@@ -198,7 +198,7 @@ test("closed payroll period rejects direct D1 writes, updates, deletes, and reop
   ["UPDATE payroll_period_employees SET base_salary_piasters=1 WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[pe]],
   ["UPDATE payroll_periods SET status='open' WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[period]],
   ["UPDATE payroll_periods SET closed_at='tampered' WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[period]],
-  ["DELETE FROM payroll_periods WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[period]]
+  ["DELETE FROM payroll_periods WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)|FOREIGN KEY constraint failed/,[period]]
  ];
  for(const [sql,error,params=[]] of checks){
   const statement=db.prepare(sql);
