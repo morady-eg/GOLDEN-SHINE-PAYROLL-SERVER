@@ -74,46 +74,46 @@ INSERT INTO payroll_period_employees(
 expect_fail "DEDUCTION_MUST_START_PENDING_ACTIVE_ACTOR" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id
-) VALUES('bad-approved','p1','pe1','emp','expense','expense','x',100,'approved','ops');
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('bad-approved','p1','pe1','emp','expense','expense','x',100,'approved','ops','test-request-0001');
 "
 
 expect_fail "CHECK constraint failed" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id
-) VALUES('zero','p1','pe1','emp','expense','expense','zero',0,'pending_ops','employee_user');
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('zero','p1','pe1','emp','expense','expense','zero',0,'pending_ops','employee_user','test-request-0002');
 "
 expect_fail "CHECK constraint failed" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id
-) VALUES('fraction','p1','pe1','emp','expense','expense','fraction',1.5,'pending_ops','employee_user');
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('fraction','p1','pe1','emp','expense','expense','fraction',1.5,'pending_ops','employee_user','test-request-0003');
 "
 
 sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id
-) VALUES('d1','p1','pe1','emp','expense','expense','exp-1',7000,'pending_ops','employee_user');
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('d1','p1','pe1','emp','expense','expense','exp-1',7000,'pending_ops','employee_user','test-request-0004');
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe1' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "7000" "pending reservation consumes cap"
 
 expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id
-) VALUES('over-cap','p1','pe1','emp','penalty','penalty','pen-1',3001,'pending_ops','ops');
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('over-cap','p1','pe1','emp','penalty','penalty','pen-1',3001,'pending_ops','ops','test-request-0005');
 "
 expect_fail "UNIQUE constraint failed" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id
-) VALUES('duplicate','p1','pe1','emp','expense','expense','exp-1',1,'pending_ops','ops');
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('duplicate','p1','pe1','emp','expense','expense','exp-1',1,'pending_ops','ops','test-request-0006');
 "
 
-sql "UPDATE deduction_ledger SET status='approved',updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
-sql "UPDATE deduction_ledger SET status='applied',updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
+sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='approve-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
+sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='apply-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
 UPDATE deduction_ledger SET status='approved' WHERE id='d1';
 "
@@ -127,25 +127,45 @@ expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
 UPDATE deduction_ledger SET created_at='2000-01-01 00:00:00' WHERE id='d1';
 "
 expect_fail "DEDUCTION_LEDGER_IMMUTABLE" "DELETE FROM deduction_ledger WHERE id='d1';"
+# Self-approval is rejected even for an active ops_manager.
+sql "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('self-approval','p1','pe1','emp','expense','expense','self-exp',100,'pending_ops','ops','self-create-0001');
+"
+expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
+UPDATE deduction_ledger
+SET status='approved',last_actor_user_id='ops',last_request_id='self-approve-0001',updated_at=CURRENT_TIMESTAMP
+WHERE id='self-approval';
+"
+
+assert_eq "SELECT COUNT(*) FROM deduction_approval_events WHERE deduction_id='d1';" "3" "creation, approval and application have immutable decision history"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='deduction_ledger' AND target_id='d1';" "3" "financial lifecycle writes general audit events"
+expect_fail "DEDUCTION_APPROVAL_AUDIT_IMMUTABLE" "DELETE FROM deduction_approval_events WHERE deduction_id='d1';"
+expect_fail "DEDUCTION_APPROVAL_AUDIT_IMMUTABLE" "UPDATE deduction_approval_events SET reason='tampered' WHERE deduction_id='d1';"
+expect_fail "AUDIT_EVENTS_IMMUTABLE" "DELETE FROM audit_events WHERE target_type='deduction_ledger' AND target_id='d1';"
+expect_fail "AUDIT_EVENTS_IMMUTABLE" "UPDATE audit_events SET reason='tampered' WHERE target_type='deduction_ledger' AND target_id='d1';"
+
 
 sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id
-) VALUES('d2','p1','pe1','emp','penalty','penalty','pen-2',3000,'pending_supervisor','employee_user');
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('d2','p1','pe1','emp','penalty','penalty','pen-2',3000,'pending_ops','employee_user','test-request-0007');
 "
 expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id
-) VALUES('d3','p1','pe1','emp','penalty','penalty','pen-3',1,'pending_ops','ops');
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('d3','p1','pe1','emp','penalty','penalty','pen-3',1,'pending_ops','ops','test-request-0008');
 "
-sql "UPDATE deduction_ledger SET status='rejected',updated_at=CURRENT_TIMESTAMP WHERE id='d2';"
+sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-d2-0001',decision_reason='Invalid request',updated_at=CURRENT_TIMESTAMP WHERE id='d2';"
 sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id
-) VALUES('d4','p1','pe1','emp','penalty','penalty','pen-4',3000,'pending_ops','ops');
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('d4','p1','pe1','emp','penalty','penalty','pen-4',3000,'pending_ops','ops','test-request-0009');
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe1' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "10000" "rejected reservation released; applied and pending remain counted"
 
@@ -161,8 +181,8 @@ INSERT INTO payroll_period_employees(
 ) VALUES('pe2','p2','emp',5000,'{}','salary-v1');
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id
-) VALUES('d5','p2','pe2','emp','expense','expense','exp-5',100,'pending_ops','employee_user');
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('d5','p2','pe2','emp','expense','expense','exp-5',100,'pending_ops','employee_user','test-request-0010');
 "
 expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='employee_user',closed_at=CURRENT_TIMESTAMP WHERE id='p2';
@@ -170,13 +190,13 @@ UPDATE payroll_periods SET status='closed',closed_by_user_id='employee_user',clo
 expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP WHERE id='p2';
 "
-sql "UPDATE deduction_ledger SET status='rejected',updated_at=CURRENT_TIMESTAMP WHERE id='d5';"
+sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-d5-0001',decision_reason='Invalid request',updated_at=CURRENT_TIMESTAMP WHERE id='d5';"
 sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP WHERE id='p2';"
 expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id
-) VALUES('d6','p2','pe2','emp','expense','expense','exp-6',1,'pending_ops','ops');
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('d6','p2','pe2','emp','expense','expense','exp-6',1,'pending_ops','ops','test-request-0011');
 "
 expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
 UPDATE deduction_ledger SET status='cancelled' WHERE id='d5';
