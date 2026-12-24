@@ -82,16 +82,14 @@ INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('gm_user','gm','x','x','gm',1);
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
 VALUES('supemp','S1','Supervisor','job','site');
+INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
+VALUES('hire_test_emp','E-HIRE','Hire Date Test','job','site','2025-12-01');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('sup_user','supervisor','x','x','general_supervisor','supemp',1);
 UPDATE employees SET supervisor_employee_id='supemp' WHERE id IN ('emp','cap_emp');
 
 -- Salary source history is ops-only, append-only and strictly chronological.
 -- A first salary may be effective on the hire date, but never before it.
-expect_fail "SALARY_HISTORY_HIRE_DATE_REQUIRED" "
-INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
-VALUES('salary-before-hire','emp','2025-11-30',9000,'ops','salary-before-hire-0001');
-"
 INSERT INTO employee_salary_history(
  id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id
 ) VALUES('salary-1','emp','2025-12-01',10000,'ops','salary-create-0001');
@@ -132,6 +130,10 @@ INSERT INTO payroll_period_employees(
 expect_fail "SALARY_HISTORY_PERIOD_IMMUTABLE" "
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('salary-rewrite-snapshot','emp','2025-12-15',11000,'ops','salary-rewrite-snapshot-0001');
+"
+expect_fail "SALARY_HISTORY_HIRE_DATE_REQUIRED" "
+INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
+VALUES('salary-before-hire','hire_test_emp','2025-11-30',9000,'ops','salary-before-hire-0001');
 "
 add_expense_source 'x' 'pe1' 'emp' 100 'ops' 'test-request-0001'
 add_expense_source 'sup-exp' 'pe-report' 'report_emp' 100 'report_user' 'supervisor-create-0001'
