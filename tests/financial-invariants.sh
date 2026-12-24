@@ -6,7 +6,7 @@ if ! command -v sqlite3 >/dev/null 2>&1; then
   exit 1
 fi
 
-db="\${1:-$(mktemp "\${RUNNER_TEMP:-/tmp}/golden-shine-financial.XXXXXX.sqlite")}"
+db="${1:-$(mktemp "${RUNNER_TEMP:-/tmp}/golden-shine-financial.XXXXXX.sqlite")}"
 cleanup=0
 if [ "$#" -eq 0 ]; then cleanup=1; fi
 trap 'if [ "$cleanup" -eq 1 ]; then rm -f "$db"; fi' EXIT
