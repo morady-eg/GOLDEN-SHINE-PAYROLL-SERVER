@@ -94,6 +94,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_weekly_rest_identity_immutable",
       "trg_weekly_rest_decided_no_update",
       "trg_weekly_rest_request_no_delete",
+      "trg_extra_shift_request_no_delete",
       "trg_device_beneficiary_self_decision",
       "trg_attendance_beneficiary_self_review",
       "trg_attendance_review_insert_metadata_guard",
