@@ -50,3 +50,13 @@ Migration: keep old backend authoritative; run both engines in parallel on contr
 ## Employee account lifecycle
 - General-supervisor login accounts must be linked to an existing active employee. API validation and a D1 trigger enforce this.
 - Login rejects accounts linked to suspended or terminated employees. Session validation repeats the check on every protected request, so changing employee status invalidates access without waiting for token expiry.
+
+## Attendance v1
+- Shift definitions use local wall-clock start/end times; end <= start denotes an overnight shift. Assignments are effective-dated and overlapping assignments are rejected.
+- Each site must have configured latitude/longitude, geofence radius and IANA timezone before punches are accepted.
+- Punch identity is derived only from the authenticated session's linked employee; no client employee/site/shift/work-date ID is accepted.
+- Work date is derived on the server in the site's timezone and anchored to shift start for overnight shifts. Shift start/end/grace and site ID are snapshotted on the attendance row.
+- Server records UTC timestamps, reported GPS coordinates/accuracy and calculated distance. Outside-fence, poor-accuracy or out-of-window punches enter pending_review and do not count as accepted attendance.
+- A general supervisor can review only their direct reports. Self-review is blocked. Rejected attendance remains unpaid until an explicit reviewed correction workflow is designed.
+- GPS coordinates are client-reported evidence, not device attestation; spoofing is not cryptographically prevented in this version.
+- Payroll must consume accepted attendance only. Pending-review and rejected rows must never be counted as payable days.

@@ -66,3 +66,20 @@
 
 - [ ] General-supervisor accounts cannot be created or changed without an active linked employee.
 - [ ] A suspended/terminated employee cannot log in, and an existing session is denied on its next request.
+
+## Attendance release gates
+- [ ] Employee punch identity comes from session employee_id; forged employee/site/shift/work_date fields are ignored.
+- [ ] Employee without active linked employee record cannot punch.
+- [ ] Punch is denied when site geofence or effective shift assignment is missing.
+- [ ] Invalid latitude/longitude/accuracy, timezone and inactive site are rejected.
+- [ ] Distance calculation is correct at equator, high latitude, and across longitude wrap.
+- [ ] Outside-radius, accuracy >50m, and out-of-window punches become pending_review, never accepted.
+- [ ] Work date and late minutes are correct around midnight, overnight shifts, grace boundaries and DST/timezone transitions.
+- [ ] One employee cannot create two attendance rows for one work date, including concurrent punches.
+- [ ] Concurrent clock-out requests apply at most once; clock-out must be after clock-in.
+- [ ] Supervisor attendance listing and review are limited to direct reports in the supervisor's active site.
+- [ ] GM/deputy attendance responses never expose reviewer identity.
+- [ ] Self-review is rejected; only pending_review rows can be reviewed; rejection requires a reason.
+- [ ] Review and attendance mutations write audit records atomically.
+- [ ] Payroll counts accepted attendance only; pending_review/rejected are unpaid.
+- [ ] GPS spoofing limitations are documented; do not represent client GPS as attested device location.
