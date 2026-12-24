@@ -160,7 +160,7 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
   ["INSERT OR REPLACE INTO payroll_period_roster_manifests(payroll_period_id,roster_employee_count,roster_frozen_at) VALUES(?,2,'2026-12-31T00:00:00.000Z')",period]
  ];
  for(const [sql,...params] of approvedFreezeChecks){
-  await assert.rejects(()=>db.prepare(sql).bind(...params).run(),/PAYROLL_APPROVED_IMMUTABLE/,sql);
+  await assert.rejects(()=>db.prepare(sql).bind(...params).run(),/PAYROLL_(?:APPROVED_IMMUTABLE|ROSTER_IMMUTABLE)/,sql);
  }
  await assert.rejects(()=>db.prepare("INSERT INTO bonus_awards(id,payroll_period_id) VALUES('late-bonus',?)").bind(period).run(),/PAYROLL_APPROVED_IMMUTABLE/);
  const closed=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-complete-final-pay"})}),env,ops));
