@@ -111,14 +111,14 @@ INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
 VALUES('p1','2026-01','ops','period-create-p1-0001');
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
-) VALUES('pe1','p1','emp',10000,'{"month_key":"2026-01","salary_history_id":"salary-1","monthly_salary_piasters":10000,"calculation_version":"salary-snapshot-v1","proration":"none"}','salary-1','ops','snapshot-pe1-0001');
+) VALUES('pe1','p1','emp',10000,'{\"month_key\":\"2026-01\",\"salary_history_id\":\"salary-1\",\"monthly_salary_piasters\":10000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-1','ops','snapshot-pe1-0001');
 INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id) VALUES('p-cap','2026-04','ops','period-create-cap-0001');
-INSERT INTO payroll_period_employees(id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id) VALUES('pe-cap','p-cap','cap_emp',10000,'{"month_key":"2026-04","salary_history_id":"salary-cap","monthly_salary_piasters":10000,"calculation_version":"salary-snapshot-v1","proration":"none"}','salary-cap','ops','snapshot-cap-0001');
+INSERT INTO payroll_period_employees(id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id) VALUES('pe-cap','p-cap','cap_emp',10000,'{\"month_key\":\"2026-04\",\"salary_history_id\":\"salary-cap\",\"monthly_salary_piasters\":10000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-cap','ops','snapshot-cap-0001');
 "
 sql "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
-) VALUES('pe-report','p1','report_emp',10000,'{"month_key":"2026-01","salary_history_id":"salary-report","monthly_salary_piasters":10000,"calculation_version":"salary-snapshot-v1","proration":"none"}','salary-report','ops','snapshot-report-0001');
+) VALUES('pe-report','p1','report_emp',10000,'{\"month_key\":\"2026-01\",\"salary_history_id\":\"salary-report\",\"monthly_salary_piasters\":10000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-report','ops','snapshot-report-0001');
 "
 add_expense_source 'x' 'pe1' 'emp' 100 'ops' 'test-request-0001'
 add_expense_source 'sup-exp' 'pe-report' 'report_emp' 100 'report_user' 'supervisor-create-0001'
@@ -304,7 +304,7 @@ sql "
 INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id) VALUES('p3','2026-03','ops','period-create-p3-0001');
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
-) VALUES('pe3','p3','emp',12000,'{"month_key":"2026-03","salary_history_id":"salary-2","monthly_salary_piasters":12000,"calculation_version":"salary-snapshot-v1","proration":"none"}','salary-2','ops','snapshot-pe3-0001');
+) VALUES('pe3','p3','emp',12000,'{\"month_key\":\"2026-03\",\"salary_history_id\":\"salary-2\",\"monthly_salary_piasters\":12000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-2','ops','snapshot-pe3-0001');
 "
 add_expense_source 'self-exp' 'pe3' 'emp' 100 'ops' 'self-create-0001'
 sql "
@@ -362,7 +362,7 @@ VALUES('p-mid','2026-05','ops','period-create-mid-0001');
 expect_fail "PAYROLL_SALARY_PRORATION_RULE_REQUIRED" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
-) VALUES('pe-mid','p-mid','mid_emp',10000,'{"month_key":"2026-05","salary_history_id":"mid-salary-1","monthly_salary_piasters":10000,"calculation_version":"salary-snapshot-v1","proration":"none"}','mid-salary-1','ops','snapshot-mid-0001');
+) VALUES('pe-mid','p-mid','mid_emp',10000,'{\"month_key\":\"2026-05\",\"salary_history_id\":\"mid-salary-1\",\"monthly_salary_piasters\":10000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','mid-salary-1','ops','snapshot-mid-0001');
 "
 sql "
 INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
@@ -371,7 +371,7 @@ VALUES('p-invalid','2026-06','ops','period-create-invalid-0001');
 expect_fail "PAYROLL_SNAPSHOT_SALARY_SOURCE_INVALID" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
-) VALUES('pe-invalid','p-invalid','mid_emp',10000,'{"month_key":"2026-06","salary_history_id":"mid-salary-1","monthly_salary_piasters":10000,"calculation_version":"salary-snapshot-v1","proration":"none"}','mid-salary-1','ops','snapshot-invalid-0001');
+) VALUES('pe-invalid','p-invalid','mid_emp',10000,'{\"month_key\":\"2026-06\",\"salary_history_id\":\"mid-salary-1\",\"monthly_salary_piasters\":10000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','mid-salary-1','ops','snapshot-invalid-0001');
 "
 expect_fail "PAYROLL_SALARY_SNAPSHOT_IMMUTABLE" "UPDATE payroll_period_employees SET base_salary_piasters=1 WHERE id='pe1';"
 expect_fail "PAYROLL_SALARY_SNAPSHOT_IMMUTABLE" "DELETE FROM payroll_period_employees WHERE id='pe1';"
@@ -382,7 +382,7 @@ INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
 VALUES('p2','2026-02','ops','period-create-p2-0001');
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
-) VALUES('pe2','p2','emp',12000,'{"month_key":"2026-02","salary_history_id":"salary-2","monthly_salary_piasters":12000,"calculation_version":"salary-snapshot-v1","proration":"none"}','salary-2','ops','snapshot-pe2-0001');
+) VALUES('pe2','p2','emp',12000,'{\"month_key\":\"2026-02\",\"salary_history_id\":\"salary-2\",\"monthly_salary_piasters\":12000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-2','ops','snapshot-pe2-0001');
 "
 add_expense_source 'exp-5' 'pe2' 'emp' 100 'employee_user' 'test-request-0010'
 # Prepare the matching immutable source while the period is still open.
