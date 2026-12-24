@@ -103,6 +103,14 @@ test("actual final-pay endpoint reconciles and persists the complete snapshot on
 });
 
 
+test("duplicate final-pay request is rejected and snapshot inputs become immutable",async()=>{
+ const duplicate=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-0003"),env,ops));
+ assert.equal(duplicate.status,409);assert.equal(duplicate.body.error,"PAYROLL_FINAL_PAY_ALREADY_EXISTS");
+ await assert.rejects(()=>db.prepare("UPDATE payroll_final_pay_snapshots SET net_pay_piasters=1").run(),/PAYROLL_FINAL_PAY_IMMUTABLE/);
+ await assert.rejects(()=>db.prepare("DELETE FROM payroll_final_pay_snapshots").run(),/PAYROLL_FINAL_PAY_IMMUTABLE/);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_earnings VALUES('late-bonus',?,?,?,'bonus','late-bonus-source',1)").bind(period,pe,employee).run(),/PAYROLL_FINAL_PAY_ALREADY_SNAPSHOTTED/);
+});
+
 test("actual close endpoint closes after final-pay coverage and replays idempotently",async()=>{
  const closed=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-complete-final-pay"})}),env,ops));
  assert.equal(closed.status,200,JSON.stringify(closed.body));
@@ -114,14 +122,6 @@ test("actual close endpoint closes after final-pay coverage and replays idempote
  assert.equal(replay.body.request_id,closed.body.request_id);
  const differentKey=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-different-key"})}),env,ops));
  assert.equal(differentKey.status,409);
-});
-
-test("duplicate final-pay request is rejected and snapshot inputs become immutable",async()=>{
- const duplicate=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-0003"),env,ops));
- assert.equal(duplicate.status,409);assert.equal(duplicate.body.error,"PAYROLL_FINAL_PAY_ALREADY_EXISTS");
- await assert.rejects(()=>db.prepare("UPDATE payroll_final_pay_snapshots SET net_pay_piasters=1").run(),/PAYROLL_FINAL_PAY_IMMUTABLE/);
- await assert.rejects(()=>db.prepare("DELETE FROM payroll_final_pay_snapshots").run(),/PAYROLL_FINAL_PAY_IMMUTABLE/);
- await assert.rejects(()=>db.prepare("INSERT INTO payroll_earnings VALUES('late-bonus',?,?,?,'bonus','late-bonus-source',1)").bind(period,pe,employee).run(),/PAYROLL_FINAL_PAY_ALREADY_SNAPSHOTTED/);
 });
 
 test("final-pay endpoint is Ops-only and rejects closed periods",async()=>{
