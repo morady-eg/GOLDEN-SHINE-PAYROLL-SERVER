@@ -1008,6 +1008,11 @@ sql "UPDATE users SET role='employee' WHERE id='employee_user';"
 # Closed payroll has no post-close payment/receipt tracking surface.
 assert_eq "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='payroll_manual_disbursements';" "0" "post-close payment tracking table is retired"
 
+# Applying an Ops-created admin expense is finalization, not self-approval.
+# Ops-other already approved it; the original creator may run final-pay application.
+sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='admin-expense-finalize-by-creator-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-admin-outside-cap' AND status='approved';"
+assert_eq "SELECT status||'|'||last_actor_user_id FROM deduction_ledger WHERE id='d-admin-outside-cap';" "applied|ops" "Ops creator may finalize an expense approved by a different Ops actor"
+
 if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
   echo "FAIL: foreign-key violations after financial behavior tests" >&2
   exit 1
