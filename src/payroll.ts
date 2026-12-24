@@ -60,7 +60,7 @@ export async function listPayrollPeriods(url:URL,env:Env,actor:Session):Promise<
  return json({periods:rows.results||[]});
 }
 
-type SalarySourceRow={employee_id:string;hired_at:string|null;salary_history_id:string|null;monthly_salary_piasters:number|null;has_midmonth_change:number;has_snapshot:number};
+type SalarySourceRow={employee_id:string;hired_at:string|null;terminated_at:string|null;salary_history_id:string|null;monthly_salary_piasters:number|null;has_midmonth_change:number;has_snapshot:number};
 export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):Promise<Response>{
  if(actor.role!=="ops_manager"||!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
@@ -74,7 +74,7 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
  const firstDay=period.month_key+"-01",lastDay=monthEnd(period.month_key);
  const placeholders=sortedIds.map(()=>"?").join(",");
- const rows=await env.DB.prepare(`SELECT e.id AS employee_id,e.hired_at AS hired_at,
+ const rows=await env.DB.prepare(`SELECT e.id AS employee_id,e.hired_at AS hired_at,e.terminated_at AS terminated_at,
   (SELECT h.id FROM employee_salary_history h WHERE h.employee_id=e.id AND h.effective_from<=? ORDER BY h.effective_from DESC LIMIT 1) AS salary_history_id,
   (SELECT h.monthly_salary_piasters FROM employee_salary_history h WHERE h.employee_id=e.id AND h.effective_from<=? ORDER BY h.effective_from DESC LIMIT 1) AS monthly_salary_piasters,
   EXISTS(SELECT 1 FROM employee_salary_history mid WHERE mid.employee_id=e.id AND mid.effective_from>? AND mid.effective_from<=?
@@ -107,7 +107,7 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
   const statements=[
    env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
    ...snapshots.map(x=>{
-    const snapshot=JSON.stringify({month_key:period.month_key,salary_history_id:x.salary_history_id,monthly_salary_piasters:x.base_salary_piasters,weekly_rest_schedule:weeklyRestByEmployee.get(x.employee_id),calculation_version:"salary-snapshot-v1",proration:"none"});
+    const snapshot=JSON.stringify({month_key:period.month_key,salary_history_id:x.salary_history_id,monthly_salary_piasters:x.base_salary_piasters,weekly_rest_schedule:weeklyRestByEmployee.get(x.employee_id),calculation_version:"salary-snapshot-v1",proration:"none",terminated_at:x.terminated_at});
     return env.DB.prepare("INSERT INTO payroll_period_employees(id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id) VALUES(?,?,?,?,?,?,?,?)")
      .bind(x.id,periodId,x.employee_id,x.base_salary_piasters,snapshot,x.salary_history_id,actor.userId,requestId);
    }),
