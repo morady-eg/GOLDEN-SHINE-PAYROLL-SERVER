@@ -90,5 +90,5 @@ The following commits were pushed only to `review/identity-authorization-hardeni
 ## CI observations
 - Earlier CI attempts exposed and corrected a TypeScript brace error, a Miniflare test-lifecycle issue, and a financial fixture that had not been seeded with explicit assignments.
 - The financial invariant test now uses assignment rows for the supervisor's employee scope.
-- Full CI passed on commit `09ed642` (run `51682653225`): typecheck, payroll/authorization tests, D1 integration, migrations, financial invariants, and session invariants.
+- Full CI passed on commit `09ed642` (run `51682653225`) and again on commit `e01b640` (run `51683143402`): typecheck, payroll/authorization tests, D1 integration, migrations, financial invariants, and session invariants.
 - Later changes tightened GS account identity, updated test fixtures, and expanded user-creation coverage; CI was rerun after those commits. Use the newest run after the final commit as the release gate; earlier failed runs are historical and are not treated as passing evidence.
