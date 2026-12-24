@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { Miniflare } from "miniflare";
 import { listGeneralSupervisorAssignments, mutateGeneralSupervisorAssignment } from "../src/supervisor-assignments.ts";
 import { createUser, updateUser } from "../src/users.ts";
+import { listEmployees } from "../src/employees.ts";
 
 const mf = new Miniflare({ workers: [{ config: {
   name: "gs-assignment-d1-integration",
@@ -84,6 +85,12 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
  );
  const gsUser=await db.prepare("SELECT employee_id FROM users WHERE id=?").bind(uid(2)).first();
  assert.equal(gsUser.employee_id,null,"GS login has no employee/site identity");
+ const employeeList=await listEmployees(new Request("https://local.test/employees"),env,gs);
+ const employeeListBody=await employeeList.json();
+ assert.deepEqual(employeeListBody.employees.map(x=>x.id).sort(),[uid(30),uid(31)].sort(),"GS directory returns only assigned employees across sites");
+ const siteFiltered=await listEmployees(new Request("https://local.test/employees?site_id="+uid(10)),env,gs);
+ const siteFilteredBody=await siteFiltered.json();
+ assert.deepEqual(siteFilteredBody.employees.map(x=>x.id),[uid(30)],"site filter narrows the assigned set without widening it");
  const rows=await db.prepare("SELECT employee_id FROM general_supervisor_assignments WHERE supervisor_user_id=? AND is_active=1 ORDER BY employee_id").bind(uid(2)).all();
  assert.deepEqual(rows.results.map(x=>x.employee_id),[uid(30),uid(31)].sort());
  const unassigned=await db.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(uid(2),uid(32)).first();
