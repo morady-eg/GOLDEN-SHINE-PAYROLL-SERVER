@@ -39,6 +39,12 @@ assert_eq() {
   echo "PASS: $label"
 }
 
+add_expense_source() {
+  sql "INSERT INTO expense_requests(
+    id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id
+  ) VALUES('$1','$2','$3',$4,'Test expense','$5','$6');"
+}
+
 expect_fail() {
   local expected_error statement output
   expected_error="$1"
@@ -198,11 +204,13 @@ INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id) VALUES('
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe3','p3','emp',10000,'{}','salary-v1','ops','snapshot-pe3-0001');
+"
+add_expense_source 'self-exp' 'pe3' 'emp' 100 'ops' 'self-create-0001'
+sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) add_expense_source 'self-exp' 'pe3' 'emp' 100 'ops' 'self-create-0001'
-VALUES('self-approval','p3','pe3','emp','expense','expense','self-exp',100,'pending_ops','ops','self-create-0001');
+) VALUES('self-approval','p3','pe3','emp','expense','expense','self-exp',100,'pending_ops','ops','self-create-0001');
 "
 expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger
