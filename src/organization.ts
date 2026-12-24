@@ -70,19 +70,14 @@ export async function saveJob(req:Request,env:Env,actor:Session,update=false){
   return json({ok:true,job:{id,code,title,is_active:update?active:true}});
  }catch{return json({error:"JOB_CONFLICT"},409)}
 }
-async function validSupervisor(env:Env,supervisorId:string|null,siteId:string){
- if(!supervisorId)return true;
- const r=await env.DB.prepare("SELECT 1 FROM employees e JOIN users u ON u.employee_id=e.id WHERE e.id=? AND e.employment_status='active' AND u.role='general_supervisor' AND u.is_active=1 LIMIT 1").bind(supervisorId).first();
- return !!r;
-}
 export async function saveEmployee(req:Request,env:Env,actor:Session,update=false){
  if(!(await allowed(env,actor,"employees.manage")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const code=text(d.employee_code,40).toUpperCase(),name=text(d.full_name,160),jobId=d.job_id,siteId=d.site_id;
  const supervisorId=d.supervisor_employee_id===null||d.supervisor_employee_id===""||d.supervisor_employee_id===undefined?null:d.supervisor_employee_id;
  const status=update?d.employment_status:"active";
+ if(supervisorId!==null)return json({error:"USE_GENERAL_SUPERVISOR_ASSIGNMENT_ENDPOINT"},400);
  if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>160||!idOk(jobId)||!idOk(siteId)||(supervisorId!==null&&!idOk(supervisorId))||!["active","suspended","terminated"].includes(String(status))||(update&&!idOk(d.employee_id))||(d.hired_at!==undefined&&d.hired_at!==null&&!dateOnly(d.hired_at))||(d.terminated_at!==undefined&&d.terminated_at!==null&&!dateOnly(d.terminated_at)))return json({error:"INVALID_REQUEST"},400);
- if(!(await validSupervisor(env,supervisorId as string|null,siteId as string)))return json({error:"INVALID_SUPERVISOR"},400);
  const id=update?d.employee_id as string:uuid(),at=now();
  const refs=await env.DB.prepare("SELECT (SELECT is_active FROM jobs WHERE id=?) AS job_active,(SELECT is_active FROM sites WHERE id=?) AS site_active").bind(jobId,siteId).first<{job_active:number|null;site_active:number|null}>();
  if(!refs||refs.job_active!==1||refs.site_active!==1)return json({error:"INACTIVE_OR_MISSING_REFERENCE"},400);
