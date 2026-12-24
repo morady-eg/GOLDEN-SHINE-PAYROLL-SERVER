@@ -355,6 +355,24 @@ INSERT INTO payroll_period_employees(
 ) VALUES('bad-snapshot','p1','emp',999999,'{}','forged','employee_user','snapshot-bad-0001');
 "
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_period_employees' AND target_id IN ('pe1','pe-report','pe-cap');" "3" "payroll snapshots are audited with their creating ops actor"
+sql "
+INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
+VALUES('p-mid','2026-05','ops','period-create-mid-0001');
+"
+expect_fail "PAYROLL_SALARY_PRORATION_RULE_REQUIRED" "
+INSERT INTO payroll_period_employees(
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
+) VALUES('pe-mid','p-mid','mid_emp',10000,'{"month_key":"2026-05","salary_history_id":"mid-salary-1","monthly_salary_piasters":10000,"calculation_version":"salary-snapshot-v1","proration":"none"}','mid-salary-1','ops','snapshot-mid-0001');
+"
+sql "
+INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
+VALUES('p-invalid','2026-06','ops','period-create-invalid-0001');
+"
+expect_fail "PAYROLL_SNAPSHOT_SALARY_SOURCE_INVALID" "
+INSERT INTO payroll_period_employees(
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
+) VALUES('pe-invalid','p-invalid','mid_emp',10000,'{"month_key":"2026-06","salary_history_id":"mid-salary-1","monthly_salary_piasters":10000,"calculation_version":"salary-snapshot-v1","proration":"none"}','mid-salary-1','ops','snapshot-invalid-0001');
+"
 expect_fail "PAYROLL_SALARY_SNAPSHOT_IMMUTABLE" "UPDATE payroll_period_employees SET base_salary_piasters=1 WHERE id='pe1';"
 expect_fail "PAYROLL_SALARY_SNAPSHOT_IMMUTABLE" "DELETE FROM payroll_period_employees WHERE id='pe1';"
 expect_fail "PAYROLL_PERIOD_IMMUTABLE" "DELETE FROM payroll_periods WHERE id='p1';"
