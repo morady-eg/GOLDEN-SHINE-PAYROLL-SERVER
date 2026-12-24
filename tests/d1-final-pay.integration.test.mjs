@@ -18,6 +18,7 @@ const deputy={...ops,userId:"deputy-user",role:"deputy_accounts"};
 const gs={...ops,userId:"gs-user",role:"general_supervisor"};
 const employeeSession={...ops,userId:"employee-user",role:"employee",employeeId:"20000000-0000-4000-8000-000000000101"};
 const selfOps={...ops,userId:"self-ops-user",employeeId:"20000000-0000-4000-8000-000000000102"};
+const otherOps={...ops,userId:"other-ops-user"};
 const period="10000000-0000-4000-8000-000000000101",employee="20000000-0000-4000-8000-000000000101",pe="30000000-0000-4000-8000-000000000101";
 const calc="40000000-0000-4000-8000-000000000101",late="50000000-0000-4000-8000-000000000101";
 const employee2="20000000-0000-4000-8000-000000000102",pe2="30000000-0000-4000-8000-000000000102";
@@ -72,6 +73,7 @@ before(async()=>{
  await db.prepare("INSERT INTO users VALUES(?,'general_supervisor',1,NULL)").bind(gs.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'employee',1,?)").bind(employeeSession.userId,employeeSession.employeeId).run();
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,?)").bind(selfOps.userId,selfOps.employeeId).run();
+ await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(otherOps.userId).run();
  await db.prepare("INSERT INTO employees(id) VALUES(?)").bind(employee).run();
  await db.prepare("INSERT INTO employees(id) VALUES(?)").bind(employee2).run();
  await db.prepare("INSERT INTO payroll_periods(id,month_key,status) VALUES(?,'2026-12','open')").bind(period).run();
@@ -95,10 +97,15 @@ before(async()=>{
   // Exercise real D1 approval/audit triggers. A different Ops actor approves
   // this Ops-originated expense; final-pay must apply it with the snapshot.
   await applyMigration("migrations/0012_financial_approval_audit.sql");
+  await applyMigration("migrations/0050_final_pay_application_is_not_approval.sql");
   await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at,last_request_id) VALUES(?,?,?,?,?,?,?,1000,'pending_ops',?,'2026-12-20T12:00:00.000Z','expense-approved-create-1')")
    .bind("expense-approved-0001",period,pe,employee,"expense","expense","expense-approved-source",selfOps.userId).run();
   await db.prepare("UPDATE deduction_ledger SET status='approved',last_actor_user_id=?,last_request_id='expense-approved-decision-1',updated_at=CURRENT_TIMESTAMP WHERE id='expense-approved-0001' AND status='pending_ops'")
    .bind(ops.userId).run();
+  await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at,last_request_id) VALUES(?,?,?,?,?,?,?,1000,'pending_ops',?,'2026-12-20T13:00:00.000Z','self-beneficiary-create-1')")
+   .bind("self-beneficiary-approved-0001",period,pe2,employee2,"expense","expense","self-beneficiary-source",ops.userId).run();
+  await db.prepare("UPDATE deduction_ledger SET status='approved',last_actor_user_id=?,last_request_id='self-beneficiary-approved-1',updated_at=CURRENT_TIMESTAMP WHERE id='self-beneficiary-approved-0001' AND status='pending_ops'")
+   .bind(otherOps.userId).run();
 });
 after(async()=>{await mf.dispose();});
 
@@ -150,8 +157,12 @@ test("duplicate final-pay request is rejected and snapshot inputs become immutab
 });
 
 test("actual close endpoint closes after complete roster final-pay coverage and replays idempotently",async()=>{
- const second=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-employee2",[employee2]),env,ops));
+ const second=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-employee2",[employee2]),env,selfOps));
  assert.equal(second.status,201,JSON.stringify(second.body));
+  const selfApplied=await db.prepare("SELECT status,last_actor_user_id,last_request_id FROM deduction_ledger WHERE id='self-beneficiary-approved-0001'").first();
+  assert.deepEqual([selfApplied.status,selfApplied.last_actor_user_id,selfApplied.last_request_id],["applied",selfOps.userId,second.body.request_id]);
+  const selfAppliedAudit=await db.prepare("SELECT actor_user_id,request_id FROM deduction_approval_events WHERE deduction_id='self-beneficiary-approved-0001' AND event_type='applied'").first();
+  assert.deepEqual([selfAppliedAudit.actor_user_id,selfAppliedAudit.request_id],[selfOps.userId,second.body.request_id]);
  // A pending extra-shift request must block both the API and direct D1 approval.
  await db.prepare("INSERT INTO extra_shift_requests(id,payroll_period_id,status) VALUES('pending-extra-shift-approval-guard',?,'pending_ops')").bind(period).run();
  const pendingApproval=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"deputy-approval-pending-extra"})}),env,deputy));
