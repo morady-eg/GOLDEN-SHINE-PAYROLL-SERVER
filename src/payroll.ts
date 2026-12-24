@@ -152,7 +152,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
  const sortedIds=[...employeeIds].sort();
  const requestHash=await sha256(JSON.stringify({period_id:periodId,employee_ids:sortedIds,calculation_version:"payable-days-v3"}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
- const period=await env.DB.prepare("SELECT id,month_key,status FROM payroll_periods WHERE id=?").bind(periodId).first<{id:string;month_key:string;status:string}>();
+ const period=await env.DB.prepare("SELECT id,month_key,status,roster_frozen_at,roster_employee_count FROM payroll_periods WHERE id=?").bind(periodId).first<{id:string;month_key:string;status:string;roster_frozen_at:string|null;roster_employee_count:number|null}>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
  if(!period.roster_frozen_at)return json({error:"PAYROLL_ROSTER_REQUIRED"},409);
