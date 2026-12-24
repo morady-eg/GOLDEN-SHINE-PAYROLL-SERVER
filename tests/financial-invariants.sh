@@ -375,6 +375,8 @@ VALUES('penalty-v2-valid','pe-cap-may','cap_emp','rule-1-v2','RULE-1',2,2,'2026-
 INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id)
 VALUES('penalty-v2-ledger','p-mid','pe-cap-may','cap_emp','penalty','penalty','penalty-v2-valid',2,'pending_ops','sup_user','penalty-v2-valid-0001');
 "
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='penalty_requests';" "6" "latest-version penalty proposal is audited"
+assert_eq "SELECT COUNT(*) FROM deduction_ledger WHERE id='penalty-v2-ledger' AND amount_piasters=2 AND status='pending_ops';" "1" "latest effective penalty rule creates a matching ops queue item"
 expect_fail "PAYROLL_SALARY_PRORATION_RULE_REQUIRED" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
