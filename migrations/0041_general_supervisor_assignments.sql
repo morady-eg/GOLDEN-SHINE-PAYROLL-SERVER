@@ -119,6 +119,7 @@ WHEN NEW.status NOT IN ('pending_supervisor','pending_ops')
       SELECT 1
       FROM employees target
       JOIN general_supervisor_assignments gsa ON gsa.employee_id=target.id AND gsa.supervisor_user_id=u.id AND gsa.is_active=1
+      WHERE target.id=NEW.employee_id AND target.employment_status='active'
      ))
     OR
     (u.role='ops_manager' AND NEW.status='pending_ops')
@@ -144,7 +145,10 @@ WHEN NEW.status=OLD.status
    AND NOT EXISTS(
      SELECT 1
      FROM users u
+     JOIN employees target ON target.id=NEW.employee_id
      JOIN general_supervisor_assignments gsa ON gsa.supervisor_user_id=u.id AND gsa.employee_id=target.id AND gsa.is_active=1
+     WHERE u.id=NEW.last_actor_user_id AND u.role='general_supervisor' AND u.is_active=1
+       AND target.employment_status='active'
    )
  )
  OR (
