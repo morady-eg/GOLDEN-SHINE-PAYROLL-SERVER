@@ -40,6 +40,21 @@ test("full calendar month pays the 30-day basis when there are no absences",()=>
   }
 });
 
+test("February still uses the full 30-day payroll basis",()=>{
+  const input=structuredClone(base);
+  input.month_key="2026-02";
+  input.now_iso="2026-03-02T12:00:00Z";
+  input.rest_schedules=[{effective_from:"2026-02-01",day_of_week:5}];
+  acceptedForWorkingDays(input,"2026-02-01","2026-02-28");
+  const result=derivePayableDays(input);
+  assert.equal(result.ready,true);
+  if(result.ready) {
+    assert.equal(result.payable_days,30);
+    assert.equal(result.absence_days,0);
+    assert.equal(result.paid_rest_dates.length,4);
+  }
+});
+
 test("full month deducts only a rejected or closed-window absent workday",()=>{
   const input=structuredClone(base);
   acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
