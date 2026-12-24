@@ -47,6 +47,8 @@ A `general_supervisor` account is not attached to a work site and does not requi
 - Verify the entire migration chain against clean D1 and fix any SQL/runtime failures.
 - Add API-level tests proving only Ops can assign/remove, the assignment endpoint audits, and each scoped endpoint denies unassigned employees.
 - Review any remaining references to `users.employee_id` and `employees.supervisor_employee_id` for GS-specific behavior.
+- Update the Golden Shine Admin client to use `GET/POST /admin/general-supervisor-assignments`; employee create/update requests must stop sending `supervisor_employee_id`. Until the client is updated and tested, do not deploy this API contract change.
+- Update the Admin/Employee UI so GS accounts do not display employee self-service or attendance-punch actions.
 - Review account deactivation/role changes and employee termination workflows when assignments exist; ensure Ops can remove assignments before those changes.
 - Run typecheck, unit tests, D1 integration tests, financial invariants, session invariants, and Worker dry-run.
 - Review PR diff and update release gates before requesting merge.
