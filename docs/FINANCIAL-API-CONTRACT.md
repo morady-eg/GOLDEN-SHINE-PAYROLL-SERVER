@@ -28,7 +28,7 @@ This contract is deliberately stricter than the current database primitives. The
 11. Closed periods are immutable. Corrections after close require a separately designed compensating entry in a later open period; never reopen or rewrite the closed snapshot.
 12. Idempotency is required for create/apply operations. Same key + same request hash returns the stored result; same key + different hash returns 409.
 
-## Proposed route surface (not implemented)
+## API route surface and implementation status
 
 | Method and path | Intended access | Contract |
 |---|---|---|
@@ -94,13 +94,11 @@ Apply must not be an independent arbitrary status flip. It must be coupled to a 
 
 These are blockers, not optional polish:
 
-- D1 integration/concurrency tests for employee expense source+ledger batches, idempotent retries, Ops visibility, GS handoff and Ops decision atomicity. Worker handlers and local SQLite source/state invariants exist, but live D1 behavior has not been exercised.
-- Actual D1 integration/concurrency tests for penalty rule/proposal/decision routes, including proof of batch rollback and duplicate-idempotency behavior. Worker handlers and local SQLite source/state invariants exist, but live D1 behavior has not been exercised.
+- Actual D1 integration/concurrency tests for expense and penalty routes: batch rollback, duplicate idempotency, Ops visibility, GS handoff, Ops decision atomicity and actor masking. Worker handlers and local SQLite source/state invariants exist, but live D1 behavior has not been exercised.
 - Worker snapshot producer from `employee_salary_history` that writes the verified snapshot metadata. Migration 0020 enforces the source and rejects mid-month changes. The deterministic 30-day proration/rounding rule for mid-month salary changes remains unapproved and must be specified before those months can be snapshotted.
 - Attendance-to-lateness deduction rule and integer-piastre rounding specification.
 - Carryover rules and proof that carryover reservations count against the destination month's cap.
 - Payroll calculation engine with immutable result snapshot, source/version references and parity tests.
-- Actual D1 (not generic SQLite only) migration, trigger, batch atomicity and concurrency tests.
 - Response schemas proving GM/deputy actor masking on every financial and audit read.
 - Permission catalog additions and route-level permission + row/site-scope tests.
 
