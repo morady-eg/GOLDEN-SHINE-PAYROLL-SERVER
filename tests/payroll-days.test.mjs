@@ -60,7 +60,7 @@ test("a 31-day month with an absence blocks until day-31 allocation is specified
   acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
   input.attendance.find(x=>x.work_date==="2026-01-05").status="rejected";
   const result=derivePayableDays(input);
-  assert.deepEqual(result,{ready:false,reason:"PAYROLL_31_DAY_MONTH_POLICY_REQUIRED",dates:["2026-01-31"]});
+  assert.deepEqual(result,{ready:false,reason:"PAYROLL_31_DAY_MONTH_POLICY_REQUIRED",dates:["2026-04-30"]});
 });
 
 test("a partial hire in a 31-day month blocks until the 30-day allocation is specified",()=>{
@@ -74,27 +74,33 @@ test("a partial hire in a 31-day month blocks until the 30-day allocation is spe
 
 test("full month deducts only a rejected or closed-window absent workday",()=>{
   const input=structuredClone(base);
-  acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
-  input.attendance.find(x=>x.work_date==="2026-01-05").status="rejected";
+  input.month_key="2026-04";
+  input.now_iso="2026-05-02T12:00:00Z";
+  input.rest_schedules=[{effective_from:"2026-04-01",day_of_week:5}];
+  acceptedForWorkingDays(input,"2026-04-01","2026-04-30");
+  input.attendance.find(x=>x.work_date==="2026-04-06").status="rejected";
   const result=derivePayableDays(input);
   assert.equal(result.ready,true);
   if(result.ready) {
     assert.equal(result.payable_days,29);
     assert.equal(result.absence_days,1);
-    assert.deepEqual(result.absence_dates,["2026-01-05"]);
+    assert.deepEqual(result.absence_dates,["2026-04-06"]);
   }
 });
 
 test("rejected attendance remains unpaid even when it falls on the fixed rest day",()=>{
   const input=structuredClone(base);
-  acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
-  input.attendance.push({work_date:"2026-01-02",status:"rejected"});
+  input.month_key="2026-04";
+  input.now_iso="2026-05-02T12:00:00Z";
+  input.rest_schedules=[{effective_from:"2026-04-01",day_of_week:5}];
+  acceptedForWorkingDays(input,"2026-04-01","2026-04-30");
+  input.attendance.push({work_date:"2026-04-03",status:"rejected"});
   const result=derivePayableDays(input);
   assert.equal(result.ready,true);
   if(result.ready) {
     assert.equal(result.payable_days,29);
-    assert.deepEqual(result.absence_dates,["2026-01-02"]);
-    assert.equal(result.paid_rest_dates.includes("2026-01-02"),false);
+    assert.deepEqual(result.absence_dates,["2026-04-03"]);
+    assert.equal(result.paid_rest_dates.includes("2026-04-03"),false);
   }
 });
 
@@ -113,31 +119,39 @@ test("an approved weekly-rest request and attendance on that date count once",()
 
 test("a new hire month counts accepted presence plus fixed/approved rest dates",()=>{
   const input=structuredClone(base);
-  input.hired_at="2026-01-15";
-  input.rest_schedules=[{effective_from:"2026-01-15",day_of_week:5}];
+  input.month_key="2026-04";
+  input.now_iso="2026-05-02T12:00:00Z";
+  input.hired_at="2026-04-15";
+  input.rest_schedules=[{effective_from:"2026-04-15",day_of_week:5}];
   input.attendance=[];
-  acceptedForWorkingDays(input,"2026-01-15","2026-01-31");
+  acceptedForWorkingDays(input,"2026-04-15","2026-04-30");
   const result=derivePayableDays(input);
   assert.equal(result.ready,true);
   if(result.ready) {
     assert.equal(result.mode,"partial_hire_attendance_plus_rest");
-    assert.equal(result.payable_days,17);
+    assert.equal(result.payable_days,16);
   }
 });
 
 test("pending review on a working day blocks payroll instead of guessing",()=>{
   const input=structuredClone(base);
-  acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
-  input.attendance.find(x=>x.work_date==="2026-01-05").status="pending_review";
+  input.month_key="2026-04";
+  input.now_iso="2026-05-02T12:00:00Z";
+  input.rest_schedules=[{effective_from:"2026-04-01",day_of_week:5}];
+  acceptedForWorkingDays(input,"2026-04-01","2026-04-30");
+  input.attendance.find(x=>x.work_date==="2026-04-06").status="pending_review";
   const result=derivePayableDays(input);
-  assert.deepEqual(result,{ready:false,reason:"ATTENDANCE_REVIEW_REQUIRED",dates:["2026-01-05"]});
+  assert.deepEqual(result,{ready:false,reason:"ATTENDANCE_REVIEW_REQUIRED",dates:["2026-04-06"]});
 });
 
 test("a missing shift assignment blocks absence inference",()=>{
   const input=structuredClone(base);
-  acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
+  input.month_key="2026-04";
+  input.now_iso="2026-05-02T12:00:00Z";
+  input.rest_schedules=[{effective_from:"2026-04-01",day_of_week:5}];
+  acceptedForWorkingDays(input,"2026-04-01","2026-04-30");
   input.shift_assignments=[];
-  input.attendance=input.attendance.filter(x=>x.work_date!=="2026-01-05");
+  input.attendance=input.attendance.filter(x=>x.work_date!=="2026-04-06");
   const result=derivePayableDays(input);
   assert.equal(result.ready,false);
   if(!result.ready) assert.equal(result.reason,"SHIFT_ASSIGNMENT_GAP");
@@ -153,22 +167,27 @@ test("an incomplete payroll month cannot be calculated",()=>{
 
 test("a missing punch becomes an absence only after the shift window closes",()=>{
   const input=structuredClone(base);
-  acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
-  input.attendance=input.attendance.filter(x=>x.work_date!=="2026-01-05");
+  input.month_key="2026-04";
+  input.now_iso="2026-05-02T12:00:00Z";
+  input.rest_schedules=[{effective_from:"2026-04-01",day_of_week:5}];
+  acceptedForWorkingDays(input,"2026-04-01","2026-04-30");
+  input.attendance=input.attendance.filter(x=>x.work_date!=="2026-04-06");
   const result=derivePayableDays(input);
   assert.equal(result.ready,true);
   if(result.ready) {
     assert.equal(result.payable_days,29);
-    assert.deepEqual(result.absence_dates,["2026-01-05"]);
+    assert.deepEqual(result.absence_dates,["2026-04-06"]);
   }
 });
 
 test("an overnight shift remains open until six hours after its next-day end",()=>{
   const input=structuredClone(base);
   input.shift_assignments=[{effective_from:"2025-01-01",effective_to:null,start_time:"22:00",end_time:"06:00"}];
-  input.now_iso="2026-02-01T03:00:00Z";
-  acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
-  input.attendance=input.attendance.filter(x=>x.work_date!=="2026-01-31");
+  input.now_iso="2026-05-01T03:00:00Z";
+  input.month_key="2026-04";
+  input.rest_schedules=[{effective_from:"2026-04-01",day_of_week:5}];
+  acceptedForWorkingDays(input,"2026-04-01","2026-04-30");
+  input.attendance=input.attendance.filter(x=>x.work_date!=="2026-04-30");
   const result=derivePayableDays(input);
   assert.deepEqual(result,{ready:false,reason:"SHIFT_WINDOW_NOT_CLOSED",dates:["2026-01-31"]});
 });
