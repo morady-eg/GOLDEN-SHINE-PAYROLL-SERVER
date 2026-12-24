@@ -56,7 +56,7 @@ export async function listPayrollPeriods(url:URL,env:Env,actor:Session):Promise<
  if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
  const month=url.searchParams.get("month")||"",status=url.searchParams.get("status")||"",limit=Number(url.searchParams.get("limit")||50);
  if((month!==""&&!monthOk(month))||(status!==""&&!["open","closed"].includes(status))||!Number.isInteger(limit)||limit<1||limit>100)return json({error:"INVALID_FILTER"},400);
- const rows=await env.DB.prepare("SELECT id,month_key,status,created_at,closed_at FROM payroll_periods WHERE (?='' OR month_key=?) AND (?='' OR status=?) ORDER BY month_key DESC LIMIT ?").bind(month,month,status,status,limit).all();
+ const rows=await env.DB.prepare("SELECT id,month_key,status,created_at,closed_at,roster_frozen_at,roster_employee_count FROM payroll_periods WHERE (?='' OR month_key=?) AND (?='' OR status=?) ORDER BY month_key DESC LIMIT ?").bind(month,month,status,status,limit).all();
  return json({periods:rows.results||[]});
 }
 
@@ -69,9 +69,12 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
  const sortedIds=[...employeeIds].sort();
  const requestHash=await sha256(JSON.stringify({period_id:periodId,employee_ids:sortedIds}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
- const period=await env.DB.prepare("SELECT id,month_key,status FROM payroll_periods WHERE id=?").bind(periodId).first<{id:string;month_key:string;status:string}>();
+ const period=await env.DB.prepare("SELECT id,month_key,status,roster_frozen_at,roster_employee_count FROM payroll_periods WHERE id=?").bind(periodId).first<{id:string;month_key:string;status:string;roster_frozen_at:string|null;roster_employee_count:number|null}>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
+ if(!period.roster_frozen_at)return json({error:"PAYROLL_ROSTER_REQUIRED"},409);
+ const rosterCheck=await env.DB.prepare(`SELECT COUNT(*) AS n FROM payroll_period_roster WHERE payroll_period_id=? AND employee_id IN (${sortedIds.map(()=>"?").join(",")})`).bind(periodId,...sortedIds).first<{n:number}>();
+ if((rosterCheck?.n||0)!==sortedIds.length)return json({error:"PAYROLL_EMPLOYEE_NOT_IN_FROZEN_ROSTER"},409);
  const firstDay=period.month_key+"-01",lastDay=monthEnd(period.month_key);
  const placeholders=sortedIds.map(()=>"?").join(",");
  const rows=await env.DB.prepare(`SELECT e.id AS employee_id,e.hired_at AS hired_at,e.terminated_at AS terminated_at,e.employment_status AS employment_status,
@@ -152,6 +155,9 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
  const period=await env.DB.prepare("SELECT id,month_key,status FROM payroll_periods WHERE id=?").bind(periodId).first<{id:string;month_key:string;status:string}>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
+ if(!period.roster_frozen_at)return json({error:"PAYROLL_ROSTER_REQUIRED"},409);
+ const rosterCheck=await env.DB.prepare(`SELECT COUNT(*) AS n FROM payroll_period_roster WHERE payroll_period_id=? AND employee_id IN (${sortedIds.map(()=>"?").join(",")})`).bind(periodId,...sortedIds).first<{n:number}>();
+ if((rosterCheck?.n||0)!==sortedIds.length)return json({error:"PAYROLL_EMPLOYEE_NOT_IN_FROZEN_ROSTER"},409);
  const firstDay=period.month_key+"-01",lastDay=monthEnd(period.month_key);
  const placeholders=sortedIds.map(()=>"?").join(",");
  const snapshotRows=await env.DB.prepare(`SELECT pe.id,pe.employee_id,pe.base_salary_piasters,pe.salary_snapshot_json,pe.salary_source_version,e.hired_at
