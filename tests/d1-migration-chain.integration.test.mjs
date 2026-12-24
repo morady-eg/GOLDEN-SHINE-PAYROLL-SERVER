@@ -60,7 +60,8 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_period_employee_closed_insert",
       "trg_payroll_day_calc_closed_insert",
       "trg_payroll_earnings_closed_insert",
-      "trg_payroll_period_closed_row_immutable"
+      "trg_payroll_period_closed_row_immutable",
+      "trg_payroll_period_closed_no_delete"
     ];
     for (const name of requiredTriggers) {
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();
