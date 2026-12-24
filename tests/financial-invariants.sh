@@ -157,6 +157,14 @@ expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='ops',last_request_id='wrong-supervisor-0001'
 WHERE id='supervisor-flow';
 "
+expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
+UPDATE deduction_ledger SET status='rejected',last_actor_user_id='sup_user',last_request_id='gs-reject-0001',decision_reason='Rejected by GS'
+WHERE id='supervisor-flow';
+"
+expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
+UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='ops-early-approve-0001'
+WHERE id='supervisor-flow';
+"
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='supervisor-handoff-0001',updated_at=CURRENT_TIMESTAMP WHERE id='supervisor-flow';"
 sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='supervisor-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='supervisor-flow';"
 assert_eq "SELECT COUNT(*) FROM deduction_approval_events WHERE deduction_id='supervisor-flow';" "3" "supervisor handoff and ops approval are both audited"
