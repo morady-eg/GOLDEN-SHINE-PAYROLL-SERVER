@@ -51,7 +51,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
     assert.match(sessionIndex.sql, /UNIQUE INDEX/i);
     const finalPayGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_final_pay_insert_guard'").first();
     assert.ok(finalPayGuard, "Missing final-pay source guard");
-    assert.match(finalPayGuard.sql, /NEW\\.base_pay_piasters-prior_requested/);
+    assert.ok(finalPayGuard.sql.includes("NEW.base_pay_piasters-prior_requested"), "Final-pay guard must cap allocations at base monthly salary");
     const removedDisbursementTable = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='payroll_manual_disbursements'").first();
     assert.equal(removedDisbursementTable, null, "Payroll must not track post-close employee payment/receipt");
     const requiredTriggers = [
