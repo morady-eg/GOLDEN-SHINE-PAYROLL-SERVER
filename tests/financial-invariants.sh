@@ -347,7 +347,7 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('unique-penalty','p-cap','pe-cap','cap_emp','penalty','penalty','unique-penalty-source',1,'pending_ops','sup_user','penalty-source-unique');
 "
-expect_fail "UNIQUE constraint failed" "
+expect_fail "DEDUCTION_LEDGER_IMMUTABLE" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
