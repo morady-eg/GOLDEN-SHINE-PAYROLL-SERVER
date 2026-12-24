@@ -72,9 +72,9 @@ INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('ops','ops','x','x','ops_manager',1);
 INSERT INTO sites(id,code,name) VALUES('site','S1','Site');
 INSERT INTO jobs(id,code,title) VALUES('job','J1','Worker');
-INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
-VALUES('emp','E1','Employee','job','site');
-INSERT INTO employees(id,employee_code,full_name,job_id,site_id) VALUES('cap_emp','E-CAP','Cap Test Employee','job','site');
+INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
+VALUES('emp','E1','Employee','job','site','2025-12-01');
+INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at) VALUES('cap_emp','E-CAP','Cap Test Employee','job','site','2026-03-01');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active) VALUES('cap_employee_user','cap_employee','x','x','employee','cap_emp',1);
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('employee_user','employee','x','x','employee','emp',1);
@@ -87,6 +87,11 @@ VALUES('sup_user','supervisor','x','x','general_supervisor','supemp',1);
 UPDATE employees SET supervisor_employee_id='supemp' WHERE id IN ('emp','cap_emp');
 
 -- Salary source history is ops-only, append-only and strictly chronological.
+-- A first salary may be effective on the hire date, but never before it.
+expect_fail "SALARY_HISTORY_HIRE_DATE_REQUIRED" "
+INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
+VALUES('salary-before-hire','new_hire_emp','2026-05-14',9000,'ops','salary-before-hire-0001');
+"
 INSERT INTO employee_salary_history(
  id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id
 ) VALUES('salary-1','emp','2025-12-01',10000,'ops','salary-create-0001');
@@ -94,14 +99,14 @@ INSERT INTO employee_salary_history(
  id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id
 ) VALUES('salary-2','emp','2026-02-01',12000,'ops','salary-create-0002'),
  ('salary-cap','cap_emp','2026-03-01',10000,'ops','salary-cap-create-0001');
-INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_employee_id)
-VALUES('report_emp','E2','Report','job','site','supemp');
+INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_employee_id,hired_at)
+VALUES('report_emp','E2','Report','job','site','supemp','2025-12-01');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('report_user','report','x','x','employee','report_emp',1);
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('salary-report','report_emp','2025-12-01',10000,'ops','salary-report-create-0001');
-INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
-VALUES('mid_emp','E-MID','Midmonth Salary Test','job','site');
+INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
+VALUES('mid_emp','E-MID','Midmonth Salary Test','job','site','2026-01-01');
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('mid-salary-1','mid_emp','2026-01-01',10000,'ops','mid-salary-create-0001');
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
