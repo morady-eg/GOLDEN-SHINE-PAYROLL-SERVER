@@ -17,6 +17,13 @@ jobs:
       - run: npm install --ignore-scripts --no-audit --no-fund
       - name: Bundle Worker with the staging D1 configuration (dry run only)
         run: npm run worker:dry-run
+      - name: Preserve exact staging Worker bundle for reviewed upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-shine-payroll-staging-worker
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
       - run: npm run typecheck
       - run: npm run test:payroll-days
       - name: Test Cloudflare D1 runtime transactions and concurrency (local only)
