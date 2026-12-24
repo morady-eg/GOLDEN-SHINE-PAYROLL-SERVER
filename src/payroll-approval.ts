@@ -51,13 +51,14 @@ export async function approvePayrollPeriod(req:Request,env:Env,actor:Session):Pr
   (SELECT COUNT(*) FROM payroll_lateness_reservations lr WHERE lr.payroll_period_id=p.id AND lr.status='ready') AS ready_lateness_count,
   (SELECT COUNT(*) FROM payroll_final_pay_snapshots f WHERE f.payroll_period_id=p.id) AS final_pay_count,
   (SELECT COUNT(*) FROM deduction_ledger d WHERE d.payroll_period_id=p.id AND d.status IN ('pending_supervisor','pending_ops','approved')) AS open_deductions,
+  (SELECT COUNT(*) FROM extra_shift_requests x WHERE x.payroll_period_id=p.id AND x.status IN ('pending_gs','pending_ops')) AS pending_extra_shifts,
   (SELECT COUNT(*) FROM payroll_period_employees pe LEFT JOIN payroll_period_roster r ON r.payroll_period_id=pe.payroll_period_id AND r.employee_id=pe.employee_id WHERE pe.payroll_period_id=p.id AND r.employee_id IS NULL) AS extra_snapshots
-  FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id WHERE p.id=?`).bind(periodId).first<{id:string;status:string;roster_employee_count:number|null;roster_count:number;snapshot_count:number;calculation_count:number;ready_lateness_count:number;final_pay_count:number;open_deductions:number;extra_snapshots:number}>();
+  FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id WHERE p.id=?`).bind(periodId).first<{id:string;status:string;roster_employee_count:number|null;roster_count:number;snapshot_count:number;calculation_count:number;ready_lateness_count:number;final_pay_count:number;open_deductions:number;pending_extra_shifts:number;extra_snapshots:number}>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
  const count=period.roster_employee_count;
- if(!count||period.roster_count!==count||period.snapshot_count!==count||period.calculation_count!==count||period.ready_lateness_count!==count||period.final_pay_count!==count||period.open_deductions!==0||period.extra_snapshots!==0)
-  return json({error:"PAYROLL_APPROVAL_BLOCKED",blockers:{roster:period.roster_count,snapshots:period.snapshot_count,calculations:period.calculation_count,ready_lateness:period.ready_lateness_count,final_pay:period.final_pay_count,open_deductions:period.open_deductions,extra_snapshots:period.extra_snapshots}},409);
+ if(!count||period.roster_count!==count||period.snapshot_count!==count||period.calculation_count!==count||period.ready_lateness_count!==count||period.final_pay_count!==count||period.open_deductions!==0||period.pending_extra_shifts!==0||period.extra_snapshots!==0)
+  return json({error:"PAYROLL_APPROVAL_BLOCKED",blockers:{roster:period.roster_count,snapshots:period.snapshot_count,calculations:period.calculation_count,ready_lateness:period.ready_lateness_count,final_pay:period.final_pay_count,open_deductions:period.open_deductions,pending_extra_shifts:period.pending_extra_shifts,extra_snapshots:period.extra_snapshots}},409);
  const approvalHash=await buildPayrollApprovalHash(env,periodId),approvedAt=now(),requestId=uuid(),approvalId=uuid();
  const response={ok:true,approval:{payroll_period_id:periodId,approved_at:approvedAt},request_id:requestId};
  try{
