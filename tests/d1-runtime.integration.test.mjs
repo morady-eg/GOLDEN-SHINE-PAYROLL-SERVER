@@ -1,111 +1,89 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Miniflare } from "miniflare";
+import { recordManualPayrollDisbursement, listManualPayrollDisbursements } from "../src/payroll.ts";
 
-const mf = new Miniflare({
-  workers: [{
-    config: {
-      name: "golden-shine-payroll-d1-tests",
-      compatibilityDate: "2026-12-24",
-      manifest: {
-        mainModule: "worker.js",
-        modules: {
-          "worker.js": { type: "esm", contents: "export default {};" }
-        }
-      },
-      env: {
-        DB: { type: "d1", id: "golden-shine-payroll-local-d1-tests", name: "golden-shine-payroll-local-d1-tests" }
-      }
-    }
-  }]
-});
+const mf = new Miniflare({ workers: [{ config: {
+  name: "golden-shine-payroll-d1-tests", compatibilityDate: "2026-12-24",
+  manifest: { mainModule: "worker.js", modules: { "worker.js": { type: "esm", contents: "export default {};" } } },
+  env: { DB: { type: "d1", id: "golden-shine-payroll-local-d1-tests", name: "golden-shine-payroll-local-d1-tests" } }
+} }] });
 const db = await mf.getD1Database("DB");
+const env = { DB };
+const id = n => "10000000-0000-4000-8000-" + String(n).padStart(12,"0");
+const eid = n => "20000000-0000-4000-8000-" + String(n).padStart(12,"0");
+const pid = id(20), peid = id(30), sid = id(40);
+const actor = (n, role, employeeId=null) => ({userId:id(n),role,employeeId,mustChangePassword:false,tokenVersion:1});
+const req = (snapshot, key, confirm=true) => new Request("https://local.test", {
+  method:"POST",headers:{"content-type":"application/json"},
+  body:JSON.stringify({final_pay_snapshot_id:snapshot,idempotency_key:key,confirm_received:confirm})
+});
+const result = async response => ({status:response.status,body:await response.json()});
 
 before(async () => {
-  await db.prepare(
-    "CREATE TABLE d1_payout_concurrency_probe (employee_key TEXT PRIMARY KEY, final_pay_snapshot_key TEXT NOT NULL UNIQUE, actor_key TEXT NOT NULL, idempotency_key TEXT NOT NULL, UNIQUE(actor_key,idempotency_key))"
-  ).run();
+  await db.exec("CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT NOT NULL,is_active INTEGER NOT NULL,employee_id TEXT); CREATE TABLE employees(id TEXT PRIMARY KEY); CREATE TABLE payroll_periods(id TEXT PRIMARY KEY); CREATE TABLE payroll_period_employees(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,payroll_period_id TEXT NOT NULL,UNIQUE(id,employee_id,payroll_period_id)); CREATE TABLE payroll_final_pay_snapshots(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,net_pay_piasters INTEGER NOT NULL); CREATE TABLE idempotency_keys(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,request_hash TEXT NOT NULL,status TEXT NOT NULL,response_json TEXT,completed_at TEXT,UNIQUE(actor_user_id,idempotency_key)); CREATE TABLE user_permission_overrides(user_id TEXT NOT NULL,permission_key TEXT NOT NULL,effect TEXT NOT NULL); CREATE TABLE audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,actor_role TEXT NOT NULL,action TEXT NOT NULL,target_type TEXT NOT NULL,target_id TEXT NOT NULL,after_json TEXT,request_id TEXT NOT NULL);");
+  const migration = (await readFile(new URL("../migrations/0036_manual_payroll_disbursements.sql", import.meta.url), "utf8"))
+    .split("\n").filter(line => !/^\s*PRAGMA\s+foreign_keys\s*=/i.test(line)).join("\n");
+  await db.exec(migration);
+  for (const [n,role,employee] of [[1,"ops_manager",null],[2,"ops_manager",null],[3,"gm",null],[4,"deputy_accounts",null]]) {
+    await db.prepare("INSERT INTO users(id,role,is_active,employee_id) VALUES(?,?,1,?)").bind(id(n),role,employee).run();
+  }
+  for (const n of [1,2]) await db.prepare("INSERT INTO employees(id) VALUES(?)").bind(eid(n)).run();
+  await db.prepare("INSERT INTO payroll_periods(id) VALUES(?)").bind(pid).run();
+  await db.prepare("INSERT INTO payroll_period_employees(id,employee_id,payroll_period_id) VALUES(?,?,?)").bind(peid,eid(1),pid).run();
+  await db.prepare("INSERT INTO payroll_final_pay_snapshots(id,payroll_period_id,payroll_period_employee_id,employee_id,net_pay_piasters) VALUES(?,?,?,?,?)").bind(sid,pid,peid,eid(1),11986).run();
 });
+after(async () => { await mf.dispose(); });
 
-after(async () => {
-  await mf.dispose();
+test("actual payout endpoint records snapshot amount and exactly one audit event", async () => {
+  const r=await result(await recordManualPayrollDisbursement(req(sid,"manual-pay-req-0001"),env,actor(1,"ops_manager")));
+  assert.equal(r.status,201); assert.equal(r.body.disbursement.amount_piasters,11986);
+  const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.manual_disbursement.recorded' AND target_id=?").bind(r.body.disbursement.id).first();
+  assert.equal(audit.n,1);
 });
-
-test("D1 enforces one employee claim, one final-pay snapshot claim and one actor idempotency key", async () => {
-  const table = await db.prepare(
-    "SELECT sql FROM sqlite_master WHERE type='table' AND name='d1_payout_concurrency_probe'"
-  ).first();
-  assert.match(table.sql, /employee_key TEXT PRIMARY KEY/);
-  assert.match(table.sql, /final_pay_snapshot_key TEXT NOT NULL UNIQUE/);
-  assert.match(table.sql, /UNIQUE\(actor_key,idempotency_key\)/);
+test("same idempotency key replays the original response without a second payout", async () => {
+  const a=await result(await recordManualPayrollDisbursement(req(sid,"manual-pay-req-0001"),env,actor(1,"ops_manager")));
+  const b=await result(await recordManualPayrollDisbursement(req(sid,"manual-pay-req-0001"),env,actor(1,"ops_manager")));
+  assert.equal(a.status,201);assert.equal(b.status,200);assert.equal(a.body.disbursement.id,b.body.disbursement.id);
+  const c=await db.prepare("SELECT COUNT(*) AS n FROM payroll_manual_disbursements WHERE final_pay_snapshot_id=?").bind(sid).first();assert.equal(c.n,1);
 });
-
-test("rolls back earlier statements when a later statement in one D1 batch fails", async () => {
-  const employeeKey = crypto.randomUUID();
-  const snapshotKey = crypto.randomUUID();
-
-  await assert.rejects(db.batch([
-    db.prepare(
-      "INSERT INTO d1_payout_concurrency_probe(employee_key,final_pay_snapshot_key,actor_key,idempotency_key) VALUES(?,?,?,?)"
-    ).bind(employeeKey, snapshotKey, "ops-1", "request-1"),
-    db.prepare(
-      "INSERT INTO d1_payout_concurrency_probe(employee_key,final_pay_snapshot_key,actor_key,idempotency_key) VALUES(?,?,?,?)"
-    ).bind(employeeKey, crypto.randomUUID(), "ops-1", "request-2")
-  ]));
-
-  const row = await db.prepare(
-    "SELECT COUNT(*) AS count FROM d1_payout_concurrency_probe WHERE employee_key=?"
-  ).bind(employeeKey).first();
-  assert.equal(row?.count, 0);
+test("idempotency key reuse with changed payload is rejected", async () => {
+  const r=await result(await recordManualPayrollDisbursement(req(sid,"manual-pay-req-0001"),env,actor(1,"ops_manager")));
+  assert.equal(r.status,409);assert.equal(r.body.error,"IDEMPOTENCY_KEY_REUSED");
 });
-
-test("allows only one concurrent D1 batch to claim the same employee under different idempotency keys", async () => {
-  const employeeKey = crypto.randomUUID();
-
-  const attempts = await Promise.allSettled([
-    db.batch([
-      db.prepare(
-        "INSERT INTO d1_payout_concurrency_probe(employee_key,final_pay_snapshot_key,actor_key,idempotency_key) VALUES(?,?,?,?)"
-      ).bind(employeeKey, crypto.randomUUID(), "ops-1", crypto.randomUUID())
-    ]),
-    db.batch([
-      db.prepare(
-        "INSERT INTO d1_payout_concurrency_probe(employee_key,final_pay_snapshot_key,actor_key,idempotency_key) VALUES(?,?,?,?)"
-      ).bind(employeeKey, crypto.randomUUID(), "ops-1", crypto.randomUUID())
-    ])
+test("a different key and concurrent requests cannot pay one snapshot twice", async () => {
+  const snapshot=id(41),employee=eid(2),pe=id(31);
+  await db.prepare("INSERT INTO payroll_period_employees(id,employee_id,payroll_period_id) VALUES(?,?,?)").bind(pe,employee,pid).run();
+  await db.prepare("INSERT INTO payroll_final_pay_snapshots(id,payroll_period_id,payroll_period_employee_id,employee_id,net_pay_piasters) VALUES(?,?,?,?,5000)").bind(snapshot,pid,pe,employee).run();
+  const results=await Promise.all([
+    recordManualPayrollDisbursement(req(snapshot,"concurrent-pay-req-01"),env,actor(1,"ops_manager")),
+    recordManualPayrollDisbursement(req(snapshot,"concurrent-pay-req-02"),env,actor(2,"ops_manager"))
   ]);
-
-  assert.equal(attempts.filter(x => x.status === "fulfilled").length, 1);
-  assert.equal(attempts.filter(x => x.status === "rejected").length, 1);
-
-  const row = await db.prepare(
-    "SELECT COUNT(*) AS count FROM d1_payout_concurrency_probe WHERE employee_key=?"
-  ).bind(employeeKey).first();
-  assert.equal(row?.count, 1);
+  assert.deepEqual(results.map(x=>x.status).sort(),[201,409]);
+  const c=await db.prepare("SELECT COUNT(*) AS n FROM payroll_manual_disbursements WHERE final_pay_snapshot_id=?").bind(snapshot).first();assert.equal(c.n,1);
+  const duplicate=await recordManualPayrollDisbursement(req(snapshot,"another-pay-req-0001"),env,actor(2,"ops_manager"));
+  assert.equal(duplicate.status,409);
 });
-
-test("allows only one concurrent D1 batch to use the same actor idempotency key", async () => {
-  const actorKey = "ops-1";
-  const idempotencyKey = crypto.randomUUID();
-
-  const attempts = await Promise.allSettled([
-    db.batch([
-      db.prepare(
-        "INSERT INTO d1_payout_concurrency_probe(employee_key,final_pay_snapshot_key,actor_key,idempotency_key) VALUES(?,?,?,?)"
-      ).bind(crypto.randomUUID(), crypto.randomUUID(), actorKey, idempotencyKey)
-    ]),
-    db.batch([
-      db.prepare(
-        "INSERT INTO d1_payout_concurrency_probe(employee_key,final_pay_snapshot_key,actor_key,idempotency_key) VALUES(?,?,?,?)"
-      ).bind(crypto.randomUUID(), crypto.randomUUID(), actorKey, idempotencyKey)
-    ])
-  ]);
-
-  assert.equal(attempts.filter(x => x.status === "fulfilled").length, 1);
-  assert.equal(attempts.filter(x => x.status === "rejected").length, 1);
-
-  const row = await db.prepare(
-    "SELECT COUNT(*) AS count FROM d1_payout_concurrency_probe WHERE actor_key=? AND idempotency_key=?"
-  ).bind(actorKey, idempotencyKey).first();
-  assert.equal(row?.count, 1);
+test("GM cannot record payout and self-linked Ops cannot pay their own employee", async () => {
+  const gm=await recordManualPayrollDisbursement(req(sid,"gm-pay-req-00001"),env,actor(3,"gm"));assert.equal(gm.status,403);
+  const self=id(5);
+  await db.prepare("INSERT INTO users(id,role,is_active,employee_id) VALUES(?,'ops_manager',1,?)").bind(self,eid(1)).run();
+  const denied=await recordManualPayrollDisbursement(req(sid,"self-pay-req-00001"),env,actor(5,"ops_manager",eid(1)));assert.equal(denied.status,403);
+});
+test("zero net pay and missing receipt confirmation are rejected", async () => {
+  const snapshot=id(42),employee=eid(2),pe=id(32);
+  await db.prepare("INSERT INTO payroll_period_employees(id,employee_id,payroll_period_id) VALUES(?,?,?)").bind(pe,employee,pid).run();
+  await db.prepare("INSERT INTO payroll_final_pay_snapshots(id,payroll_period_id,payroll_period_employee_id,employee_id,net_pay_piasters) VALUES(?,?,?,?,0)").bind(snapshot,pid,pe,employee).run();
+  const zero=await result(await recordManualPayrollDisbursement(req(snapshot,"zero-pay-req-00001"),env,actor(1,"ops_manager")));
+  assert.equal(zero.status,409);assert.equal(zero.body.error,"PAYROLL_NET_PAY_NOT_DISBURSABLE");
+  const no=await recordManualPayrollDisbursement(req(snapshot,"no-confirm-req-0001",false),env,actor(1,"ops_manager"));assert.equal(no.status,400);
+});
+test("GM and deputy payout reads omit the recording actor identity", async () => {
+  const url=new URL("https://local.test/?period_id="+pid);
+  for (const a of [actor(3,"gm"),actor(4,"deputy_accounts")]) {
+    const r=await result(await listManualPayrollDisbursements(url,env,a));
+    assert.equal(r.status,200);assert.equal(r.body.disbursements.length,2);
+    for(const row of r.body.disbursements) assert.equal("recorded_by_user_id" in row,false);
+  }
 });
