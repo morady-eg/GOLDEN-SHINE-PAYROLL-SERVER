@@ -43,7 +43,7 @@ add_penalty_source() {
   sql "INSERT INTO penalty_requests(
     id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,
     amount_piasters,incident_date,reason,created_by_user_id,request_id
-  ) VALUES('$1','$2','$3','$4','$4',1,$5,'$6','$7','$8','$9');"
+  ) VALUES('$1','$2','$3','$4',upper('$4'),1,$5,'$6','$7','$8','$9');"
 }
 
 add_expense_source() {
