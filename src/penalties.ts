@@ -48,7 +48,7 @@ export async function createPenalty(req:Request,env:Env,actor:Session):Promise<R
  WHERE p.month_key=? AND p.status='open'
   AND e.id=? AND e.employment_status='active' AND e.hired_at IS NOT NULL
   AND ? >= substr(e.hired_at,1,10)
-  AND supervisor.employment_status='active' AND e.site_id=supervisor.site_id
+  AND supervisor.employment_status='active'
   AND r.effective_from<=? AND (r.effective_to IS NULL OR r.effective_to>?)
   AND NOT EXISTS(SELECT 1 FROM penalty_rules newer WHERE newer.rule_code=r.rule_code AND newer.effective_from>r.effective_from AND newer.effective_from<=?)
  LIMIT 1`).bind(actor.userId,ruleId,monthKey,employeeId,incidentDate,incidentDate,incidentDate,incidentDate).first<ProposalTarget>();
@@ -91,8 +91,8 @@ export async function listPenalties(url:URL,env:Env,actor:Session):Promise<Respo
  const binds:(string|number)[]=[actor.role,month,month,status,status];
  if(actor.role==="general_supervisor"){
   if(!actor.employeeId)return json({penalties:[]});
-  sql+=" AND e.supervisor_employee_id=? AND e.site_id=(SELECT site_id FROM employees WHERE id=? AND employment_status='active')";
-  binds.push(actor.employeeId,actor.employeeId);
+  sql+=" AND e.supervisor_employee_id=?";
+  binds.push(actor.employeeId);
  }
  sql+=" ORDER BY d.created_at DESC,d.id DESC LIMIT ?";
  binds.push(limitRaw);
