@@ -83,6 +83,10 @@ export function calculateMonthlyLatenessReservation(
     chargeableMinutes += BigInt(result.chargeable_late_minutes);
   }
 
+  if (chargeableMinutes > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return { ready: false, blocker: "LATENESS_SOURCE_INCOMPLETE" };
+  }
+
   try {
     return {
       ready: true,
