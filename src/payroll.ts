@@ -342,7 +342,7 @@ export async function listPayrollDayCalculations(url:URL,env:Env,actor:Session):
  const after=url.searchParams.get("after_employee_id")||"";
  const limit=Number(url.searchParams.get("limit")||100);
  if(!idOk(periodId)||(after!==""&&!idOk(after))||!Number.isInteger(limit)||limit<1||limit>500)return json({error:"INVALID_FILTER"},400);
- const period=await env.DB.prepare("SELECT id,month_key,status FROM payroll_periods WHERE id=?").bind(periodId).first<{id:string;month_key:string;status:string}>();
+ const period=await env.DB.prepare("SELECT p.id,p.month_key,p.status,m.roster_frozen_at FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id WHERE p.id=?").bind(periodId).first<{id:string;month_key:string;status:string;roster_frozen_at:string|null}>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  const rows=await env.DB.prepare(`SELECT c.id,c.employee_id,c.payable_days,c.absence_days,c.base_pay_piasters,
   c.source_hash,c.calculation_version,c.created_at
