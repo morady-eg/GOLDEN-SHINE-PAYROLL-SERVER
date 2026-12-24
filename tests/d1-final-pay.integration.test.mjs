@@ -13,6 +13,8 @@ const mf=new Miniflare({workers:[{config:{
 const db=await mf.getD1Database("DB"),env={DB:db};
 const ops={userId:"ops-user",role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1};
 const deputy={...ops,userId:"deputy-user",role:"deputy_accounts"};
+const gs={...ops,userId:"gs-user",role:"general_supervisor"};
+const employeeSession={...ops,userId:"employee-user",role:"employee",employeeId:"20000000-0000-4000-8000-000000000101"};
 const selfOps={...ops,userId:"self-ops-user",employeeId:"20000000-0000-4000-8000-000000000102"};
 const period="10000000-0000-4000-8000-000000000101",employee="20000000-0000-4000-8000-000000000101",pe="30000000-0000-4000-8000-000000000101";
 const calc="40000000-0000-4000-8000-000000000101",late="50000000-0000-4000-8000-000000000101";
@@ -58,6 +60,8 @@ before(async()=>{
  await applyMigration("migrations/0036_manual_payroll_disbursements.sql");
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(ops.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'deputy_accounts',1,NULL)").bind(deputy.userId).run();
+ await db.prepare("INSERT INTO users VALUES(?,'general_supervisor',1,NULL)").bind(gs.userId).run();
+ await db.prepare("INSERT INTO users VALUES(?,'employee',1,?)").bind(employeeSession.userId,employeeSession.employeeId).run();
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,?)").bind(selfOps.userId,selfOps.employeeId).run();
  await db.prepare("INSERT INTO employees VALUES(?)").bind(employee).run();
  await db.prepare("INSERT INTO employees VALUES(?)").bind(employee2).run();
@@ -140,6 +144,10 @@ test("manual full-pay disbursement is snapshot-derived, Ops-only, one-time and i
  await assert.rejects(()=>db.prepare("DELETE FROM payroll_manual_disbursements WHERE id=?").bind(row.id).run(),/MANUAL_DISBURSEMENT_IMMUTABLE/);
  const listed=await result(await listManualPayrollDisbursements(new URL("https://local.test/admin/payroll-periods/disbursements?period_id="+period),env,{...ops,role:"gm"}));
  assert.equal(listed.status,200); assert.equal(listed.body.disbursements.length,1); assert.equal("recorded_by_user_id" in listed.body.disbursements[0],false);
+ const deputyListed=await result(await listManualPayrollDisbursements(new URL("https://local.test/admin/payroll-periods/disbursements?period_id="+period),env,deputy));
+ assert.equal(deputyListed.status,200); assert.equal(deputyListed.body.disbursements.length,1); assert.equal("recorded_by_user_id" in deputyListed.body.disbursements[0],false);
+ const gsDenied=await result(await listManualPayrollDisbursements(new URL("https://local.test/admin/payroll-periods/disbursements?period_id="+period),env,gs)); assert.equal(gsDenied.status,403);
+ const employeeDenied=await result(await listManualPayrollDisbursements(new URL("https://local.test/admin/payroll-periods/disbursements?period_id="+period),env,employeeSession)); assert.equal(employeeDenied.status,403);
 });
 
 test("actual close endpoint closes after final-pay coverage and replays idempotently",async()=>{
