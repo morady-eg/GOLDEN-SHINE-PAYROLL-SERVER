@@ -27,6 +27,17 @@ WHEN OLD.status='pending_review'
  )
 BEGIN SELECT RAISE(ABORT,'ATTENDANCE_REVIEW_ACTOR_OR_TRANSITION_INVALID'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_attendance_review_metadata_update_guard
+BEFORE UPDATE OF reviewed_by,reviewed_at ON attendance_days
+WHEN (NEW.reviewed_by IS NOT OLD.reviewed_by OR NEW.reviewed_at IS NOT OLD.reviewed_at)
+ AND NOT (
+  OLD.status='pending_review'
+  AND NEW.status IN ('accepted','rejected')
+  AND NEW.reviewed_by IS NOT NULL
+  AND NEW.reviewed_at IS NOT NULL
+ )
+BEGIN SELECT RAISE(ABORT,'ATTENDANCE_REVIEW_METADATA_FORBIDDEN'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_attendance_reviewed_row_no_update
 BEFORE UPDATE ON attendance_days
 WHEN OLD.reviewed_by IS NOT NULL OR OLD.reviewed_at IS NOT NULL
