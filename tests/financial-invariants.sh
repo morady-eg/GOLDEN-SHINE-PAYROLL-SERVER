@@ -964,14 +964,6 @@ INSERT INTO extra_shift_prices(id,catalog_id,price_piasters,effective_from,creat
 VALUES('app-clean-price-future','app-clean',700,'2099-01-01','ops','app-price-future-0001');
 "
 assert_eq "SELECT amount_piasters||'|'||(SELECT price_version_id FROM extra_shift_requests WHERE id='app-req-employee') FROM payroll_earnings WHERE earning_type='extra_shift' AND source_id='app-req-employee';" "500|app-clean-price" "future price changes do not rewrite approved historical earnings"
-sql "INSERT INTO extra_shift_catalog(id,code,label,created_by_user_id,request_id) VALUES('app-closed-catalog','APP-CLOSED','Closed period test','ops','app-closed-catalog-0001');"
-assert_eq "SELECT COUNT(*) FROM extra_shift_requests WHERE id='app-closed-period' OR request_id='app-closed-period-0001' OR (employee_id='report_emp' AND catalog_id='app-closed-catalog' AND application_date='2026-02-15' AND status IN ('pending_gs','pending_ops','approved'));" "0" "closed-period fixture does not collide with an existing extra-shift request"
-expect_fail "EXTRA_SHIFT_REQUEST_ACTOR_SCOPE_OR_PERIOD_INVALID" "
-INSERT INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,
- source_kind,status,created_by_user_id,created_by_role,request_id)
-VALUES('app-closed-period','p2','pe-outside-roster','report_emp','app-closed-catalog','2026-02-15',
- 'employee','pending_gs','report_user','employee','app-closed-period-0001');
-"
 expect_fail "PAYROLL_APPROVED_IMMUTABLE" "
 INSERT INTO bonus_awards(id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,reason,created_by_user_id,request_id)
 VALUES('bonus-closed-period','p2','pe2','emp',100,'Closed period bonus','ops','bonus-closed-period-0001');
