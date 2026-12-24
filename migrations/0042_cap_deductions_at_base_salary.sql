@@ -1,5 +1,5 @@
--- Strengthen the final-pay write boundary: snapshots must reconcile to immutable
--- payroll inputs, not merely have internally consistent arithmetic.
+-- Enforce the approved monthly deduction ceiling at the database boundary.
+-- Penalty, lateness, and expense deductions combined may not exceed base monthly salary.
 DROP TRIGGER IF EXISTS trg_final_pay_insert_guard;
 CREATE TRIGGER trg_final_pay_insert_guard
 BEFORE INSERT ON payroll_final_pay_snapshots
