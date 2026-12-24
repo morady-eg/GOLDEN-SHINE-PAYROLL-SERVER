@@ -33,7 +33,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
   try {
     const names = (await readdir(new URL("../migrations/", import.meta.url)))
       .filter(name => /^\d+_.+\.sql$/.test(name)).sort();
-    assert.ok(names.length >= 39, `Expected complete migration chain, found ${names.length}`);
+    assert.ok(names.length >= 40, `Expected complete migration chain, found ${names.length}`);
     for (const name of names) await applyMigration(new URL("../migrations/" + name, import.meta.url));
     const fk = await db.prepare("PRAGMA foreign_key_check").all();
     assert.deepEqual(fk.results, []);
@@ -59,7 +59,8 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_deduction_frozen_delete",
       "trg_period_employee_closed_insert",
       "trg_payroll_day_calc_closed_insert",
-      "trg_payroll_earnings_closed_insert"
+      "trg_payroll_earnings_closed_insert",
+      "trg_payroll_period_closed_row_immutable"
     ];
     for (const name of requiredTriggers) {
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();
