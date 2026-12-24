@@ -76,6 +76,8 @@ INSERT INTO sites(id,code,name) VALUES('site','S1','Site');
 INSERT INTO jobs(id,code,title) VALUES('job','J1','Worker');
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
 VALUES('emp','E1','Employee','job','site','2025-12-01');
+INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
+VALUES('self_deputy','self_deputy','x','x','deputy_accounts','emp',1);
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at) VALUES('cap_emp','E-CAP','Cap Test Employee','job','site','2026-03-01');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active) VALUES('cap_employee_user','cap_employee','x','x','employee','cap_emp',1);
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
@@ -658,6 +660,10 @@ INSERT INTO payroll_final_pay_snapshots(
 "
 expect_fail "PAYROLL_DEPUTY_APPROVAL_REQUIRED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-no-approval-0001' WHERE id='p2';
+"
+expect_fail "PAYROLL_SELF_APPROVAL_FORBIDDEN" "
+INSERT INTO payroll_period_approvals(id,payroll_period_id,approved_by_user_id,approved_at,approval_hash,request_id)
+VALUES('approval-p2-self','p2','self_deputy',CURRENT_TIMESTAMP,lower(printf('%064d',1)),'deputy-self-approval-0001');
 "
 sql "
 INSERT INTO payroll_period_approvals(id,payroll_period_id,approved_by_user_id,approved_at,approval_hash,request_id)
