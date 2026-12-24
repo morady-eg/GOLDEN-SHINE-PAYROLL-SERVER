@@ -28,11 +28,15 @@ WHEN NOT EXISTS(
  SELECT 1 FROM users u
  WHERE u.id=NEW.created_by_user_id AND u.role='ops_manager' AND u.is_active=1
 )
+ OR NEW.version<>COALESCE((SELECT MAX(r.version)+1 FROM penalty_rules r WHERE r.rule_code=NEW.rule_code),1)
  OR EXISTS(
  SELECT 1 FROM penalty_rules r
  WHERE r.rule_code=NEW.rule_code
-  AND (r.effective_to IS NULL OR r.effective_to>NEW.effective_from)
-  AND (NEW.effective_to IS NULL OR NEW.effective_to>r.effective_from)
+  AND (
+   r.effective_from>=NEW.effective_from
+   OR ((r.effective_to IS NULL OR r.effective_to>NEW.effective_from)
+       AND (NEW.effective_to IS NULL OR NEW.effective_to>r.effective_from))
+  )
  )
 BEGIN SELECT RAISE(ABORT,'PENALTY_RULE_OPS_OR_OVERLAP_INVALID'); END;
 
