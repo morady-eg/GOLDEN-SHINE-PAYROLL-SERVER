@@ -87,6 +87,13 @@ WHEN (
   OR NEW.source_type<>OLD.source_type
   OR NEW.source_id<>OLD.source_id
   OR NEW.category<>OLD.category
+  OR NEW.amount_piasters<>OLD.amount_piasters
+  OR NOT (
+   (OLD.status='pending_supervisor' AND NEW.status IN ('pending_ops','rejected','cancelled'))
+   OR (OLD.status='pending_ops' AND NEW.status IN ('approved','rejected','cancelled'))
+   OR (OLD.status='approved' AND NEW.status IN ('applied','cancelled'))
+   OR (OLD.status=NEW.status)
+  )
   OR NEW.created_by_user_id<>OLD.created_by_user_id
   OR (
    NEW.status IN ('pending_supervisor','pending_ops','approved','applied')
@@ -115,9 +122,13 @@ WHEN NOT EXISTS(SELECT 1 FROM payroll_periods p WHERE p.id=NEW.payroll_period_id
 BEGIN SELECT RAISE(ABORT,'PAYROLL_PERIOD_CLOSED'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_payroll_period_close_ops
-BEFORE UPDATE OF status,closed_by_user_id,closed_at ON payroll_periods
+BEFORE UPDATE ON payroll_periods
 WHEN OLD.status<>'open'
  OR NEW.status<>'closed'
+ OR NEW.id<>OLD.id
+ OR NEW.month_key<>OLD.month_key
+ OR NEW.created_by_user_id<>OLD.created_by_user_id
+ OR NEW.created_at<>OLD.created_at
  OR NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.closed_by_user_id AND u.role='ops_manager' AND u.is_active=1)
  OR NEW.closed_at IS NULL
  OR EXISTS(SELECT 1 FROM deduction_ledger d WHERE d.payroll_period_id=OLD.id AND d.status IN ('pending_supervisor','pending_ops'))
