@@ -55,7 +55,7 @@ before(async()=>{
  CREATE TABLE audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,actor_role TEXT NOT NULL,action TEXT NOT NULL,target_type TEXT NOT NULL,target_id TEXT NOT NULL,after_json TEXT,request_id TEXT NOT NULL);
  CREATE TABLE idempotency_keys(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,request_hash TEXT NOT NULL,status TEXT NOT NULL,response_json TEXT,completed_at TEXT,UNIQUE(actor_user_id,idempotency_key));
  CREATE TABLE user_permission_overrides(user_id TEXT NOT NULL,permission_key TEXT NOT NULL,effect TEXT NOT NULL);
- CREATE TABLE extra_shift_requests(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL);
+ CREATE TABLE extra_shift_requests(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'approved');
  CREATE TABLE bonus_awards(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL);
  `);
  await applyMigration("migrations/0034_final_pay_allocation_and_snapshots.sql");
