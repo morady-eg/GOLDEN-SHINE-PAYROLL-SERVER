@@ -8,7 +8,7 @@ import { requestWeeklyRest, listWeeklyRest, decideWeeklyRest } from "./weekly-re
 import { listEmployeeWeeklyRest, setEmployeeWeeklyRest } from "./weekly-rest-schedule";
 import { createPenalty, listPenalties, decidePenalty, listPenaltyRules, createPenaltyRule } from "./penalties";
 import { createExpense, createAdminExpense, listDeductions, decideDeduction } from "./expenses";
-import { createPayrollPeriod, listPayrollPeriods, createPayrollSnapshots, createPayrollDayCalculations, listPayrollDayCalculations, getPayrollReconciliation } from "./payroll";
+import { createPayrollPeriod, listPayrollPeriods, createPayrollSnapshots, createPayrollDayCalculations, listPayrollDayCalculations, getPayrollReconciliation, createPayrollFinalPaySnapshots } from "./payroll";
 import { createSalaryHistory } from "./salary-history";
 import { freezePayrollRoster, listPayrollRoster } from "./payroll-roster";
 import { createExtraShiftRequest, confirmExtraShiftRequest, decideExtraShiftRequest, createExtraShiftCatalog, addExtraShiftPrice, createBonusAward, listExtraShiftRequests, listBonusAwards, listExtraShiftCatalog } from "./extra-shifts";
@@ -52,7 +52,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/roster")return await freezePayrollRoster(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/payroll-periods/roster")return await listPayrollRoster(url,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/snapshots")return await createPayrollSnapshots(request,env,session);
-  if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/calculate")return await createPayrollDayCalculations(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/calculate")return await createPayrollDayCalculations(request,env,session);\n  if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/final-pay")return await createPayrollFinalPaySnapshots(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/payroll-periods/calculations")return await listPayrollDayCalculations(url,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/payroll-periods/reconciliation")return await getPayrollReconciliation(url,env,session);
   if(request.method==="GET"&&url.pathname==="/finance/deductions")return await listDeductions(url,env,session);
