@@ -29,7 +29,7 @@ export async function freezePayrollRoster(req:Request,env:Env,actor:Session):Pro
  if(!idOk(periodId)||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
  const requestHash=await hash(JSON.stringify({period_id:periodId,roster_version:"eligible-employees-v1"}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
- const period=await env.DB.prepare("SELECT id,month_key,status,roster_frozen_at,roster_employee_count FROM payroll_periods WHERE id=?").bind(periodId).first<{id:string;month_key:string;status:string;roster_frozen_at:string|null;roster_employee_count:number|null}>();
+ const period=await env.DB.prepare("SELECT p.id,p.month_key,p.status,m.roster_frozen_at,m.roster_employee_count FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id WHERE p.id=?").bind(periodId).first<{id:string;month_key:string;status:string;roster_frozen_at:string|null;roster_employee_count:number|null}>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
  if(period.roster_frozen_at)return json({error:"PAYROLL_ROSTER_ALREADY_FROZEN",roster_employee_count:period.roster_employee_count},409);
@@ -46,11 +46,11 @@ export async function freezePayrollRoster(req:Request,env:Env,actor:Session):Pro
     WHERE e.employment_status IN ('active','suspended','terminated')
      AND e.hired_at<=? AND (e.employment_status<>'terminated' OR e.terminated_at>=?)
     ORDER BY e.id`).bind(periodId,last,first),
-   env.DB.prepare("UPDATE payroll_periods SET roster_frozen_at=?,roster_employee_count=(SELECT COUNT(*) FROM payroll_period_roster WHERE payroll_period_id=?),roster_request_id=? WHERE id=? AND status='open' AND roster_frozen_at IS NULL").bind(at,periodId,requestId,periodId),
+   env.DB.prepare("INSERT INTO payroll_period_roster_manifests(payroll_period_id,roster_frozen_at,roster_employee_count,roster_request_id,created_by_user_id) SELECT ?,?,(SELECT COUNT(*) FROM payroll_period_roster WHERE payroll_period_id=?),?,?,? WHERE EXISTS(SELECT 1 FROM payroll_periods WHERE id=? AND status='open')").bind(periodId,at,periodId,requestId,actor.userId,periodId),
    env.DB.prepare(`UPDATE idempotency_keys SET status='completed',response_json=${responseSql},completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'`).bind(periodId,period.month_key,periodId,at,requestId,at,actor.userId,key,requestHash)
   ]);
   if(results[0].meta.changes!==1||results[2].meta.changes!==1||results[3].meta.changes!==1)throw new Error("ROSTER_FREEZE_CONFLICT");
-  const saved=await env.DB.prepare("SELECT roster_employee_count,roster_frozen_at FROM payroll_periods WHERE id=?").bind(periodId).first<{roster_employee_count:number;roster_frozen_at:string}>();
+  const saved=await env.DB.prepare("SELECT roster_employee_count,roster_frozen_at FROM payroll_period_roster_manifests WHERE payroll_period_id=?").bind(periodId).first<{roster_employee_count:number;roster_frozen_at:string}>();
   return json({ok:true,period_id:periodId,month_key:period.month_key,roster_employee_count:saved?.roster_employee_count,roster_frozen_at:saved?.roster_frozen_at,request_id:requestId},201);
  }catch{
   const dup=await replay(env,actor,key,requestHash);if(dup)return dup;
@@ -62,7 +62,7 @@ export async function listPayrollRoster(url:URL,env:Env,actor:Session):Promise<R
  if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await allowed(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
  const periodId=url.searchParams.get("period_id")||"",after=url.searchParams.get("after_employee_id")||"",limit=Number(url.searchParams.get("limit")||100);
  if(!idOk(periodId)||(after!==""&&!idOk(after))||!Number.isInteger(limit)||limit<1||limit>500)return json({error:"INVALID_FILTER"},400);
- const period=await env.DB.prepare("SELECT id,month_key,status,roster_frozen_at,roster_employee_count FROM payroll_periods WHERE id=?").bind(periodId).first();
+ const period=await env.DB.prepare("SELECT p.id,p.month_key,p.status,m.roster_frozen_at,m.roster_employee_count FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id WHERE p.id=?").bind(periodId).first();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  const result=await env.DB.prepare(`SELECT r.employee_id,r.hired_at_snapshot,r.terminated_at_snapshot,r.employment_status_snapshot,
   pe.id AS payroll_snapshot_id,c.id AS day_calculation_id
