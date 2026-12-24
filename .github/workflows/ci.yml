@@ -16,6 +16,10 @@ jobs:
           node-version: 22
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm run typecheck
+      - name: Run payroll, authorization, and attendance-scope tests
+        run: npm run test:payroll-days
+      - name: Run local D1 integration tests
+        run: npm run test:d1
       - name: Validate migrations and financial database invariants
         shell: bash
         run: |
