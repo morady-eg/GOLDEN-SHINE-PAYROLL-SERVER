@@ -124,7 +124,7 @@ export async function punch(req:Request,env:Env,actor:Session){
  const requestId=uuid();
  try{
   if(!old){
-   const id=uuid(),late=Math.max(0,relativeMinute-shiftStart-assignment.grace_minutes),status=locationFlag||windowFlag?"pending_review":"accepted";
+   const id=uuid(),late=Math.max(0,relativeMinute-shiftStart-assignment.grace_minutes),status=locationFlag||windowFlag?"pending_review":"in_progress";
    const r=await env.DB.batch([
     env.DB.prepare("INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,clock_in_at,in_latitude,in_longitude,in_accuracy_m,distance_in_m,late_minutes,status,review_reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,actor.employeeId,workDate,assignment.shift_id,assignment.start_time,assignment.end_time,assignment.grace_minutes,employee.site_id,at,lat,lon,accuracy,Math.round(dist),late,status,windowFlag?"OUTSIDE_PUNCH_WINDOW":locationFlag?"LOCATION_REVIEW_REQUIRED":null),
     env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"attendance.clock_in","attendance",id,JSON.stringify({work_date:workDate,status,late_minutes:late,distance_m:Math.round(dist),accuracy_m:accuracy}),requestId)
@@ -134,7 +134,7 @@ export async function punch(req:Request,env:Env,actor:Session){
   }
   if(old.clock_out_at)return json({error:"ALREADY_CLOCKED_OUT"},409);
   if(new Date(at).getTime()<=new Date(old.clock_in_at!).getTime())return json({error:"INVALID_PUNCH_ORDER"},409);
-  const outStatus=locationFlag||windowFlag?"pending_review":old.status;
+  const outStatus=locationFlag||windowFlag?"pending_review":old.status==="in_progress"?"accepted":old.status;
   const reason=windowFlag?"OUTSIDE_PUNCH_WINDOW":locationFlag?"LOCATION_REVIEW_REQUIRED":null;
   const r=await env.DB.batch([
    env.DB.prepare("UPDATE attendance_days SET clock_out_at=?,out_latitude=?,out_longitude=?,out_accuracy_m=?,distance_out_m=?,status=?,review_reason=COALESCE(?,review_reason),updated_at=? WHERE id=? AND clock_out_at IS NULL AND status<>'rejected'").bind(at,lat,lon,accuracy,Math.round(dist),outStatus,reason,at,old.id),
@@ -168,7 +168,7 @@ export async function reviewAttendance(req:Request,env:Env,actor:Session){
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.attendance_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["accept","reject"].includes(String(decision))||reason.length>240)return json({error:"INVALID_REQUEST"},400);
- const row=await env.DB.prepare("SELECT a.id,a.employee_id,a.site_id,a.status,e.supervisor_employee_id FROM attendance_days a JOIN employees e ON e.id=a.employee_id WHERE a.id=?").bind(id).first<{id:string;employee_id:string;site_id:string;status:string;supervisor_employee_id:string|null}>();
+ const row=await env.DB.prepare("SELECT a.id,a.employee_id,a.site_id,a.status,a.clock_in_at,a.clock_out_at,e.supervisor_employee_id FROM attendance_days a JOIN employees e ON e.id=a.employee_id WHERE a.id=?").bind(id).first<{id:string;employee_id:string;site_id:string;status:string;clock_in_at:string|null;clock_out_at:string|null;supervisor_employee_id:string|null}>();
  if(!row)return json({error:"NOT_FOUND"},404);
  if(row.status!=="pending_review")return json({error:"INVALID_STATE"},409);
  if(row.employee_id===actor.employeeId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
@@ -176,6 +176,7 @@ export async function reviewAttendance(req:Request,env:Env,actor:Session){
   if(!actor.employeeId||row.supervisor_employee_id!==actor.employeeId)return json({error:"FORBIDDEN"},403);
  }else if(actor.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
  if(decision==="reject"&&reason.length<3)return json({error:"REASON_REQUIRED"},400);
+ if(decision==="accept"&&(!row.clock_in_at||!row.clock_out_at))return json({error:"BOTH_PUNCHES_REQUIRED"},409);
  const status=decision==="accept"?"accepted":"rejected",at=now();
  const r=await env.DB.batch([
   env.DB.prepare("UPDATE attendance_days SET status=?,review_reason=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status,reason||null,actor.userId,at,at,id),
