@@ -1,0 +1,120 @@
+import type { Env, Session } from "./identity";
+import { loadPermissions } from "./authorization";
+
+const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
+const uuid=()=>crypto.randomUUID();
+const now=()=>new Date().toISOString();
+const idOk=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f-]{36}$/i.test(v);
+function cairoMonth(){const p=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${p.year}-${p.month}`;}
+async function body(req:Request):Promise<Record<string,unknown>>{
+ const declared=Number(req.headers.get("content-length")||0);if(declared>8192||!req.body)throw new Error("BODY");
+ const reader=req.body.getReader();const chunks:Uint8Array[]=[];let size=0;
+ while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>8192){await reader.cancel();throw new Error("SIZE");}chunks.push(part.value);}
+ const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+ const parsed=JSON.parse(new TextDecoder().decode(bytes));if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw new Error("JSON");return parsed as Record<string,unknown>;
+}
+async function permitted(env:Env,actor:Session,key:string){return (await loadPermissions(env,actor)).includes(key);}
+async function sha256(value:string){const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");}
+type IdempotencyRow={request_hash:string;status:string;response_json:string|null};
+async function replay(env:Env,actor:Session,key:string,hash:string){
+ const prior=await env.DB.prepare("SELECT request_hash,status,response_json FROM idempotency_keys WHERE actor_user_id=? AND idempotency_key=?").bind(actor.userId,key).first<IdempotencyRow>();
+ if(!prior)return null;
+ if(prior.request_hash!==hash)return json({error:"IDEMPOTENCY_KEY_REUSED"},409);
+ if(prior.status!=="completed"||!prior.response_json)return json({error:"REQUEST_IN_PROGRESS"},409);
+ try{return json(JSON.parse(prior.response_json));}catch{return json({error:"IDEMPOTENCY_RESULT_INVALID"},500);}
+}
+
+export async function createExpense(req:Request,env:Env,actor:Session):Promise<Response>{
+ if(actor.role!=="employee"||!actor.employeeId||!(await permitted(env,actor,"requests.add")))return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const amount=d.amount_piasters,description=typeof d.description==="string"?d.description.trim():"";
+ const key=typeof d.idempotency_key==="string"?d.idempotency_key.trim():"";
+ if(!Number.isSafeInteger(amount)||Number(amount)<1||Number(amount)>9000000000000000||description.length<3||description.length>500||!/^[A-Za-z0-9._:-]{8,128}$/.test(key))return json({error:"INVALID_REQUEST"},400);
+ const requestHash=await sha256(JSON.stringify({employee_id:actor.employeeId,amount_piasters:amount,description}));
+ const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
+ const target=await env.DB.prepare("SELECT p.id AS period_id,pe.id AS period_employee_id,pe.employee_id FROM payroll_periods p JOIN payroll_period_employees pe ON pe.payroll_period_id=p.id JOIN employees e ON e.id=pe.employee_id JOIN users u ON u.id=? AND u.is_active=1 AND u.role='employee' AND u.employee_id=e.id WHERE p.month_key=? AND p.status='open' AND pe.employee_id=? AND e.employment_status='active' LIMIT 1").bind(actor.userId,cairoMonth(),actor.employeeId).first<{period_id:string;period_employee_id:string;employee_id:string}>();
+ if(!target)return json({error:"OPEN_PAYROLL_SNAPSHOT_NOT_FOUND"},409);
+ const sourceId=uuid(),deductionId=uuid(),requestId=uuid(),at=now();
+ const response={ok:true,request_id:requestId,expense_request_id:sourceId,deduction_id:deductionId,status:"pending_supervisor",amount_piasters:amount};
+ try{
+  const result=await env.DB.batch([
+   env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
+   env.DB.prepare("INSERT INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id) VALUES(?,?,?,?,?,?,?)").bind(sourceId,target.period_employee_id,target.employee_id,amount,description,actor.userId,requestId),
+   env.DB.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id,updated_at) VALUES(?,?,?,?,'expense','expense',?,?,'pending_supervisor',?,?,?)").bind(deductionId,target.period_id,target.period_employee_id,target.employee_id,sourceId,amount,actor.userId,requestId,at),
+   env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
+  ]);
+  if(result.some(x=>x.meta.changes!==1))return json({error:"EXPENSE_CREATE_CONFLICT"},409);
+  return json(response,201);
+ }catch{
+  const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
+  return json({error:"EXPENSE_CREATE_CONFLICT"},409);
+ }
+}
+
+export async function listDeductions(url:URL,env:Env,actor:Session):Promise<Response>{
+ const role=actor.role;
+ const canRead=role==="employee"
+  ?await permitted(env,actor,"self.payroll.read")
+  :role==="general_supervisor"
+   ?await permitted(env,actor,"expenses.review")||await permitted(env,actor,"penalties.create")
+   :["ops_manager","gm","deputy_accounts"].includes(role)&&
+    ((await permitted(env,actor,"expenses.read"))||(await permitted(env,actor,"penalties.read")));
+ if(!canRead)return json({error:"FORBIDDEN"},403);
+ const month=url.searchParams.get("month")||"",status=url.searchParams.get("status")||"",category=url.searchParams.get("category")||"";
+ const limit=Number(url.searchParams.get("limit")||50);
+ if((month!==""&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))||
+  (status!==""&&!["pending_supervisor","pending_ops","approved","applied","rejected","cancelled"].includes(status))||
+  (category!==""&&!["expense","penalty"].includes(category))||!Number.isInteger(limit)||limit<1||limit>100)return json({error:"INVALID_FILTER"},400);
+ let query=`SELECT d.id AS deduction_id,d.employee_id,e.employee_code,e.full_name,
+ pp.month_key,d.category,COALESCE(x.amount_piasters,p.amount_piasters) AS amount_piasters,
+ x.description,p.rule_code,p.rule_version,p.incident_date,p.reason AS penalty_reason,
+ d.status,d.created_at,d.updated_at,
+ CASE WHEN ? IN ('gm','deputy_accounts') THEN NULL ELSE d.decision_reason END AS decision_reason
+ FROM deduction_ledger d
+ JOIN payroll_periods pp ON pp.id=d.payroll_period_id
+ JOIN employees e ON e.id=d.employee_id
+ LEFT JOIN expense_requests x ON d.category='expense' AND x.id=d.source_id
+ LEFT JOIN penalty_requests p ON d.category='penalty' AND p.id=d.source_id
+ WHERE (?='' OR pp.month_key=?) AND (?='' OR d.status=?) AND (?='' OR d.category=?)`;
+ const binds:(string|number)[]=[role,month,month,status,status,category,category];
+ if(role==="general_supervisor"){
+  if(!actor.employeeId)return json({deductions:[]});
+  query+=" AND e.supervisor_employee_id=? AND e.site_id=(SELECT site_id FROM employees WHERE id=? AND employment_status='active')";
+  binds.push(actor.employeeId,actor.employeeId);
+ }else if(role==="employee"){
+  if(!actor.employeeId)return json({deductions:[]});
+  query+=" AND d.employee_id=?";
+  binds.push(actor.employeeId);
+ }
+ query+=" ORDER BY d.created_at DESC,d.id DESC LIMIT ?";
+ binds.push(limit);
+ const rows=await env.DB.prepare(query).bind(...binds).all();
+ return json({deductions:rows.results||[]});
+}
+
+export async function decideDeduction(req:Request,env:Env,actor:Session):Promise<Response>{
+ let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const id=d.deduction_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
+ if(!idOk(id)||!["handoff","approve","reject","cancel"].includes(String(decision))||reason.length>500||(["reject","cancel"].includes(String(decision))&&reason.length<3))return json({error:"INVALID_REQUEST"},400);
+ const row=await env.DB.prepare("SELECT id,employee_id,category,status,created_by_user_id FROM deduction_ledger WHERE id=?").bind(id).first<{id:string;employee_id:string;category:string;status:string;created_by_user_id:string}>();
+ if(!row)return json({error:"NOT_FOUND"},404);
+ if(actor.role==="general_supervisor"){
+  if(decision!=="handoff"||row.category!=="expense"||row.status!=="pending_supervisor"||!actor.employeeId||!(await permitted(env,actor,"expenses.review")))return json({error:"FORBIDDEN"},403);
+  const scoped=await env.DB.prepare("SELECT 1 FROM employees e JOIN users u ON u.id=? AND u.is_active=1 AND u.role='general_supervisor' AND u.employee_id=e.supervisor_employee_id JOIN employees s ON s.id=u.employee_id WHERE e.id=? AND e.employment_status='active' AND s.employment_status='active' AND e.site_id=s.site_id").bind(actor.userId,row.employee_id).first();
+  if(!scoped)return json({error:"FORBIDDEN"},403);
+ }else if(actor.role==="ops_manager"){
+  const permission=row.category==="expense"?"expenses.decide":"penalties.decide";
+  if(!(await permitted(env,actor,permission)))return json({error:"FORBIDDEN"},403);
+  if(decision==="handoff")return json({error:"FORBIDDEN"},403);
+  if(row.status==="pending_supervisor")return json({error:"SUPERVISOR_REVIEW_REQUIRED"},409);
+  if(row.status!=="pending_ops"&&!(decision==="cancel"&&row.status==="approved"))return json({error:"INVALID_STATE"},409);
+  if(row.created_by_user_id===actor.userId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
+ }else return json({error:"FORBIDDEN"},403);
+ const next=decision==="handoff"?"pending_ops":decision==="approve"?"approved":decision==="reject"?"rejected":"cancelled";
+ const requestId=uuid(),at=now();
+ try{
+  const result=await env.DB.prepare("UPDATE deduction_ledger SET status=?,last_actor_user_id=?,last_request_id=?,decision_reason=?,updated_at=? WHERE id=? AND status=? AND category=?").bind(next,actor.userId,requestId,reason||null,at,id,row.status,row.category).run();
+  if(!result.meta.changes)return json({error:"CONCURRENT_DECISION"},409);
+  return json({ok:true,deduction_id:id,status:next,request_id:requestId});
+ }catch{return json({error:"DECISION_REJECTED"},409);}
+}
