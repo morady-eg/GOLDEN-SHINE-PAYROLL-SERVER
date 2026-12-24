@@ -62,7 +62,7 @@ jobs:
           npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0049_extra_shift_request_immutable.sql
           npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0050_final_pay_application_is_not_approval.sql
           npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0051_deduction_transition_allowlist.sql
-          weekly_rest_schema_state="$(npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --command \"SELECT CASE WHEN COUNT(*)=2 THEN 'MIGRATION_0052_ALREADY_APPLIED' WHEN COUNT(*)=0 THEN 'MIGRATION_0052_REQUIRED' ELSE 'MIGRATION_0052_PARTIAL' END AS state FROM pragma_table_info('weekly_rest_requests') WHERE name IN ('request_id','decision_request_id');\")"
+          weekly_rest_schema_state="$(npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --command "SELECT CASE WHEN COUNT(*)=2 THEN 'MIGRATION_0052_ALREADY_APPLIED' WHEN COUNT(*)=0 THEN 'MIGRATION_0052_REQUIRED' ELSE 'MIGRATION_0052_PARTIAL' END AS state FROM pragma_table_info('weekly_rest_requests') WHERE name IN ('request_id','decision_request_id');")"
           if echo "$weekly_rest_schema_state" | grep -q 'MIGRATION_0052_ALREADY_APPLIED'; then
             echo "Migration 0052 already applied; skipping one-time ALTER TABLE statements."
           elif echo "$weekly_rest_schema_state" | grep -q 'MIGRATION_0052_REQUIRED'; then
