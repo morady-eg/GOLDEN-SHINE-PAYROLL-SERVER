@@ -782,8 +782,13 @@ sql "UPDATE users SET role='employee' WHERE id='employee_user';"
 sql "
 INSERT INTO payroll_period_approvals(id,payroll_period_id,approved_by_user_id,approved_at,approval_hash,request_id)
 VALUES('approval-p2','p2','deputy',CURRENT_TIMESTAMP,lower(printf('%064d',1)),'deputy-approval-p2-0001');
-UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-test-0001' WHERE id='p2';
 "
+expect_fail "PAYROLL_APPROVAL_IMMUTABLE" "
+INSERT OR REPLACE INTO payroll_period_approvals(id,payroll_period_id,approved_by_user_id,approved_at,approval_hash,request_id)
+VALUES('approval-p2-replacement','p2','deputy',CURRENT_TIMESTAMP,lower(printf('%064d',2)),'deputy-approval-replace-0001');
+"
+assert_eq "SELECT COUNT(*) FROM payroll_period_approvals WHERE payroll_period_id='p2';" "1" "deputy approval cannot be replaced"
+sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-test-0001' WHERE id='p2';"
 expect_fail "SALARY_HISTORY_PERIOD_IMMUTABLE" "
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('salary-rewrite-closed','emp','2026-02-15',13000,'ops','salary-rewrite-closed-0001');
