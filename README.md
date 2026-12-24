@@ -35,6 +35,7 @@ Apply in numeric order to a disposable local D1 database first:
 18. `0018_ops_visibility_and_supervisor_handoff.sql`
 19. `0019_penalty_rule_sources.sql`
 20. `0020_payroll_snapshot_salary_source_guard.sql`
+21. `0021_salary_history_closed_period_guard.sql`
 
 Do not apply migrations to a remote or production database without separate explicit approval.
 
