@@ -35,10 +35,12 @@ export async function saveSite(req:Request,env:Env,actor:Session,update=false){
  const code=text(d.code,40).toUpperCase(),name=text(d.name,120),active=d.is_active;
  if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>120|| (update&&(!idOk(d.site_id)||typeof active!=="boolean")) || (!update&&active!==undefined))return json({error:"INVALID_REQUEST"},400);
  const id=update?d.site_id as string:uuid(),at=now();
+ const old=update?await env.DB.prepare("SELECT code,name,is_active,updated_at FROM sites WHERE id=?").bind(id).first<{code:string;name:string;is_active:number;updated_at:string}>():null;
+ if(update&&!old)return json({error:"NOT_FOUND"},404);
  try{
   const statements=update?[
-   env.DB.prepare("UPDATE sites SET code=?,name=?,is_active=?,updated_at=? WHERE id=?").bind(code,name,active?1:0,at,id),
-   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"site.updated","site",id,null,JSON.stringify({code,name,is_active:active}),uuid())
+   env.DB.prepare("UPDATE sites SET code=?,name=?,is_active=?,updated_at=? WHERE id=? AND updated_at=?").bind(code,name,active?1:0,at,id,old!.updated_at),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"site.updated","site",id,JSON.stringify({code:old!.code,name:old!.name,is_active:old!.is_active}),JSON.stringify({code,name,is_active:active}),uuid())
   ]:[
    env.DB.prepare("INSERT INTO sites(id,code,name) VALUES(?,?,?)").bind(id,code,name),
    env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"site.created","site",id,JSON.stringify({code,name}),uuid())
@@ -53,10 +55,12 @@ export async function saveJob(req:Request,env:Env,actor:Session,update=false){
  const code=text(d.code,40).toUpperCase(),title=text(d.title,120),active=d.is_active;
  if(!/^[A-Z0-9_-]{2,40}$/.test(code)||title.length<2||title.length>120||(update&&(!idOk(d.job_id)||typeof active!=="boolean"))||(!update&&active!==undefined))return json({error:"INVALID_REQUEST"},400);
  const id=update?d.job_id as string:uuid(),at=now();
+ const old=update?await env.DB.prepare("SELECT code,title,is_active,updated_at FROM jobs WHERE id=?").bind(id).first<{code:string;title:string;is_active:number;updated_at:string}>():null;
+ if(update&&!old)return json({error:"NOT_FOUND"},404);
  try{
   const statements=update?[
-   env.DB.prepare("UPDATE jobs SET code=?,title=?,is_active=?,updated_at=? WHERE id=?").bind(code,title,active?1:0,at,id),
-   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"job.updated","job",id,JSON.stringify({code,title,is_active:active}),uuid())
+   env.DB.prepare("UPDATE jobs SET code=?,title=?,is_active=?,updated_at=? WHERE id=? AND updated_at=?").bind(code,title,active?1:0,at,id,old!.updated_at),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"job.updated","job",id,JSON.stringify({code:old!.code,title:old!.title,is_active:old!.is_active}),JSON.stringify({code,title,is_active:active}),uuid())
   ]:[
    env.DB.prepare("INSERT INTO jobs(id,code,title) VALUES(?,?,?)").bind(id,code,title),
    env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"job.created","job",id,JSON.stringify({code,title}),uuid())
@@ -79,14 +83,18 @@ export async function saveEmployee(req:Request,env:Env,actor:Session,update=fals
  if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>160||!idOk(jobId)||!idOk(siteId)||(supervisorId!==null&&!idOk(supervisorId))||!["active","suspended","terminated"].includes(String(status))||(update&&!idOk(d.employee_id))||(d.hired_at!==undefined&&d.hired_at!==null&&(typeof d.hired_at!=="string"||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(d.hired_at))))return json({error:"INVALID_REQUEST"},400);
  if(!(await validSupervisor(env,supervisorId as string|null)))return json({error:"INVALID_SUPERVISOR"},400);
  const id=update?d.employee_id as string:uuid(),at=now();
+ const refs=await env.DB.prepare("SELECT (SELECT is_active FROM jobs WHERE id=?) AS job_active,(SELECT is_active FROM sites WHERE id=?) AS site_active").bind(jobId,siteId).first<{job_active:number|null;site_active:number|null}>();
+ if(!refs||refs.job_active!==1||refs.site_active!==1)return json({error:"INACTIVE_OR_MISSING_REFERENCE"},400);
+ const old=update?await env.DB.prepare("SELECT employee_code,full_name,job_id,site_id,supervisor_employee_id,employment_status,hired_at,updated_at FROM employees WHERE id=?").bind(id).first<{employee_code:string;full_name:string;job_id:string;site_id:string;supervisor_employee_id:string|null;employment_status:string;hired_at:string|null;updated_at:string}>():null;
+ if(update&&!old)return json({error:"NOT_FOUND"},404);
  if(update&&supervisorId){
   const cycle=await env.DB.prepare("WITH RECURSIVE descendants(id) AS (SELECT id FROM employees WHERE supervisor_employee_id=? UNION ALL SELECT e.id FROM employees e JOIN descendants d ON e.supervisor_employee_id=d.id) SELECT 1 FROM descendants WHERE id=? LIMIT 1").bind(id,supervisorId).first();
   if(cycle)return json({error:"SUPERVISOR_CYCLE"},409);
  }
  try{
   const statements=update?[
-   env.DB.prepare("UPDATE employees SET employee_code=?,full_name=?,job_id=?,site_id=?,supervisor_employee_id=?,employment_status=?,hired_at=?,updated_at=? WHERE id=?").bind(code,name,jobId,siteId,supervisorId,status,d.hired_at??null,at,id),
-   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"employee.updated","employee",id,JSON.stringify({employee_code:code,full_name:name,job_id:jobId,site_id:siteId,supervisor_employee_id:supervisorId,employment_status:status,hired_at:d.hired_at??null}),uuid())
+   env.DB.prepare("UPDATE employees SET employee_code=?,full_name=?,job_id=?,site_id=?,supervisor_employee_id=?,employment_status=?,hired_at=?,updated_at=? WHERE id=? AND updated_at=?").bind(code,name,jobId,siteId,supervisorId,status,d.hired_at??null,at,id,old!.updated_at),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"employee.updated","employee",id,JSON.stringify({employee_code:old!.employee_code,full_name:old!.full_name,job_id:old!.job_id,site_id:old!.site_id,supervisor_employee_id:old!.supervisor_employee_id,employment_status:old!.employment_status,hired_at:old!.hired_at}),JSON.stringify({employee_code:code,full_name:name,job_id:jobId,site_id:siteId,supervisor_employee_id:supervisorId,employment_status:status,hired_at:d.hired_at??null}),uuid())
   ]:[
    env.DB.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_employee_id,employment_status,hired_at) VALUES(?,?,?,?,?,?,?,?)").bind(id,code,name,jobId,siteId,supervisorId,"active",d.hired_at??null),
    env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"employee.created","employee",id,JSON.stringify({employee_code:code,full_name:name,job_id:jobId,site_id:siteId,supervisor_employee_id:supervisorId,employment_status:"active",hired_at:d.hired_at??null}),uuid())
