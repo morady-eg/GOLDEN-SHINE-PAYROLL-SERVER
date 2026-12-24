@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS expense_requests (
  description TEXT NOT NULL CHECK(length(trim(description)) BETWEEN 3 AND 500),
  created_by_user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
  request_id TEXT NOT NULL UNIQUE CHECK(length(trim(request_id))>=8),
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_expense_requests_employee_created
