@@ -14,7 +14,7 @@ Cloudflare Workers + D1 + TypeScript implementation of the Golden Shine payroll 
 - Source-backed expense and penalty ledgers with supervisor handoff, Ops financial decisions and audit.
 - Immutable extra-shift price versions and bonus earnings.
 - Immutable final-net-pay snapshots with database source reconciliation and deduction priority: penalties, lateness, expenses. Uncollected deductions do not become debt or carry forward.
-- Manual full-payroll disbursement recording: Ops confirms the handover after it happens; the amount is taken from the immutable final-pay snapshot; one record per employee/month; immutable and audited.
+- Closing a payroll period is the final system action for that month. The system does not record, confirm, or track later employee payment or receipt; those arrangements are outside the payroll system.
 - Guarded payroll-period close API. Database triggers remain the final authority for roster, calculation, lateness, deduction and final-pay completeness.
 
 ## Payroll API
@@ -25,8 +25,6 @@ Cloudflare Workers + D1 + TypeScript implementation of the Golden Shine payroll 
 - `POST /admin/payroll-periods/calculate` — calculate immutable payable days/base pay and lateness reservation.
 - `POST /admin/payroll-periods/final-pay` — create immutable final-pay snapshots.
 - `GET /admin/payroll-periods/reconciliation` — read reconciliation and blockers.
-- `POST /admin/payroll-periods/disbursements` — record Ops-confirmed manual full payment; requires `final_pay_snapshot_id`, `idempotency_key`, and `confirm_received: true`.
-- `GET /admin/payroll-periods/disbursements` — read recorded manual disbursements.
 - `POST /admin/payroll-periods/close` — close a month only if all database close guards pass.
 
 Actual cash/bank handover occurs outside the Worker. The system records Ops confirmation; it cannot independently verify that the employee physically received the money.
