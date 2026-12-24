@@ -77,7 +77,8 @@ The following commits were pushed only to `review/identity-authorization-hardeni
 - `e95322d`, `67485fd`: keep site catalog readable while making site filtering a narrowing filter within GS assignments.
 - `6344c63`: stop writing legacy employee-bound supervisor links.
 - `3667660`, `e019ef9`: enforce and test one active GS per employee.
-- `ff4def2`, `12b88dd`: add legacy-assignment backfill test and include it in D1 CI.
+- `ff4def2`, `12b88dd`, `ba5611d`: add legacy-assignment backfill test, include it in D1 CI, and make its assertions runtime-portable.
+- `21c4266`: test that the actual user-creation API accepts a GS account with a null employee link and audits its creation.
 - `2a50122`, `09ed642`: correct financial invariant expectations for the stricter transition guard and allow normal employee termination.
 
 ## CI observations
