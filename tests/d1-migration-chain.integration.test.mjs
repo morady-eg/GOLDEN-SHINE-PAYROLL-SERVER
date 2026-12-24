@@ -35,12 +35,16 @@ test("all repository migrations apply in order to a clean local D1 database", as
       .filter(name => /^\d+_.+\.sql$/.test(name)).sort();
     assert.ok(names.length >= 40, `Expected complete migration chain, found ${names.length}`);
     for (const name of names) await applyMigration(new URL("../migrations/" + name, import.meta.url));
+    // The three migrations executed by the manual Staging workflow must be safe to retry.
+    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql"]) {
+      await applyMigration(new URL("../migrations/" + name, import.meta.url));
+    }
     const fk = await db.prepare("PRAGMA foreign_key_check").all();
     assert.deepEqual(fk.results, []);
     const requiredTables = [
       "payroll_periods", "payroll_period_roster", "payroll_period_roster_manifests",
       "payroll_day_calculations", "payroll_lateness_reservations",
-      "payroll_final_pay_snapshots"
+      "payroll_final_pay_snapshots","payroll_period_approvals"
     ];
     for (const name of requiredTables) {
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").bind(name).first();
