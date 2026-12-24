@@ -3,7 +3,8 @@
 The earlier sections in this document describe implementation stages when they were current. The following is the authoritative status for the current branch:
 
 - Migrations 0034–0035 implement immutable final-pay snapshots, source-level database reconciliation, the approved deduction allocation order (penalty, lateness, expense), and informational-only uncollected deductions (no debt or automatic carry-forward).
-- Migration 0036 adds immutable, audited manual full-payroll disbursement records. The amount must equal the final-pay snapshot's net amount; one record is allowed per payroll-period employee and per final-pay snapshot. Only an active Ops user may record it, and an Ops user cannot record their own linked employee's pay.
+- Migrations 0036–0037 preserve the migration history but retire the post-close manual disbursement tracking table. The system does not record, confirm, or track employee payment/receipt after a payroll period is closed.
+
 - `POST /admin/payroll-periods/disbursements` records Ops confirmation after an external manual handover. `GET /admin/payroll-periods/disbursements` lists records to Ops/GM/deputy_accounts without exposing the recording actor's identity. This is a record of confirmation, not independent proof of physical receipt.
 - `POST /admin/payroll-periods/close` is implemented as an Ops-only, permission-checked, idempotent Worker endpoint. It updates only an open period and relies on database close triggers for roster, salary/day-calculation, lateness-reservation, deduction-state and complete final-pay snapshot coverage. A failed trigger rolls back the D1 batch; the Worker returns a conflict rather than bypassing the guard.
 - Closing a period does not currently require a manual-disbursement record for every employee. The close gate is for payroll finalization; the manual handover ledger is a separate record. Do not infer that a closed period proves all employees were paid.
