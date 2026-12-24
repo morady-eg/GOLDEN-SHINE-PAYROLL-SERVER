@@ -451,7 +451,12 @@ VALUES('p2','2026-02','ops','period-create-p2-0001');
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe2','p2','emp',12000,'{\"month_key\":\"2026-02\",\"salary_history_id\":\"salary-2\",\"monthly_salary_piasters\":12000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-2','ops','snapshot-pe2-0001');
+INSERT INTO payroll_period_roster(payroll_period_id,employee_id,hired_at_snapshot,terminated_at_snapshot,employment_status_snapshot)
+VALUES('p2','emp','2025-12-01',NULL,'active');
+UPDATE payroll_periods SET roster_frozen_at=CURRENT_TIMESTAMP,roster_employee_count=1,roster_request_id='roster-freeze-p2-0001' WHERE id='p2';
 "
+expect_fail "PAYROLL_ROSTER_EMPLOYEE_SET_FROZEN" "UPDATE employees SET employment_status='suspended' WHERE id='emp';"
+expect_fail "PAYROLL_ROSTER_IMMUTABLE" "DELETE FROM payroll_period_roster WHERE payroll_period_id='p2' AND employee_id='emp';"
 add_expense_source 'exp-5' 'pe2' 'emp' 100 'employee_user' 'test-request-0010'
 # Prepare the matching immutable source while the period is still open.
 # The later d6 insert must reach the closed-period guard, not fail earlier on source mismatch.
@@ -536,6 +541,7 @@ expect_fail "SHIFT_ASSIGNMENT_CLOSURE_INVALID_OR_FROZEN" "
 INSERT INTO employee_shift_assignment_closures(assignment_id,employee_id,effective_to,created_by_user_id,request_id)
 VALUES('assign-emp-feb','emp','2026-02-15','ops','close-after-calc-0001');
 "
+expect_fail "PAYROLL_ROSTER_COVERAGE_INCOMPLETE" "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p1-0002' WHERE id='p1';"
 sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0002' WHERE id='p2';"
 expect_fail "SALARY_HISTORY_PERIOD_IMMUTABLE" "
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
