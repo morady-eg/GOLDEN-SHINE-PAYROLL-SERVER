@@ -168,6 +168,8 @@ INSERT INTO deduction_ledger(
 ) VALUES('d4','p1','pe1','emp','penalty','penalty','pen-4',3000,'pending_ops','ops','test-request-0009');
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe1' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "10000" "rejected reservation released; applied and pending remain counted"
+sql "UPDATE deduction_ledger SET status='cancelled',last_actor_user_id='ops',last_request_id='cancel-d4-0001',decision_reason='Duplicate test fixture',updated_at=CURRENT_TIMESTAMP WHERE id='d4';"
+
 
 expect_fail "PAYROLL_SALARY_SNAPSHOT_IMMUTABLE" "UPDATE payroll_period_employees SET base_salary_piasters=1 WHERE id='pe1';"
 expect_fail "PAYROLL_SALARY_SNAPSHOT_IMMUTABLE" "DELETE FROM payroll_period_employees WHERE id='pe1';"
