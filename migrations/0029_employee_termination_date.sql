@@ -37,6 +37,26 @@ WHEN NEW.terminated_at IS NOT OLD.terminated_at
  AND EXISTS(SELECT 1 FROM payroll_period_employees WHERE employee_id=OLD.id)
 BEGIN SELECT RAISE(ABORT,'EMPLOYEE_TERMINATION_DATE_IMMUTABLE_AFTER_PAYROLL_SNAPSHOT'); END;
 
+
+-- Existing terminated employees have no provable end date after this migration;
+-- they must be updated with an explicit inclusive last-service date before payroll.
+CREATE TRIGGER IF NOT EXISTS trg_legacy_terminated_employee_requires_end_date
+BEFORE UPDATE OF employment_status,terminated_at ON employees
+WHEN NEW.employment_status='terminated' AND NEW.terminated_at IS NULL
+BEGIN SELECT RAISE(ABORT,'EMPLOYEE_TERMINATION_DATE_REQUIRED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_attendance_not_after_termination_insert
+BEFORE INSERT ON attendance_days
+WHEN EXISTS(SELECT 1 FROM employees e WHERE e.id=NEW.employee_id
+ AND e.terminated_at IS NOT NULL AND NEW.work_date>e.terminated_at)
+BEGIN SELECT RAISE(ABORT,'ATTENDANCE_AFTER_TERMINATION'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_attendance_not_after_termination_update
+BEFORE UPDATE OF employee_id,work_date ON attendance_days
+WHEN EXISTS(SELECT 1 FROM employees e WHERE e.id=NEW.employee_id
+ AND e.terminated_at IS NOT NULL AND NEW.work_date>e.terminated_at)
+BEGIN SELECT RAISE(ABORT,'ATTENDANCE_AFTER_TERMINATION'); END;
+
 -- Snapshot must carry the same service end date as the canonical employee row.
 DROP TRIGGER IF EXISTS trg_payroll_snapshot_salary_source_guard;
 CREATE TRIGGER trg_payroll_snapshot_salary_source_guard
@@ -58,6 +78,7 @@ AND NOT EXISTS(
  WHERE p.id=NEW.payroll_period_id AND p.status='open'
   AND actor.role='ops_manager' AND actor.is_active=1
   AND e.hired_at IS NOT NULL AND date(substr(e.hired_at,1,10)) IS NOT NULL
+  AND (e.employment_status<>'terminated' OR e.terminated_at IS NOT NULL)
   AND h.effective_from>=date(substr(e.hired_at,1,10))
   AND h.id=NEW.salary_source_version
   AND h.monthly_salary_piasters=NEW.base_salary_piasters
