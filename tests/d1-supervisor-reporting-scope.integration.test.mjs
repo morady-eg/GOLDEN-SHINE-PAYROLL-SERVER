@@ -88,9 +88,12 @@ test("general supervisor can own direct reports across sites; supervisor deactiv
       /INVALID_WEEKLY_REST_REQUESTER/
     );
 
+    await db.prepare(`INSERT INTO expense_requests(
+      id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id
+    ) VALUES('expense-cross-site-test','snapshot-report-test','employee-report-test',1000,'Cross-site expense','user-report-test','expense-source-report-001')`).run();
     await db.prepare(`INSERT INTO deduction_ledger(
       id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id
-    ) VALUES('deduction-cross-site-test','period-cross-site-test','snapshot-report-test','employee-report-test','penalty','penalty','penalty-source-report',1000,'pending_supervisor','user-report-test','deduction-created-report-001')`).run();
+    ) VALUES('deduction-cross-site-test','period-cross-site-test','snapshot-report-test','employee-report-test','expense','expense','expense-cross-site-test',1000,'pending_supervisor','user-report-test','expense-source-report-001')`).run();
     await db.prepare(`UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='user-supervisor-test',last_request_id='deduction-handoff-report-001',updated_at='2026-12-24T10:01:00.000Z' WHERE id='deduction-cross-site-test'`).run();
     const handedOff = await db.prepare("SELECT status FROM deduction_ledger WHERE id='deduction-cross-site-test'").first();
     assert.equal(handedOff.status,'pending_ops',"cross-site direct-report expense/penalty handoff must succeed");
@@ -147,9 +150,12 @@ test("general supervisor can own direct reports across sites; supervisor deactiv
       /EXTRA_SHIFT_TRANSITION_ACTOR_OR_PRICE_INVALID/
     );
 
+    await db.prepare(`INSERT INTO expense_requests(
+      id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id
+    ) VALUES('expense-not-report-test','snapshot-other-test','employee-other-test',1000,'Other employee expense','user-other-test','expense-source-other-001')`).run();
     await db.prepare(`INSERT INTO deduction_ledger(
       id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id
-    ) VALUES('deduction-not-report-test','period-cross-site-test','snapshot-other-test','employee-other-test','penalty','penalty','penalty-source-other',1000,'pending_supervisor','user-other-test','deduction-created-other-001')`).run();
+    ) VALUES('deduction-not-report-test','period-cross-site-test','snapshot-other-test','employee-other-test','expense','expense','expense-not-report-test',1000,'pending_supervisor','user-other-test','expense-source-other-001')`).run();
     await assert.rejects(
       db.prepare(`UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='user-supervisor-test',last_request_id='deduction-handoff-other-001',updated_at='2026-12-24T10:02:00.000Z' WHERE id='deduction-not-report-test'`).run(),
       /DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID/
