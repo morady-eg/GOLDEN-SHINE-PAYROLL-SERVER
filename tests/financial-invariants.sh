@@ -723,12 +723,6 @@ assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_earnings
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='extra_shift_requests' AND target_id IN ('app-req-employee','app-req-gs');" "5" "application creation, GS confirmation and Ops decisions are audited"
 
 
-if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
-  echo "FAIL: foreign-key violations after financial behavior tests" >&2
-  exit 1
-fi
-echo "PASS: foreign_key_check"
-echo "All financial database invariant tests passed."
 
 
 # Price changes are forward-only; prior approved earnings keep their captured amount/version.
@@ -751,3 +745,11 @@ expect_fail "BONUS_AWARD_OPS_OR_PERIOD_INVALID" "
 INSERT INTO bonus_awards(id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,reason,created_by_user_id,request_id)
 VALUES('bonus-closed-period','p2','pe2','emp',100,'Closed period bonus','ops','bonus-closed-period-0001');
 "
+
+
+if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
+  echo "FAIL: foreign-key violations after financial behavior tests" >&2
+  exit 1
+fi
+echo "PASS: foreign_key_check"
+echo "All financial database invariant tests passed."
