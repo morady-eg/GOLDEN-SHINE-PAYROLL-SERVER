@@ -65,7 +65,13 @@ ALTER TABLE payroll_period_employees ADD COLUMN termination_date_snapshot TEXT;
 
 CREATE TRIGGER IF NOT EXISTS trg_payroll_snapshot_termination_source_guard
 BEFORE INSERT ON payroll_period_employees
-WHEN NOT EXISTS(
+WHEN EXISTS(
+ SELECT 1 FROM payroll_periods p
+ JOIN users actor ON actor.id=NEW.created_by_user_id
+ WHERE p.id=NEW.payroll_period_id AND p.status='open'
+  AND actor.role='ops_manager' AND actor.is_active=1
+)
+AND NOT EXISTS(
  SELECT 1 FROM payroll_periods p
  JOIN employees e ON e.id=NEW.employee_id
  WHERE p.id=NEW.payroll_period_id AND p.status='open'
