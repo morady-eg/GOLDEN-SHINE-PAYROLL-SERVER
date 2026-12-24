@@ -22,7 +22,7 @@ test("30 minutes late charges all 30 minutes", () => {
 
 test("a shift with less than 15 configured grace still honors the 15-minute company threshold", () => {
   assert.deepEqual(deriveChargeableLateMinutes(2, 10), {
-    ready: true, actual_late_minutes: null, chargeable_late_minutes: 0
+    ready: true, actual_late_minutes: 12, chargeable_late_minutes: 0
   });
 });
 
