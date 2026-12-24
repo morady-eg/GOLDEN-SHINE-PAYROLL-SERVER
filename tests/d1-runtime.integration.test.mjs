@@ -3,14 +3,19 @@ import { after, before, test } from "node:test";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { Miniflare } from "miniflare";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const migrationsDir = path.join(root, "migrations");
-const mf = new Miniflare(convertV4MiniflareOptions({
-  compatibilityDate: "2026-12-24",
-  d1Databases: { DB: "golden-shine-payroll-local-d1-tests" }
-}));
+const mf = new Miniflare({
+  workers: [{
+    name: "golden-shine-payroll-d1-tests",
+    modules: true,
+    script: "export default {};",
+    compatibilityDate: "2026-12-24",
+    d1Databases: { DB: "golden-shine-payroll-local-d1-tests" }
+  }]
+});
 const db = await mf.getD1Database("DB");
 
 before(async () => {
