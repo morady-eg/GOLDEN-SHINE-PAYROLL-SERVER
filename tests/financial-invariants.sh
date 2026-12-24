@@ -277,7 +277,7 @@ UPDATE deduction_ledger SET status='cancelled',last_actor_user_id='ops',last_req
 expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
 UPDATE payroll_periods SET status='open',closed_by_user_id=NULL,closed_at=NULL WHERE id='p2';
 "
-expect_fail "PAYROLL_PERIOD_CLOSED" "
+expect_fail "PAYROLL_SNAPSHOT_OPS_REQUEST_OR_OPEN_PERIOD_REQUIRED" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe3','p2','emp',5000,'{}','salary-v1','ops','snapshot-pe3-closed-0001');
