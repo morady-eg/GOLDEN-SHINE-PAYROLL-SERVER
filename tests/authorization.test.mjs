@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { effectivePermissions } from "../src/authorization.ts";
+import { effectivePermissions, adminRoutePermission } from "../src/authorization.ts";
 
 const perms=(role)=>new Set(effectivePermissions(role,[]));
 
@@ -55,4 +55,15 @@ test("Ops permission overrides are enforced for users, permissions, and devices 
   assert.equal(ops().has(key),true,`Ops default includes ${key}`);
   assert.equal(ops([{permission_key:key,effect:"revoke"}]).has(key),false,`Ops revoke removes ${key}`);
  }
+});
+
+test("admin routes declare the exact permission they require",()=>{
+ assert.equal(adminRoutePermission("GET","/admin/permissions/catalog"),"permissions.read");
+ assert.equal(adminRoutePermission("GET","/admin/users"),"users.read");
+ assert.equal(adminRoutePermission("POST","/admin/users"),"users.manage");
+ assert.equal(adminRoutePermission("POST","/admin/users/update"),"users.manage");
+ assert.equal(adminRoutePermission("GET","/admin/devices"),"devices.manage");
+ assert.equal(adminRoutePermission("POST","/admin/devices/decision"),"devices.manage");
+ assert.equal(adminRoutePermission("DELETE","/admin/users"),null);
+ assert.equal(adminRoutePermission("GET","/admin/unknown"),null);
 });
