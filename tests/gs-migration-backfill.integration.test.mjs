@@ -50,5 +50,9 @@ test("migration 0041 preserves legacy reports then detaches GS from employee/sit
  const report=await db.prepare("SELECT supervisor_employee_id FROM employees WHERE id=?").bind(uid(4)).first();
  assert.equal(report.supervisor_employee_id,null,"legacy employee supervisor pointer is cleared only after migration");
  const assignment=await db.prepare("SELECT supervisor_user_id,employee_id,assigned_by_user_id,is_active FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(uid(6),uid(4)).first();
- assert.deepEqual(assignment,{supervisor_user_id:uid(6),employee_id:uid(4),assigned_by_user_id:uid(5),is_active:1});
+ assert.ok(assignment);
+ assert.equal(assignment.supervisor_user_id,uid(6));
+ assert.equal(assignment.employee_id,uid(4));
+ assert.equal(assignment.assigned_by_user_id,uid(5));
+ assert.equal(assignment.is_active,1);
 });
