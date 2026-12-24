@@ -18,8 +18,18 @@ test("general supervisor can own direct reports across sites; supervisor deactiv
       "0005_organization_invariants.sql",
       "0006_supervisor_site_scope.sql",
       "0007_supervisor_employee_link.sql",
+      "0008_attendance_foundation.sql",
+      "0009_weekly_rest_workflow.sql",
+      "0010_weekly_rest_invariants.sql",
+      "0011_financial_controls_foundation.sql",
+      "0012_financial_approval_audit.sql",
+      "0013_employee_supervisor_review_required.sql",
+      "0017_expense_request_sources.sql",
+      "0018_ops_visibility_and_supervisor_handoff.sql",
+      "0052_weekly_rest_metadata_and_audit.sql",
       "0057_supervisor_reporting_line_scope.sql",
-      "0058_supervisor_account_reporting_guard.sql"
+      "0058_supervisor_account_reporting_guard.sql",
+      "0060_supervisor_cross_site_workflow_guards.sql"
     ];
     for (const name of migrations) {
       const sql = await readFile(new URL("../migrations/" + name, import.meta.url), "utf8");
@@ -50,6 +60,45 @@ test("general supervisor can own direct reports across sites; supervisor deactiv
 
     const report = await db.prepare("SELECT id FROM employees WHERE id='employee-report-test' AND supervisor_employee_id='employee-supervisor-test' AND site_id='site-report-b'").first();
     assert.ok(report, "Cross-site direct report assignment should be accepted");
+
+    await db.batch([
+      db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active) VALUES('user-report-test','report-test','hash','salt','employee','employee-report-test',1)"),
+      db.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_employee_id,employment_status) VALUES('employee-other-test','OTH-001','Other employee','job-supervisor-test','site-report-b',NULL,'active')"),
+      db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active) VALUES('user-other-test','other-test','hash','salt','employee','employee-other-test',1)"),
+      db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,is_active) VALUES('user-ops-test','ops-test','hash','salt','ops_manager',1)")
+    ]);
+
+    // The D1 guards must honor the reporting line, not require equal site IDs.
+    await db.prepare("INSERT INTO payroll_periods(id,month_key,status,created_by_user_id) VALUES('period-cross-site-test','2027-01','open','user-ops-test')").run();
+    await db.batch([
+      db.prepare("INSERT INTO payroll_period_employees(id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version) VALUES('snapshot-report-test','period-cross-site-test','employee-report-test',100000,'{}','test-v1')"),
+      db.prepare("INSERT INTO payroll_period_employees(id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version) VALUES('snapshot-other-test','period-cross-site-test','employee-other-test',100000,'{}','test-v1')")
+    ]);
+
+    await db.prepare(`INSERT INTO weekly_rest_requests(
+      id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,created_at,updated_at,request_id
+    ) VALUES('rest-cross-site-test','employee-report-test','2027-01-04','2027-01-04','user-supervisor-test','general_supervisor','pending_ops','2026-12-24T10:00:00.000Z','2026-12-24T10:00:00.000Z','rest-cross-site-request-001')`).run();
+    await assert.rejects(
+      db.prepare(`INSERT INTO weekly_rest_requests(
+        id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,created_at,updated_at,request_id
+      ) VALUES('rest-not-report-test','employee-other-test','2027-01-05','2027-01-04','user-supervisor-test','general_supervisor','pending_ops','2026-12-24T10:00:00.000Z','2026-12-24T10:00:00.000Z','rest-not-report-request-001')`).run(),
+      /INVALID_WEEKLY_REST_REQUESTER/
+    );
+
+    await db.prepare(`INSERT INTO deduction_ledger(
+      id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id
+    ) VALUES('deduction-cross-site-test','period-cross-site-test','snapshot-report-test','employee-report-test','penalty','penalty','penalty-source-report',1000,'pending_supervisor','user-report-test','deduction-created-report-001')`).run();
+    await db.prepare(`UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='user-supervisor-test',last_request_id='deduction-handoff-report-001',updated_at='2026-12-24T10:01:00.000Z' WHERE id='deduction-cross-site-test'`).run();
+    const handedOff = await db.prepare("SELECT status FROM deduction_ledger WHERE id='deduction-cross-site-test'").first();
+    assert.equal(handedOff.status,'pending_ops',"cross-site direct-report expense/penalty handoff must succeed");
+
+    await db.prepare(`INSERT INTO deduction_ledger(
+      id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id
+    ) VALUES('deduction-not-report-test','period-cross-site-test','snapshot-other-test','employee-other-test','penalty','penalty','penalty-source-other',1000,'pending_supervisor','user-other-test','deduction-created-other-001')`).run();
+    await assert.rejects(
+      db.prepare(`UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='user-supervisor-test',last_request_id='deduction-handoff-other-001',updated_at='2026-12-24T10:02:00.000Z' WHERE id='deduction-not-report-test'`).run(),
+      /DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID/
+    );
 
     await db.prepare("UPDATE employees SET site_id='site-report-b' WHERE id='employee-supervisor-test'").run();
     const supervisor = await db.prepare("SELECT site_id FROM employees WHERE id='employee-supervisor-test'").first();
