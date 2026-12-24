@@ -129,7 +129,7 @@ type CalculationSnapshotRow = {
 };
 type CalculationShiftRow = ShiftAssignmentInput & {
  id:string; employee_id:string; shift_id:string; site_id_snapshot:string; timezone_snapshot:string;
- shift_code_snapshot:string; shift_name_snapshot:string; grace_minutes_snapshot:number;
+ shift_code_snapshot:string; shift_name_snapshot:string; snapshot_provenance:string; grace_minutes_snapshot:number;
 };
 type CalculationAttendanceRow = {
  id:string; employee_id:string; work_date:string; status:string; late_minutes:number;
@@ -183,7 +183,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
  };
  try{
   const [shiftResult,attendanceResult,restResult]=await Promise.all([
-   env.DB.prepare(`SELECT id,employee_id,shift_id,effective_from,effective_to,shift_code_snapshot,shift_name_snapshot,
+   env.DB.prepare(`SELECT id,employee_id,shift_id,effective_from,effective_to,shift_code_snapshot,shift_name_snapshot,snapshot_provenance,
     start_time_snapshot AS start_time,end_time_snapshot AS end_time,grace_minutes_snapshot,
     site_id_snapshot,timezone_snapshot
     FROM employee_shift_assignments
@@ -220,6 +220,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
    const rawSchedule=salarySnapshot.weekly_rest_schedule;
    const schedules=Array.isArray(rawSchedule)?rawSchedule as RestScheduleInput[]:[];
    const employeeShifts=shiftsByEmployee.get(snapshot.employee_id)||[];
+   if(employeeShifts.some(x=>x.snapshot_provenance!=="captured_at_assignment")){await release();return json({error:"PAYROLL_SHIFT_SNAPSHOT_PROVENANCE_REQUIRED",employee_id:snapshot.employee_id},409);}
    const zones=[...new Set(employeeShifts.map(x=>x.timezone_snapshot).filter(x=>typeof x==="string"&&x.length>0))];
    if(zones.length>1){await release();return json({error:"PAYROLL_TIMEZONE_CHANGE_UNSUPPORTED",employee_id:snapshot.employee_id},409);}
    const timezone=zones[0]||"";
@@ -247,7 +248,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
     salary_history_id:snapshot.salary_source_version,monthly_salary_piasters:snapshot.base_salary_piasters,
     timezone,weekly_rest_schedule:schedules,
     shift_assignments:employeeShifts.map(x=>({
-     id:x.id,shift_id:x.shift_id,effective_from:x.effective_from,effective_to:x.effective_to,
+     id:x.id,shift_id:x.shift_id,snapshot_provenance:x.snapshot_provenance,effective_from:x.effective_from,effective_to:x.effective_to,
      shift_code:x.shift_code_snapshot,shift_name:x.shift_name_snapshot,start_time:x.start_time,
      end_time:x.end_time,grace_minutes:x.grace_minutes_snapshot,site_id:x.site_id_snapshot,timezone:x.timezone_snapshot
     })),
