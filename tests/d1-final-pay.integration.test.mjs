@@ -60,6 +60,7 @@ before(async()=>{
  await applyMigration("migrations/0036_manual_payroll_disbursements.sql");
  await applyMigration("migrations/0037_remove_manual_disbursement_tracking.sql");
  await applyMigration("migrations/0038_closed_period_write_guards.sql");
+ await applyMigration("migrations/0039_closed_period_insert_guards.sql");
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(ops.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'deputy_accounts',1,NULL)").bind(deputy.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'general_supervisor',1,NULL)").bind(gs.userId).run();
@@ -162,6 +163,9 @@ test("closed payroll period rejects direct D1 writes, updates, deletes, and reop
  }
  await assert.rejects(()=>db.prepare("INSERT INTO payroll_earnings VALUES('post-close-earning',?,?,?,'bonus','post-close-source',1)").bind(period,pe,employee).run(),/PAYROLL_FINAL_PAY_ALREADY_SNAPSHOTTED|PAYROLL_PERIOD_CLOSED/);
  await assert.rejects(()=>db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id) VALUES('post-close-deduction',?,?,?,'penalty','penalty','post-close-source',1,'applied',?)").bind(period,pe,employee,ops.userId).run(),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_employees VALUES('post-close-pe',?,?,1)").bind(period,employee).run(),/PAYROLL_PERIOD_CLOSED_IMMUTABLE/);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_day_calculations VALUES('post-close-calc',?,?,?,1,?,?)").bind(period,pe,employee,"hash","{}").run(),/PAYROLL_PERIOD_CLOSED_IMMUTABLE/);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,2,'2026-12-31T00:00:00.000Z')").bind(period).run(),/PAYROLL_PERIOD_CLOSED_IMMUTABLE/);
 });
  
 test("final-pay endpoint is Ops-only and rejects closed periods",async()=>{
