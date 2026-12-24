@@ -32,7 +32,7 @@ Cash/bank handover and employee receipt are entirely outside this system. After 
 
 ## Migrations
 
-Apply migrations `0001` through `0060` in numeric order to a disposable local D1 database first. The full-chain CI test verifies that all migrations apply to a clean local Miniflare D1 database; it does not apply migrations to any remote Cloudflare database. Do not apply them to remote or production D1 without separate explicit approval.
+Apply migrations `0001` through `0067` in numeric order to a disposable local D1 database first. The full-chain CI test verifies that all migrations apply to a clean local Miniflare D1 database; it does not apply migrations to any remote Cloudflare database. Do not apply them to remote or production D1 without separate explicit approval.
 
 ## Validation
 
