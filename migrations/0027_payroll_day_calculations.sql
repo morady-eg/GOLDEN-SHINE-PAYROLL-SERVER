@@ -106,7 +106,8 @@ WHEN NOT EXISTS(
   AND l.status='processing' AND l.request_id=NEW.request_id
   AND l.lease_until_ms>CAST(strftime('%s','now') AS INTEGER)*1000
   AND NEW.request_id=l.request_id
-  AND NEW.source_hash=lower(hex(NEW.source_hash)) COLLATE NOCASE
+  AND length(NEW.source_hash)=64 AND NEW.source_hash=lower(NEW.source_hash)
+  AND NEW.source_hash NOT GLOB '*[^0-9a-f]*'
 )
 BEGIN SELECT RAISE(ABORT,'PAYROLL_DAY_CALCULATION_SOURCE_OR_LOCK_INVALID'); END;
 
