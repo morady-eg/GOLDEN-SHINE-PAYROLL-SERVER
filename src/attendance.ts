@@ -28,13 +28,13 @@ function timeMinute(s:string){const [h,m]=s.split(":").map(Number);return h*60+m
 
 type ShiftRow={shift_id:string;code:string;name:string;start_time:string;end_time:string;grace_minutes:number;site_id:string;latitude:number|null;longitude:number|null;geofence_radius_m:number;timezone:string;effective_from:string;effective_to:string|null};
 async function assignmentForDate(env:Env,employeeId:string,workDate:string){
- return env.DB.prepare(`SELECT a.shift_id,a.effective_from,a.effective_to,
+ return env.DB.prepare(`SELECT a.shift_id,a.site_id_snapshot AS site_id,a.timezone_snapshot AS timezone,a.effective_from,a.effective_to,
  a.shift_code_snapshot AS code,a.shift_name_snapshot AS name,
  a.start_time_snapshot AS start_time,a.end_time_snapshot AS end_time,
  a.grace_minutes_snapshot AS grace_minutes,
  e.site_id,s.latitude,s.longitude,s.geofence_radius_m,s.timezone
  FROM employee_shift_assignments a
- JOIN employees e ON e.id=a.employee_id JOIN sites s ON s.id=e.site_id
+ JOIN sites s ON s.id=a.site_id_snapshot
  WHERE a.employee_id=? AND a.effective_from<=? AND (a.effective_to IS NULL OR a.effective_to>=?)
  ORDER BY a.effective_from DESC LIMIT 1`).bind(employeeId,workDate,workDate).first<ShiftRow>();
 }
@@ -73,7 +73,7 @@ export async function assignShift(req:Request,env:Env,actor:Session){
  const id=uuid();
  try{
   const r=await env.DB.batch([
-   env.DB.prepare("INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot) SELECT ?,?,?,?,?,?,sh.code,sh.name,sh.start_time,sh.end_time,sh.grace_minutes FROM employees e JOIN shifts sh ON sh.id=? AND sh.is_active=1 WHERE e.id=? AND e.employment_status='active'").bind(id,employee,shift,from,to,actor.userId,shift,employee),
+   env.DB.prepare("INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot) SELECT ?,?,?,?,?,?,sh.code,sh.name,sh.start_time,sh.end_time,sh.grace_minutes,e.site_id,s.timezone FROM employees e JOIN sites s ON s.id=e.site_id JOIN shifts sh ON sh.id=? AND sh.is_active=1 WHERE e.id=? AND e.employment_status='active'").bind(id,employee,shift,from,to,actor.userId,shift,employee),
    env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"shift.assigned","employee",employee,JSON.stringify({assignment_id:id,shift_id:shift,effective_from:from,effective_to:to}),uuid())
   ]);
   if(!r[0].meta.changes)return json({error:"INVALID_EMPLOYEE_OR_SHIFT"},400);
@@ -122,6 +122,7 @@ export async function punch(req:Request,env:Env,actor:Session){
  if(workDate<assignment.effective_from||(assignment.effective_to!==null&&workDate>assignment.effective_to))return json({error:"SHIFT_NOT_ASSIGNED_FOR_WORK_DATE"},409);
  const shiftStart=timeMinute(assignment.start_time),shiftEnd=timeMinute(assignment.end_time)+(overnight?1440:0);
  const relativeMinute=local.minute+(workDate!==local.date?1440:0);
+ if(assignment.site_id!==employee.site_id||assignment.timezone!==site.timezone)return json({error:"SHIFT_SITE_ASSIGNMENT_MISMATCH"},409);
  const dist=distanceM(lat,lon,site.latitude,site.longitude);
  const locationFlag=accuracy>50||dist>site.geofence_radius_m;
  const windowFlag=relativeMinute<shiftStart-240||relativeMinute>shiftEnd+360;
