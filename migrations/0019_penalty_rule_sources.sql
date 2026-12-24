@@ -101,6 +101,8 @@ WHEN NOT EXISTS(
   AND p.status='open'
   AND substr(p.month_key,1,7)=substr(NEW.incident_date,1,7)
   AND target.employment_status='active'
+  AND target.hired_at IS NOT NULL
+  AND NEW.incident_date>=substr(target.hired_at,1,10)
   AND supervisor.employment_status='active'
   AND target.supervisor_employee_id=supervisor.id
   AND target.site_id=supervisor.site_id
