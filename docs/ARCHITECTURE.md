@@ -60,3 +60,5 @@ Migration: keep old backend authoritative; run both engines in parallel on contr
 - A general supervisor can review only their direct reports. Self-review is blocked. Rejected attendance remains unpaid until an explicit reviewed correction workflow is designed.
 - GPS coordinates are client-reported evidence, not device attestation; spoofing is not cryptographically prevented in this version.
 - Payroll must consume accepted attendance only. Pending-review and rejected rows must never be counted as payable days.
+
+- A clean clock-in begins in_progress; only a completed clock-in + clock-out pair becomes accepted. An incomplete punch is never payable by the payroll engine.

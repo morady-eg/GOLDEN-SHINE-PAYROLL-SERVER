@@ -83,3 +83,7 @@
 - [ ] Review and attendance mutations write audit records atomically.
 - [ ] Payroll counts accepted attendance only; pending_review/rejected are unpaid.
 - [ ] GPS spoofing limitations are documented; do not represent client GPS as attested device location.
+
+- [ ] A valid clock-in alone remains in_progress and is not payable; only a valid completed punch pair becomes accepted.
+- [ ] A supervisor cannot accept an attendance record until both clock-in and clock-out exist.
+- [ ] Assignments referencing inactive shifts cannot be used for new punches.

@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS attendance_days (
  distance_in_m REAL,
  distance_out_m REAL,
  late_minutes INTEGER NOT NULL DEFAULT 0 CHECK (late_minutes>=0),
- status TEXT NOT NULL CHECK (status IN ('accepted','pending_review','rejected')),
+ status TEXT NOT NULL CHECK (status IN ('in_progress','accepted','pending_review','rejected')),
  review_reason TEXT,
  reviewed_by TEXT REFERENCES users(id),
  reviewed_at TEXT,

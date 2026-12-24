@@ -32,7 +32,7 @@ async function assignmentForDate(env:Env,employeeId:string,workDate:string){
  e.site_id,s.latitude,s.longitude,s.geofence_radius_m,s.timezone
  FROM employee_shift_assignments a JOIN shifts sh ON sh.id=a.shift_id
  JOIN employees e ON e.id=a.employee_id JOIN sites s ON s.id=e.site_id
- WHERE a.employee_id=? AND a.effective_from<=? AND (a.effective_to IS NULL OR a.effective_to>=?)
+ WHERE a.employee_id=? AND sh.is_active=1 AND a.effective_from<=? AND (a.effective_to IS NULL OR a.effective_to>=?)
  ORDER BY a.effective_from DESC LIMIT 1`).bind(employeeId,workDate,workDate).first<ShiftRow>();
 }
 export async function createShift(req:Request,env:Env,actor:Session,update=false){
