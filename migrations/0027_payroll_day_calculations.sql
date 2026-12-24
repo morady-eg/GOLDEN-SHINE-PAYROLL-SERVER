@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS payroll_day_calculations (
  base_pay_piasters INTEGER NOT NULL CHECK(typeof(base_pay_piasters)='integer' AND base_pay_piasters>=0),
  source_hash TEXT NOT NULL CHECK(length(source_hash)=64),
  source_snapshot_json TEXT NOT NULL CHECK(json_valid(source_snapshot_json)),
- calculation_version TEXT NOT NULL CHECK(calculation_version='payable-days-v1'),
+ calculation_version TEXT NOT NULL CHECK(calculation_version='payable-days-v2'),
  created_by_user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
  request_id TEXT NOT NULL CHECK(length(trim(request_id))>=8),
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -123,6 +123,7 @@ WHEN NOT EXISTS(
   AND json_extract(NEW.source_snapshot_json,'$.absence_days')=NEW.absence_days
   AND json_extract(NEW.source_snapshot_json,'$.base_pay_piasters')=NEW.base_pay_piasters
   AND json_array_length(json_extract(NEW.source_snapshot_json,'$.derivation.absence_dates'))=NEW.absence_days
+  AND json_type(NEW.source_snapshot_json,'$.derivation.excluded_calendar_dates')='array'
   AND NEW.source_hash=lower(NEW.source_hash) AND length(NEW.source_hash)=64
   AND NEW.source_hash NOT GLOB '*[^0-9a-f]*'
 )
