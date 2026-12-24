@@ -9,7 +9,7 @@ This contract is deliberately stricter than the current database primitives. The
 - `payroll_periods` is unique by `month_key`; it can only be closed by an active `ops_manager`, and pending deductions block closure.
 - `payroll_period_employees` stores an immutable base-salary snapshot in integer piastres.
 - `deduction_ledger` stores immutable source identity and integer-piastre amounts. Pending, approved and applied rows reserve the monthly cap.
-- Migration 0012 requires request correlation IDs, rejects self-approval, validates supervisor handoff against the employee's direct supervisor and site, and writes append-only approval/audit events.
+- Migrations 0012–0013 require request correlation IDs, reject self-approval, force employee-originated requests into supervisor review, validate supervisor handoff against the employee's direct supervisor and site, and write append-only approval/audit events.
 - The current Worker has no financial routes. The current employee table has no salary field, and there are no canonical expense or penalty source tables in migrations 0001–0012. The payroll snapshot producer and payroll calculation engine are not implemented.
 
 ## Non-negotiable API rules
@@ -35,7 +35,7 @@ This contract is deliberately stricter than the current database primitives. The
 | `GET /finance/periods/:period_id` | `payroll.read` | Period status and counts; no salary or actor identity unless separately authorized. |
 | `GET /finance/periods/:period_id/employees` | `payroll.read` | Immutable period-employee snapshots; response fields are role-filtered. |
 | `GET /finance/deductions` | `expenses.read` / `penalties.read` / `payroll.read` | Filter by period/status/category with mandatory scope and bounded pagination. |
-| `POST /finance/expenses` | employee self-request or supervisor direct-report request | Must reference a persisted expense request; server derives amount and target period. Employee requests start `pending_supervisor`; supervisor-originated requests start `pending_ops`. |
+| `POST /finance/expenses` | employee self-request or supervisor direct-report request | Must reference a persisted expense request; server derives amount and target period. Employee requests are database-enforced to start `pending_supervisor`; supervisor-originated requests start `pending_ops`. Ops-originated requests also start `pending_ops` and require a different ops account to decide. |
 | `POST /finance/penalties` | permissioned supervisor/ops workflow | Must reference a persisted penalty source; amount and target are server-derived. No free-form amount insertion. |
 | `POST /finance/deductions/:id/decision` | supervisor handoff or ops decision | Supervisor may hand off/reject only own direct report in same active site. Ops may approve/reject/cancel only if not creator. Rejection/cancellation requires reason. |
 | `POST /finance/deductions/:id/apply` | `payroll.calculate` / ops-only finalization | Apply only approved items as part of a period calculation transaction; idempotent and snapshot-versioned. |
