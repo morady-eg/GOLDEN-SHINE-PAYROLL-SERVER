@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck",
-    "test:payroll-days": "node --experimental-strip-types --test tests/payroll-days.test.mjs"
+    "test:payroll-days": "node --experimental-strip-types --test tests/payroll-days.test.mjs tests/payroll-lateness.test.mjs"
   },
   "devDependencies": {
     "typescript": "^5.8.3"
