@@ -69,6 +69,8 @@ INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
 VALUES('emp','E1','Employee','job','site');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('employee_user','employee','x','x','employee','emp',1);
+INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
+VALUES('gm_user','gm','x','x','gm',1);
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
 VALUES('supemp','S1','Supervisor','job','site');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
@@ -102,6 +104,12 @@ add_expense_source 'x' 'pe1' 'emp' 100 'ops' 'test-request-0001'
 add_expense_source 'sup-exp' 'pe-report' 'report_emp' 100 'report_user' 'supervisor-create-0001'
 add_expense_source 'skip-supervisor' 'pe1' 'emp' 100 'employee_user' 'test-skip-supervisor-0001'
 add_expense_source 'exp-1' 'pe1' 'emp' 7000 'employee_user' 'test-request-0004'
+expect_fail "EXPENSE_SOURCE_ACTOR_SCOPE_OR_OPEN_PERIOD_INVALID" "
+INSERT INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id)
+VALUES('gm-expense','pe1','emp',100,'Unauthorized source','gm_user','gm-expense-request-01');
+"
+expect_fail "EXPENSE_SOURCE_IMMUTABLE" "UPDATE expense_requests SET amount_piasters=1 WHERE id='exp-1';"
+expect_fail "EXPENSE_SOURCE_IMMUTABLE" "DELETE FROM expense_requests WHERE id='exp-1';"
 
 expect_fail "SALARY_HISTORY_OPS_ONLY_OR_NON_MONOTONIC" "
 INSERT INTO employee_salary_history(
