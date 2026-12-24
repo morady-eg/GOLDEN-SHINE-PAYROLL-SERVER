@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Miniflare } from "miniflare";
-import { createPayrollFinalPaySnapshots } from "../src/payroll.ts";
+import { createPayrollFinalPaySnapshots, recordManualPayrollDisbursement, listManualPayrollDisbursements } from "../src/payroll.ts";
 import { closePayrollPeriod } from "../src/payroll-close.ts";
 
 const mf=new Miniflare({workers:[{config:{
@@ -15,6 +15,8 @@ const ops={userId:"ops-user",role:"ops_manager",employeeId:null,mustChangePasswo
 const deputy={...ops,userId:"deputy-user",role:"deputy_accounts"};
 const period="10000000-0000-4000-8000-000000000101",employee="20000000-0000-4000-8000-000000000101",pe="30000000-0000-4000-8000-000000000101";
 const calc="40000000-0000-4000-8000-000000000101",late="50000000-0000-4000-8000-000000000101";
+const employee2="20000000-0000-4000-8000-000000000102",pe2="30000000-0000-4000-8000-000000000102";
+const calc2="40000000-0000-4000-8000-000000000102",late2="50000000-0000-4000-8000-000000000102";
 const sha=async s=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,"0")).join("");
 const req=(key,ids=[employee])=>new Request("https://local.test/admin/payroll-periods/final-pay",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,employee_ids:ids,idempotency_key:key})});
 const result=async r=>({status:r.status,body:await r.json()});
@@ -52,16 +54,22 @@ before(async()=>{
  `);
  await applyMigration("migrations/0034_final_pay_allocation_and_snapshots.sql");
  await applyMigration("migrations/0035_final_pay_source_reconciliation.sql");
+ await applyMigration("migrations/0036_manual_payroll_disbursements.sql");
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(ops.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'deputy_accounts',1,NULL)").bind(deputy.userId).run();
  await db.prepare("INSERT INTO employees VALUES(?)").bind(employee).run();
+ await db.prepare("INSERT INTO employees VALUES(?)").bind(employee2).run();
  await db.prepare("INSERT INTO payroll_periods(id,month_key,status) VALUES(?,'2026-12','open')").bind(period).run();
  await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(pe,period,employee).run();
+ await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(pe2,period,employee2).run();
  await db.prepare("INSERT INTO payroll_period_roster VALUES(?,?)").bind(period,employee).run();
- await db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,1,'2026-12-01T00:00:00.000Z')").bind(period).run();
+ await db.prepare("INSERT INTO payroll_period_roster VALUES(?,?)").bind(period,employee2).run();
+ await db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,2,'2026-12-01T00:00:00.000Z')").bind(period).run();
  const calcJson=JSON.stringify({payable_days:30,source:"D1 integration fixture"}),hash=await sha(calcJson);
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc,period,pe,employee,hash,calcJson).run();
+ await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc2,period,pe2,employee2,hash,calcJson).run();
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',2000,?)").bind(late,period,pe,employee,calc,hash).run();
+ await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?)").bind(late2,period,pe2,employee2,calc2,hash).run();
  await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,4000,'applied',?,'2026-12-20T10:00:00.000Z')")
   .bind("penalty-final-0001",period,pe,employee,"penalty","penalty","penalty-source-1",ops.userId).run();
  await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,7000,'applied',?,'2026-12-20T11:00:00.000Z')")
@@ -109,6 +117,24 @@ test("duplicate final-pay request is rejected and snapshot inputs become immutab
  await assert.rejects(()=>db.prepare("UPDATE payroll_final_pay_snapshots SET net_pay_piasters=1").run(),/PAYROLL_FINAL_PAY_IMMUTABLE/);
  await assert.rejects(()=>db.prepare("DELETE FROM payroll_final_pay_snapshots").run(),/PAYROLL_FINAL_PAY_IMMUTABLE/);
  await assert.rejects(()=>db.prepare("INSERT INTO payroll_earnings VALUES('late-bonus',?,?,?,'bonus','late-bonus-source',1)").bind(period,pe,employee).run(),/PAYROLL_FINAL_PAY_ALREADY_SNAPSHOTTED/);
+});
+
+test("manual full-pay disbursement is snapshot-derived, Ops-only, one-time and immutable",async()=>{
+ const made=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-employee2-0001",[employee2]),env,ops));
+ assert.equal(made.status,201,JSON.stringify(made.body));
+ const snapshot=made.body.snapshots[0]; assert.equal(snapshot.net_pay_piasters,10000);
+ const send=(key,confirm=true)=>new Request("https://local.test/admin/payroll-periods/disbursements",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({final_pay_snapshot_id:snapshot.id,idempotency_key:key,confirm_received:confirm})});
+ const noConfirm=await result(await recordManualPayrollDisbursement(send("manual-pay-no-confirm-01",false),env,ops)); assert.equal(noConfirm.status,400);
+ const deputyDenied=await result(await recordManualPayrollDisbursement(send("manual-pay-deputy-deny-01"),env,deputy)); assert.equal(deputyDenied.status,403);
+ const paid=await result(await recordManualPayrollDisbursement(send("manual-pay-confirmed-0001"),env,ops)); assert.equal(paid.status,201,JSON.stringify(paid.body)); assert.equal(paid.body.disbursement.amount_piasters,10000);
+ const row=await db.prepare("SELECT * FROM payroll_manual_disbursements WHERE id=?").bind(paid.body.disbursement.id).first(); assert.equal(row.amount_piasters,10000);
+ const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action=\'payroll.manual_disbursement.recorded\' AND target_id=?").bind(row.id).first(); assert.equal(audit.n,1);
+ const replay=await result(await recordManualPayrollDisbursement(send("manual-pay-confirmed-0001"),env,ops)); assert.equal(replay.status,200); assert.equal(replay.body.disbursement.id,row.id);
+ const duplicate=await result(await recordManualPayrollDisbursement(send("manual-pay-different-key-01"),env,ops)); assert.equal(duplicate.status,409);
+ await assert.rejects(()=>db.prepare("UPDATE payroll_manual_disbursements SET amount_piasters=1 WHERE id=?").bind(row.id).run(),/MANUAL_DISBURSEMENT_IMMUTABLE/);
+ await assert.rejects(()=>db.prepare("DELETE FROM payroll_manual_disbursements WHERE id=?").bind(row.id).run(),/MANUAL_DISBURSEMENT_IMMUTABLE/);
+ const listed=await result(await listManualPayrollDisbursements(new URL("https://local.test/admin/payroll-periods/disbursements?period_id="+period),env,{...ops,role:"gm"}));
+ assert.equal(listed.status,200); assert.equal(listed.body.disbursements.length,1); assert.equal("recorded_by_user_id" in listed.body.disbursements[0],false);
 });
 
 test("actual close endpoint closes after final-pay coverage and replays idempotently",async()=>{
