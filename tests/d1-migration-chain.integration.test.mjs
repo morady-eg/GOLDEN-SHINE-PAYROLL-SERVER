@@ -116,6 +116,8 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_audit_events_no_reinsert",
       "trg_deduction_approval_events_no_reinsert",
       "trg_payroll_roster_manifest_no_reinsert",
+      "trg_deduction_ledger_no_reinsert",
+      "trg_payroll_period_no_reinsert",
       "trg_attendance_no_reinsert",
       "trg_payroll_earning_no_reinsert",
       "trg_payroll_day_calculation_no_reinsert",
