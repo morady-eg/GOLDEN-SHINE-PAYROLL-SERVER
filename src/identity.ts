@@ -71,8 +71,8 @@ export async function changePassword(request:Request,env:Env,session:Session):Pr
  const record=await passwordRecord(next);const at=now();const requestId=uuid();
  const result=await env.DB.batch([
  env.DB.prepare("UPDATE users SET password_hash=?,password_salt=?,must_change_password=0,token_version=token_version+1,updated_at=? WHERE id=? AND token_version=? AND is_active=1").bind(record.hash,record.salt,at,session.userId,session.tokenVersion),
- env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(at,session.userId),
- env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) VALUES(?,?,?,?,?,?,?,?,?)").bind(uuid(),session.userId,session.role,"auth.password_changed","user",session.userId,JSON.stringify({token_version:session.tokenVersion}),JSON.stringify({must_change_password:false}),requestId)
+ env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND token_version=? AND password_salt=?)").bind(at,session.userId,session.userId,session.tokenVersion+1,record.salt),
+ env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?, ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND token_version=? AND password_salt=?)").bind(uuid(),session.userId,session.role,"auth.password_changed","user",session.userId,JSON.stringify({token_version:session.tokenVersion}),JSON.stringify({must_change_password:false}),requestId,session.userId,session.tokenVersion+1,record.salt)
  ]);
  if(!result[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
  return reply({ok:true,relogin_required:true});
@@ -94,7 +94,10 @@ export async function decideDevice(request:Request,env:Env,actor:Session):Promis
  const update=decision==="block"
  ?env.DB.prepare("UPDATE devices SET status='blocked',blocked_by=?,blocked_at=? WHERE id=? AND status<>'blocked'").bind(actor.userId,at,deviceId)
  :env.DB.prepare("UPDATE devices SET status='approved',approved_by=?,approved_at=?,blocked_by=NULL,blocked_at=NULL WHERE id=? AND status=?").bind(actor.userId,at,deviceId,decision==="approve"?"pending":"blocked");
- const results=await env.DB.batch([update,env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL").bind(at,deviceId),env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) VALUES(?,?,?,?,?,?,?,?,?)").bind(auditId,actor.userId,actor.role,"device."+decision,"device",deviceId,JSON.stringify({status:device.status}),JSON.stringify({status}),requestId)]);
+ const proofColumn=decision==="block"?"blocked_at":"approved_at";
+ const results=await env.DB.batch([update,
+ env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM devices WHERE id=? AND status=? AND "+proofColumn+"=? AND "+(decision==="block"?"blocked_by":"approved_by")+"=?)").bind(at,deviceId,deviceId,status,at,actor.userId),
+ env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM devices WHERE id=? AND status=? AND "+proofColumn+"=? AND "+(decision==="block"?"blocked_by":"approved_by")+"=?)").bind(auditId,actor.userId,actor.role,"device."+decision,"device",deviceId,JSON.stringify({status:device.status}),JSON.stringify({status}),requestId,deviceId,status,at,actor.userId)]);
  if(!results[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
  return reply({ok:true,device_id:deviceId,status});
 }
