@@ -535,6 +535,8 @@ assert_eq "SELECT start_time_snapshot||'|'||end_time_snapshot||'|'||grace_minute
 sql "UPDATE shifts SET start_time='10:00',end_time='18:00',grace_minutes=30 WHERE id='shift-1';"
 assert_eq "SELECT start_time_snapshot||'|'||end_time_snapshot||'|'||grace_minutes_snapshot FROM employee_shift_assignments WHERE id='assign-emp';" "09:00|17:00|15" "later shift edits do not rewrite historical assignment"
 assert_eq "SELECT site_id_snapshot||'|'||timezone_snapshot FROM employee_shift_assignments WHERE id='assign-emp';" "site|Africa/Cairo" "assignment captures historical site and timezone"
+assert_eq "SELECT snapshot_provenance FROM employee_shift_assignments WHERE id='assign-emp';" "captured_at_assignment" "new shift assignment has verifiable capture provenance"
+assert_eq "SELECT dflt_value FROM pragma_table_info('employee_shift_assignments') WHERE name='snapshot_provenance';" "'legacy_backfill'" "pre-migration assignments are explicitly marked unverified"
 sql "UPDATE sites SET timezone='Asia/Riyadh' WHERE id='site';"
 assert_eq "SELECT timezone_snapshot FROM employee_shift_assignments WHERE id='assign-emp';" "Africa/Cairo" "later site timezone edits do not rewrite assignment timezone"
 sql "UPDATE sites SET timezone='Africa/Cairo' WHERE id='site';"
