@@ -59,6 +59,11 @@ test("all repository migrations apply in order to a clean local D1 database", as
     const finalPayGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_final_pay_insert_guard'").first();
     assert.ok(finalPayGuard, "Missing final-pay source guard");
     assert.ok(finalPayGuard.sql.includes("deduction_limit_piasters") && finalPayGuard.sql.includes("base_salary_piasters"), "Final-pay guard must cap allocations at base monthly salary");
+    const expenseCapGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_employee_expense_approved_monthly_cap'").first();
+    assert.ok(expenseCapGuard, "Missing employee monthly approved-expense cap guard");
+    assert.ok(expenseCapGuard.sql.includes("OLD.status='pending_ops'") && expenseCapGuard.sql.includes("NEW.status='approved'"), "Expense cap must run at Ops approval, not request creation");
+    assert.ok(expenseCapGuard.sql.includes("d.status IN ('approved','applied')") && expenseCapGuard.sql.includes("creator.role='employee'"), "Expense cap must count only approved/applied employee-originated expenses");
+    assert.ok(expenseCapGuard.sql.includes("base_salary_piasters"), "Expense cap must use the immutable monthly base-salary snapshot");
     const deputyApprovalGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_payroll_period_approval_insert_guard'").first();
     assert.ok(deputyApprovalGuard, "Missing Deputy approval insert guard");
     assert.ok(deputyApprovalGuard.sql.includes("extra_shift_requests") && deputyApprovalGuard.sql.includes("pending_gs") && deputyApprovalGuard.sql.includes("pending_ops"), "Deputy approval must be blocked while extra-shift requests are pending");
