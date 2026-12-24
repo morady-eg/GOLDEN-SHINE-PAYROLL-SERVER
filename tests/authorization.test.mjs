@@ -38,3 +38,13 @@ test("only Ops can close a payroll period",()=>{
  assert.equal(gm.has("payroll.close"),false);
  assert.equal(gs.has("payroll.close"),false);
 });
+
+test("Deputy Accounts receives payroll review, close-report, and approval only",()=>{
+ const deputy=perms("deputy_accounts");
+ assert.equal(deputy.has("payroll.read"),true);
+ assert.equal(deputy.has("payroll.review"),true);
+ assert.equal(deputy.has("payroll.close_report"),true);
+ assert.equal(deputy.has("payroll.approve"),true);
+ assert.equal(deputy.has("payroll.calculate"),false);
+ assert.equal(deputy.has("expenses.decide"),false);
+});
