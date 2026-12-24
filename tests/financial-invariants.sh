@@ -1055,6 +1055,24 @@ INSERT OR REPLACE INTO bonus_awards(id,payroll_period_id,payroll_period_employee
 VALUES('bonus-1','p1','pe1','emp',1,'Replace bonus','ops','bonus-replace-0001');
 "
 
+# A different row ID must not replace a workflow row through a partial unique key.
+expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "
+INSERT OR REPLACE INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status)
+VALUES('rest-replace-natural-key','emp','2026-12-30','2026-12-28','employee_user','employee','pending_ops');
+"
+expect_fail "EXTRA_SHIFT_REQUEST_IMMUTABLE" "
+INSERT OR REPLACE INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,
+ source_kind,status,created_by_user_id,created_by_role,request_id)
+VALUES('app-replace-natural-key','p1','pe1','emp','app-clean','2026-01-10',
+ 'employee','pending_gs','employee_user','employee','app-replace-natural-0001');
+"
+expect_fail "PENALTY_SOURCE_IMMUTABLE" "
+INSERT OR REPLACE INTO penalty_requests(id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,
+ amount_piasters,incident_date,reason,created_by_user_id,request_id)
+VALUES('pen-replace-request-key','pe-cap','cap_emp','rule-3001','RULE-3001',1,3001,'2026-04-05',
+ 'Duplicate request identity','sup_user','penalty-source-pen-1');
+"
+
 if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
   echo "FAIL: foreign-key violations after financial behavior tests" >&2
   exit 1
