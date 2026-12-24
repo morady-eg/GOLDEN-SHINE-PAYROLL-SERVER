@@ -103,6 +103,12 @@ INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_ac
 VALUES('report_user','report','x','x','employee','report_emp',1);
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('salary-report','report_emp','2025-12-01',10000,'ops','salary-report-create-0001');
+expect_fail "EMPLOYEE_HIRE_DATE_IMMUTABLE" "
+UPDATE employees SET hired_at='2025-12-02' WHERE id='emp';
+"
+expect_fail "EMPLOYEE_HIRE_DATE_INVALID" "
+UPDATE employees SET hired_at='2025-02-30' WHERE id='hire_test_emp';
+"
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
 VALUES('mid_emp','E-MID','Midmonth Salary Test','job','site','2026-01-01');
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
