@@ -4,7 +4,7 @@
 
 CREATE TABLE IF NOT EXISTS payroll_periods (
  id TEXT PRIMARY KEY,
- month_key TEXT NOT NULL UNIQUE CHECK(length(month_key)=7 AND month_key GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'),
+ month_key TEXT NOT NULL UNIQUE CHECK(length(month_key)=7 AND month_key GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' AND substr(month_key,6,2) BETWEEN '01' AND '12'),
  status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed')),
  created_by_user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -12,6 +12,11 @@ CREATE TABLE IF NOT EXISTS payroll_periods (
  closed_at TEXT,
  CHECK((status='open' AND closed_by_user_id IS NULL AND closed_at IS NULL) OR (status='closed' AND closed_by_user_id IS NOT NULL AND closed_at IS NOT NULL))
 );
+
+CREATE TRIGGER IF NOT EXISTS trg_payroll_period_create_ops
+BEFORE INSERT ON payroll_periods
+WHEN NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.created_by_user_id AND u.role='ops_manager' AND u.is_active=1)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_PERIOD_OPS_ONLY'); END;
 
 CREATE TABLE IF NOT EXISTS payroll_period_employees (
  id TEXT PRIMARY KEY,
