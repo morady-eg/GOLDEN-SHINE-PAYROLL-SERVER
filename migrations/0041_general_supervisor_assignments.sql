@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS general_supervisor_assignments (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_gs_assignment_active
   ON general_supervisor_assignments(supervisor_user_id, employee_id)
   WHERE is_active=1;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_gs_employee_single_active_supervisor
+  ON general_supervisor_assignments(employee_id)
+  WHERE is_active=1;
 CREATE INDEX IF NOT EXISTS idx_gs_assignment_employee_active
   ON general_supervisor_assignments(employee_id, is_active, supervisor_user_id);
 CREATE INDEX IF NOT EXISTS idx_gs_assignment_supervisor_active
