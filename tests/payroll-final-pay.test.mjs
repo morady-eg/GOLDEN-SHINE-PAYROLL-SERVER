@@ -39,6 +39,7 @@ test("allows partial-month earned pay and applies earnings before deductions", (
   deductions:[{id:"expense",category:"expense",amount_piasters:4500,source_type:"expense",source_id:"e"}],
  });
  assert.equal(result.gross_entitlement_piasters,"4000");
+ assert.equal(result.deduction_limit_piasters,"10000");
  assert.equal(result.deductions[0].deducted_piasters,"4000");
  assert.equal(result.deductions[0].uncollected_piasters,"500");
  assert.equal(result.deductions_withheld_piasters,"4000");
