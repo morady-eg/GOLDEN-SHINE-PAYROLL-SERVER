@@ -201,11 +201,17 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('over-cap','p1','pe1','emp','penalty','penalty','pen-1',3001,'pending_ops','ops','test-request-0005');
 "
+sql "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('unique-penalty','p1','pe1','emp','penalty','penalty','unique-penalty-source',1,'pending_supervisor','employee_user','unique-penalty-create-0001');
+"
 expect_fail "UNIQUE constraint failed" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('duplicate','p1','pe-report','report_emp','expense','expense','sup-exp',100,'pending_supervisor','report_user','supervisor-create-0001');
+) VALUES('duplicate','p1','pe1','emp','penalty','penalty','unique-penalty-source',1,'pending_supervisor','employee_user','unique-penalty-create-0002');
 "
 
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d1-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
