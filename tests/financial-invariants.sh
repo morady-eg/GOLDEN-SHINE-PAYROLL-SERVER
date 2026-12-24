@@ -87,6 +87,9 @@ VALUES('hire_test_emp','E-HIRE','Hire Date Test','job','site','2025-12-01');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('sup_user','supervisor','x','x','general_supervisor','supemp',1);
 UPDATE employees SET supervisor_employee_id='supemp' WHERE id IN ('emp','cap_emp');
+INSERT INTO shifts(id,code,name,start_time,end_time,grace_minutes) VALUES('shift-1','DAY','Day shift','09:00','17:00',15);
+INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot)
+VALUES('assign-emp','emp','shift-1','2025-12-01',NULL,'ops','DAY','Day shift','09:00','17:00',15);
 
 -- Salary source history is ops-only, append-only and strictly chronological.
 -- A first salary may be effective on the hire date, but never before it.
@@ -500,6 +503,17 @@ expect_fail "PAYROLL_SNAPSHOT_OPS_REQUEST_OR_OPEN_PERIOD_REQUIRED" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe3','p2','emp',5000,'{}','salary-v1','ops','snapshot-pe3-closed-0001');
+"
+
+# Shift assignment snapshots are immutable and survive later shift edits.
+assert_eq "SELECT start_time_snapshot||'|'||end_time_snapshot||'|'||grace_minutes_snapshot FROM employee_shift_assignments WHERE id='assign-emp';" "09:00|17:00|15" "shift assignment captures the original shift definition"
+sql "UPDATE shifts SET start_time='10:00',end_time='18:00',grace_minutes=30 WHERE id='shift-1';"
+assert_eq "SELECT start_time_snapshot||'|'||end_time_snapshot||'|'||grace_minutes_snapshot FROM employee_shift_assignments WHERE id='assign-emp';" "09:00|17:00|15" "later shift edits do not rewrite historical assignment"
+expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "UPDATE employee_shift_assignments SET end_time_snapshot='19:00' WHERE id='assign-emp';"
+expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "DELETE FROM employee_shift_assignments WHERE id='assign-emp';"
+expect_fail "SHIFT_ASSIGNMENT_SOURCE_OR_ACTOR_INVALID" "
+INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot)
+VALUES('assign-gm','emp','shift-1','2099-01-01',NULL,'gm_user','DAY','Day shift','10:00','18:00',30);
 "
 
 # Weekly rest schedules are append-only, audited and cannot rewrite payroll snapshots.
