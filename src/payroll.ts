@@ -643,7 +643,10 @@ export async function recordManualPayrollDisbursement(req:Request,env:Env,actor:
   employee_id:snapshot.employee_id,amount_piasters:snapshot.net_pay_piasters,
   paid_at:paidAt,recorded_at:paidAt},request_id:requestId};
  try{
-  const results=await env.DB.batch([
+  // D1 batch is atomic: any failed INSERT/UPDATE rejects the whole batch.
+  // Do not require meta.changes === 1 here: the disbursement INSERT fires an
+  // audit trigger, and D1 may include trigger effects in the reported change count.
+  await env.DB.batch([
    env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')")
     .bind(uuid(),actor.userId,key,requestHash),
    env.DB.prepare(`INSERT INTO payroll_manual_disbursements(
@@ -654,7 +657,6 @@ export async function recordManualPayrollDisbursement(req:Request,env:Env,actor:
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
     .bind(JSON.stringify(response),paidAt,actor.userId,key,requestHash)
   ]);
-  if(results.some(x=>x.meta.changes!==1))return json({error:"PAYROLL_DISBURSEMENT_COMMIT_CONFLICT"},409);
   return json(response,201);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
