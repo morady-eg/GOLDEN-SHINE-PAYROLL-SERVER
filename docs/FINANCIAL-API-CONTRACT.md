@@ -10,7 +10,7 @@ This contract is deliberately stricter than the current database primitives. The
 - `payroll_period_employees` stores an immutable base-salary snapshot in integer piastres.
 - `deduction_ledger` stores immutable source identity and integer-piastre amounts. Pending, approved and applied rows reserve the monthly cap.
 - Migrations 0012–0016 require request correlation IDs, reject self-approval, force employee-originated requests into supervisor review, validate supervisor handoff against the employee's direct supervisor and site, write append-only approval/audit events, add ops-only chronological immutable salary source history, require active ops attribution plus audit for payroll snapshot inserts, and audit payroll period creation/closure with distinct request IDs.
-- The current Worker has no financial routes. The current employee table has no salary field, and there are no canonical expense or penalty source tables in migrations 0001–0012. The payroll snapshot producer and payroll calculation engine are not implemented.
+- Migration 0017 adds an immutable `expense_requests` source table. It binds each expense source to one employee, one immutable period-employee snapshot, an integer-piastre amount, its creator and request ID; a ledger expense insert must match all of those values exactly. Source creation is audited. The Worker must create source + ledger in one D1 atomic batch; no route currently does so.\n- The canonical penalty source table/lifecycle is not implemented. The current Worker has no financial routes. The payroll snapshot producer and payroll calculation engine are not implemented.
 
 ## Non-negotiable API rules
 
