@@ -1,7 +1,8 @@
 -- Applying an already-approved deduction to the immutable final-pay snapshot is
--- payroll finalization, not a second approval decision. The approver must already
--- have passed creator/beneficiary self-approval checks; the Ops finalizer may be
--- the request creator or beneficiary without becoming its approver.
+-- payroll finalization, not a second approval decision. Preserve the strict GS
+-- handoff-only workflow and Ops decision rules from migration 0018. The Ops
+-- finalizer may be the creator or beneficiary only for the already-approved
+-- -> applied transition; the original approval remains independently protected.
 
 DROP TRIGGER IF EXISTS trg_deduction_decision_actor;
 CREATE TRIGGER trg_deduction_decision_actor
@@ -18,7 +19,7 @@ WHEN NEW.status=OLD.status
  )
  OR (
    OLD.status='pending_supervisor'
-   AND NEW.status IN ('pending_ops','rejected')
+   AND NEW.status='pending_ops'
    AND NOT EXISTS(
      SELECT 1
      FROM users u
@@ -34,18 +35,28 @@ WHEN NEW.status=OLD.status
  )
  OR (
    OLD.status='pending_supervisor'
-   AND NEW.status='cancelled'
-   AND NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.last_actor_user_id AND u.role='ops_manager' AND u.is_active=1)
+   AND NEW.status<>'pending_ops'
  )
  OR (
    OLD.status='pending_ops'
    AND NEW.status IN ('approved','rejected','cancelled')
-   AND NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.last_actor_user_id AND u.role='ops_manager' AND u.is_active=1)
+   AND NOT EXISTS(
+     SELECT 1 FROM users u
+     WHERE u.id=NEW.last_actor_user_id
+       AND u.role='ops_manager' AND u.is_active=1
+   )
  )
  OR (
    OLD.status='approved'
    AND NEW.status IN ('applied','cancelled')
-   AND NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.last_actor_user_id AND u.role='ops_manager' AND u.is_active=1)
+   AND NOT EXISTS(
+     SELECT 1 FROM users u
+     WHERE u.id=NEW.last_actor_user_id
+       AND u.role='ops_manager' AND u.is_active=1
+   )
+ )
+ OR (
+   OLD.status NOT IN ('pending_supervisor','pending_ops','approved')
  )
  OR (NEW.status IN ('rejected','cancelled') AND length(trim(COALESCE(NEW.decision_reason,'')))<3)
 BEGIN SELECT RAISE(ABORT,'DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID'); END;
