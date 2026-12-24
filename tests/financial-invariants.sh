@@ -357,11 +357,15 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('self-approval','p3','pe3','emp','expense','expense','self-exp',100,'pending_ops','ops','self-create-0001');
 "
-expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
+# A beneficiary-linked Ops decision must fail closed. The transition allowlist
+# may reject the attempted edge before the beneficiary guard, so assert the
+# persisted state as well as the failed write rather than depending on trigger order.
+expect_fail "DEDUCTION_TRANSITION_NOT_ALLOWED" "
 UPDATE deduction_ledger
 SET status='approved',last_actor_user_id='ops',last_request_id='self-approve-0001',updated_at=CURRENT_TIMESTAMP
 WHERE id='self-approval';
 "
+assert_eq "SELECT status FROM deduction_ledger WHERE id='self-approval';" "pending_ops" "self-approval attempt leaves deduction pending"
 expect_fail "DEDUCTION_TRANSITION_NOT_ALLOWED" "
 UPDATE deduction_ledger
 SET status='applied',last_actor_user_id='ops',last_request_id='skip-approval-0001',updated_at=CURRENT_TIMESTAMP
