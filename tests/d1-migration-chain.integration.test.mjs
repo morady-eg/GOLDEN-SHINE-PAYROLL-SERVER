@@ -36,7 +36,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
     assert.ok(names.length >= 40, `Expected complete migration chain, found ${names.length}`);
     for (const name of names) await applyMigration(new URL("../migrations/" + name, import.meta.url));
     // The three migrations executed by the manual Staging workflow must be safe to retry.
-    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql"]) {
+    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql","0044_block_deputy_self_approval.sql"]) {
       await applyMigration(new URL("../migrations/" + name, import.meta.url));
     }
     const fk = await db.prepare("PRAGMA foreign_key_check").all();
@@ -59,6 +59,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
     const deputyApprovalGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_payroll_period_approval_insert_guard'").first();
     assert.ok(deputyApprovalGuard, "Missing Deputy approval insert guard");
     assert.ok(deputyApprovalGuard.sql.includes("extra_shift_requests") && deputyApprovalGuard.sql.includes("pending_gs") && deputyApprovalGuard.sql.includes("pending_ops"), "Deputy approval must be blocked while extra-shift requests are pending");
+    assert.ok(deputyApprovalGuard.sql.includes("PAYROLL_SELF_APPROVAL_FORBIDDEN") && deputyApprovalGuard.sql.includes("employee_id"), "Deputy approver must not be included in the payroll roster they approve");
     const removedDisbursementTable = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='payroll_manual_disbursements'").first();
     assert.equal(removedDisbursementTable, null, "Payroll must not track post-close employee payment/receipt");
     const requiredTriggers = [
