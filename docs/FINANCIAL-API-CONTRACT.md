@@ -6,7 +6,7 @@ The earlier sections in this document describe implementation stages when they w
 - Migrations 0036–0037 preserve the migration history but retire the post-close manual disbursement tracking table. The system does not record, confirm, or track employee payment/receipt after a payroll period is closed.
 
 - `POST /admin/payroll-periods/close` is implemented as an Ops-only, permission-checked, idempotent Worker endpoint. It updates only an open period and relies on database close triggers for roster, salary/day-calculation, lateness-reservation, deduction-state and complete final-pay snapshot coverage. A failed trigger rolls back the D1 batch; the Worker returns a conflict rather than bypassing the guard.
-- Closing a period does not currently require a manual-disbursement record for every employee. The close gate is for payroll finalization; the manual handover ledger is a separate record. Do not infer that a closed period proves all employees were paid.
+- Closing a period is the final action of this payroll system for that month. After closure, the system does not record or track payment/receipt, and does not reopen the month for later activity. Actual payment arrangements are outside the system.
 - The current CI suite covers TypeScript, Node unit tests (including close-route behavior), and SQLite migration/financial-invariant tests. It does **not** constitute real D1 integration/concurrency validation. Actual D1 batch rollback, concurrent duplicate Worker requests and end-to-end Worker-to-D1 behavior remain release blockers.
 - No remote D1 database or Worker has been changed or deployed. Do not merge or deploy until the remaining release blockers have been validated.
 
