@@ -106,6 +106,10 @@ INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary
 VALUES('mid-salary-1','mid_emp','2026-01-01',10000,'ops','mid-salary-create-0001');
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('mid-salary-2','mid_emp','2026-05-15',12000,'ops','mid-salary-create-0002');
+INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
+VALUES('new_hire_emp','E-NEW','New Hire Snapshot Test','job','site','2026-05-15');
+INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
+VALUES('new-hire-salary','new_hire_emp','2026-05-15',9000,'ops','new-hire-salary-create-0001');
 
 INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
 VALUES('p1','2026-01','ops','period-create-p1-0001');
