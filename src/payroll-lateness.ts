@@ -36,3 +36,10 @@ export function deriveChargeableLateMinutes(
   if (!Number.isSafeInteger(actual)) return { ready: false, reason: "INVALID_INPUT" };
   return { ready: true, actual_late_minutes: actual, chargeable_late_minutes: actual > PAYROLL_GRACE_MINUTES ? actual : 0 };
 }
+
+/** Rejected attendance is an unpaid absence, not a second lateness deduction. */
+export function isLatenessEligibleAttendanceStatus(status: unknown): boolean {
+  if (status === "accepted") return true;
+  if (status === "rejected") return false;
+  throw new RangeError("INVALID_ATTENDANCE_STATUS");
+}
