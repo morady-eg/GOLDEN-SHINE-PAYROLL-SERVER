@@ -178,9 +178,8 @@ export async function teamAttendance(url:URL,env:Env,actor:Session){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||to<from||addDays(from,30)<to)return json({error:"INVALID_DATE_RANGE"},400);
  const binds:(string|number)[]=[from,to];let scope="";
  if(actor.role==="general_supervisor"){
-  if(!actor.employeeId)return json({attendance:[]});
-  scope=" AND a.site_id=(SELECT site_id FROM employees WHERE id=? AND employment_status='active') AND (a.employee_id=? OR a.employee_id IN (SELECT id FROM employees WHERE supervisor_employee_id=?))";
-  binds.push(actor.employeeId,actor.employeeId,actor.employeeId);
+  scope=" AND EXISTS(SELECT 1 FROM general_supervisor_assignments gsa WHERE gsa.supervisor_user_id=? AND gsa.employee_id=a.employee_id AND gsa.is_active=1)";
+  binds.push(actor.userId);
  }else if(!["ops_manager","gm","deputy_accounts"].includes(actor.role))return json({error:"FORBIDDEN"},403);
  const rows=await env.DB.prepare("SELECT a.id,a.employee_id,e.employee_code,e.full_name,a.work_date,a.shift_start_snapshot,a.shift_end_snapshot,a.clock_in_at,a.clock_out_at,a.late_minutes,a.status,a.review_reason FROM attendance_days a JOIN employees e ON e.id=a.employee_id WHERE a.work_date BETWEEN ? AND ?"+scope+" ORDER BY a.work_date DESC,e.employee_code LIMIT 2000").bind(...binds).all();
  return json({attendance:rows.results||[]});
@@ -195,7 +194,8 @@ export async function reviewAttendance(req:Request,env:Env,actor:Session){
  if(row.status!=="pending_review")return json({error:"INVALID_STATE"},409);
  if(row.employee_id===actor.employeeId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  if(actor.role==="general_supervisor"){
-  if(!actor.employeeId||row.supervisor_employee_id!==actor.employeeId)return json({error:"FORBIDDEN"},403);
+  const assigned=await env.DB.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(actor.userId,row.employee_id).first();
+  if(!assigned)return json({error:"FORBIDDEN"},403);
  }else if(actor.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
  if(decision==="reject"&&reason.length<3)return json({error:"REASON_REQUIRED"},400);
  if(decision==="accept"&&(!row.clock_in_at||!row.clock_out_at))return json({error:"BOTH_PUNCHES_REQUIRED"},409);
