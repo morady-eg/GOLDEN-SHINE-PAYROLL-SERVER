@@ -53,18 +53,24 @@ export async function createExpense(req:Request,env:Env,actor:Session):Promise<R
 
 export async function listDeductions(url:URL,env:Env,actor:Session):Promise<Response>{
  const role=actor.role;
- const canRead=role==="employee"
+ // A permission for one financial source must not expose the other source.
+ const canReadExpenses=role==="employee"
   ?await permitted(env,actor,"self.payroll.read")
   :role==="general_supervisor"
-   ?await permitted(env,actor,"expenses.review")||await permitted(env,actor,"penalties.create")
-   :["ops_manager","gm","deputy_accounts"].includes(role)&&
-    ((await permitted(env,actor,"expenses.read"))||(await permitted(env,actor,"penalties.read")));
- if(!canRead)return json({error:"FORBIDDEN"},403);
+   ?await permitted(env,actor,"expenses.review")
+   :["ops_manager","gm","deputy_accounts"].includes(role)&&await permitted(env,actor,"expenses.read");
+ const canReadPenalties=role==="employee"
+  ?await permitted(env,actor,"self.payroll.read")
+  :role==="general_supervisor"
+   ?await permitted(env,actor,"penalties.create")
+   :["ops_manager","gm","deputy_accounts"].includes(role)&&await permitted(env,actor,"penalties.read");
+ if(!canReadExpenses&&!canReadPenalties)return json({error:"FORBIDDEN"},403);
  const month=url.searchParams.get("month")||"",status=url.searchParams.get("status")||"",category=url.searchParams.get("category")||"";
  const limit=Number(url.searchParams.get("limit")||50);
- if((month!==""&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))||
-  (status!==""&&!["pending_supervisor","pending_ops","approved","applied","rejected","cancelled"].includes(status))||
+ if((month!==""&&!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month))||
+  (status!==""&& !["pending_supervisor","pending_ops","approved","applied","rejected","cancelled"].includes(status))||
   (category!==""&&!["expense","penalty"].includes(category))||!Number.isInteger(limit)||limit<1||limit>100)return json({error:"INVALID_FILTER"},400);
+ if((category==="expense"&&!canReadExpenses)||(category==="penalty"&&!canReadPenalties))return json({error:"FORBIDDEN"},403);
  let query=`SELECT d.id AS deduction_id,d.employee_id,e.employee_code,e.full_name,
  pp.month_key,d.category,COALESCE(x.amount_piasters,p.amount_piasters) AS amount_piasters,
  x.description,p.rule_code,p.rule_version,p.incident_date,p.reason AS penalty_reason,
@@ -75,8 +81,9 @@ export async function listDeductions(url:URL,env:Env,actor:Session):Promise<Resp
  JOIN employees e ON e.id=d.employee_id
  LEFT JOIN expense_requests x ON d.category='expense' AND x.id=d.source_id
  LEFT JOIN penalty_requests p ON d.category='penalty' AND p.id=d.source_id
- WHERE d.category IN ('expense','penalty') AND (?='' OR pp.month_key=?) AND (?='' OR d.status=?) AND (?='' OR d.category=?)`;
- const binds:(string|number)[]=[role,month,month,status,status,category,category];
+ WHERE ((d.category='expense' AND ?=1) OR (d.category='penalty' AND ?=1))
+ AND (?='' OR pp.month_key=?) AND (?='' OR d.status=?) AND (?='' OR d.category=?)`;
+ const binds:(string|number)[]=[role,canReadExpenses?1:0,canReadPenalties?1:0,month,month,status,status,category,category];
  if(role==="general_supervisor"){
   if(!actor.employeeId)return json({deductions:[]});
   query+=" AND e.supervisor_employee_id=? AND e.site_id=(SELECT site_id FROM employees WHERE id=? AND employment_status='active')";
