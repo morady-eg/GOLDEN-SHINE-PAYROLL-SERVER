@@ -89,4 +89,27 @@ WHEN
    FROM json_each(NEW.calculation_json,'$.source_snapshot.deductions') j),-1)<>NEW.deductions_withheld_piasters
  OR COALESCE((SELECT SUM(CAST(json_extract(j.value,'$.uncollected_piasters') AS INTEGER))
    FROM json_each(NEW.calculation_json,'$.source_snapshot.deductions') j),-1)<>NEW.deductions_uncollected_piasters
+ OR EXISTS(
+  WITH allocations AS (
+   SELECT json_extract(j.value,'$.id') AS id,
+    json_extract(j.value,'$.category') AS category,
+    CAST(json_extract(j.value,'$.requested_piasters') AS INTEGER) AS requested,
+    CAST(json_extract(j.value,'$.deducted_piasters') AS INTEGER) AS deducted,
+    CAST(json_extract(j.value,'$.uncollected_piasters') AS INTEGER) AS uncollected,
+    COALESCE(d.created_at,'') AS created_at
+   FROM json_each(NEW.calculation_json,'$.source_snapshot.deductions') j
+   LEFT JOIN deduction_ledger d ON d.id=json_extract(j.value,'$.id')
+  ), ranked AS (
+   SELECT *,COALESCE(SUM(requested) OVER (
+    ORDER BY CASE category WHEN 'penalty' THEN 1 WHEN 'lateness' THEN 2 WHEN 'expense' THEN 3 ELSE 4 END,
+     created_at,id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+   ),0) AS prior_requested
+   FROM allocations
+  )
+  SELECT 1 FROM ranked
+  WHERE requested<0 OR deducted<>MIN(requested,MAX(NEW.gross_entitlement_piasters-prior_requested,0))
+   OR uncollected<>requested-deducted
+ )
+ OR lower(NEW.source_hash)<>NEW.source_hash
+ OR length(NEW.source_hash)<>64 OR NEW.source_hash GLOB '*[^0-9a-f]*'
 BEGIN SELECT RAISE(ABORT,'FINAL_PAY_SOURCE_OR_TOTAL_MISMATCH'); END;
