@@ -141,6 +141,23 @@ test("all repository migrations apply in order to a clean local D1 database", as
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();
       assert.ok(row, "Missing close guard trigger after migrations: " + name);
     }
+
+    // Migration 0054 requires SHA-256 device fingerprints in lowercase hex.
+    // Verify the format produced by the Worker is accepted and legacy base64url
+    // fingerprints are rejected only for new inserts (existing rows remain readable).
+    await db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,is_active) VALUES(?,?,?,?,?,1)")
+      .bind("auth-device-test-user","auth-device-test-user","x","x","employee").run();
+    const hexFingerprint = "ab".repeat(32);
+    await db.prepare("INSERT INTO devices(id,user_id,device_fingerprint_hash,status) VALUES(?,?,?,'pending')")
+      .bind("auth-device-test-device","auth-device-test-user",hexFingerprint).run();
+    const deviceAudit = await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='device.requested' AND target_id=?")
+      .bind("auth-device-test-device").first();
+    assert.equal(deviceAudit.n, 1, "valid hex device fingerprint must pass D1 guard and be audited");
+    await assert.rejects(
+      db.prepare("INSERT INTO devices(id,user_id,device_fingerprint_hash,status) VALUES(?,?,?,'pending')")
+        .bind("auth-device-test-legacy","auth-device-test-user","A".repeat(43)).run(),
+      /DEVICE_INITIAL_STATE_INVALID/
+    );
   } finally {
     await mf.dispose();
   }
