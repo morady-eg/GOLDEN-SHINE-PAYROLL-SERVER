@@ -45,7 +45,7 @@ export async function createShift(req:Request,env:Env,actor:Session,update=false
  const code=typeof d.code==="string"?d.code.trim().toUpperCase():"",name=typeof d.name==="string"?d.name.trim():"";
  const start=typeof d.start_time==="string"?d.start_time:"",end=typeof d.end_time==="string"?d.end_time:"",grace=d.grace_minutes;
  const active=d.is_active;
- if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>120||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(start)||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(end)||!Number.isInteger(grace)||Number(grace)<0||Number(grace)>180||(update&&(!idOk(d.shift_id)||typeof active!=="boolean"))||(!update&&active!==undefined))return json({error:"INVALID_REQUEST"},400);
+ if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>120||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(start)||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(end)||!Number.isInteger(grace)||Number(grace)!==15||(update&&(!idOk(d.shift_id)||typeof active!=="boolean"))||(!update&&active!==undefined))return json({error:"INVALID_REQUEST"},400);
  const id=update?d.shift_id as string:uuid(),at=now();
  const old=update?await env.DB.prepare("SELECT code,name,start_time,end_time,grace_minutes,is_active,updated_at FROM shifts WHERE id=?").bind(id).first<{code:string;name:string;start_time:string;end_time:string;grace_minutes:number;is_active:number;updated_at:string}>():null;
  if(update&&!old)return json({error:"NOT_FOUND"},404);
@@ -63,7 +63,7 @@ export async function createShift(req:Request,env:Env,actor:Session,update=false
 }
 export async function listShifts(env:Env,session:Session){
  if(!(await has(env,session,"shifts.manage"))&&!(await has(env,session,"attendance.read")))return json({error:"FORBIDDEN"},403);
- const r=await env.DB.prepare("SELECT id,code,name,start_time,end_time,grace_minutes,is_active FROM shifts ORDER BY code LIMIT 300").all();
+ const r=await env.DB.prepare("SELECT id,code,name,start_time,end_time,15 AS grace_minutes,is_active FROM shifts ORDER BY code LIMIT 300").all();
  return json({shifts:r.results||[]});
 }
 export async function assignShift(req:Request,env:Env,actor:Session){
