@@ -144,12 +144,11 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
 
     const fullMonth = input.hired_at <= bounds.first;
     const daysInMonth = Number(bounds.last.slice(8, 10));
-    // A full monthly salary always represents 30 payroll days. In a 31-day
-    // calendar month, the 31st is outside the 30-day payroll-day ledger.
-    // A mid-month hire has at most 30 actual calendar dates remaining, so
-    // the 31st remains a valid payable date in that partial period.
-    const calculationLastDay = fullMonth && daysInMonth === 31 ? addDays(bounds.last, -1) : bounds.last;
-    const excludedCalendarDates = calculationLastDay < bounds.last ? [bounds.last] : [];
+    // A full-month employee has a 30-day salary cap: working day 31 never
+    // increases pay, but an absence on day 31 is still deducted at 1/30.
+    // A mid-month hire is prorated by actual payable dates from hire date.
+    const calculationLastDay = bounds.last;
+    const excludedCalendarDates = fullMonth && daysInMonth === 31 ? [bounds.last] : [];
     const startDate = fullMonth ? bounds.first : input.hired_at;
     const present = new Set<string>();
     const paidRest = new Set<string>();
