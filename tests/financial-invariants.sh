@@ -558,7 +558,7 @@ INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,emp
 VALUES('expense-late-cap-ledger','p2','pe2','emp','expense','expense','expense-late-cap',11987,'pending_supervisor','employee_user','expense-late-cap-0001');
 "
 assert_eq "SELECT amount_piasters FROM deduction_ledger WHERE id='penalty-v2-ledger';" "11987" "expense request may exceed base pay before final allocation"
-sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='forward-late-cap-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
+sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='forward-late-cap-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='penalty-v2-ledger';"
 sql "UPDATE users SET role='ops_manager' WHERE id='cap_employee_user';"
 expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='cap_employee_user',last_request_id='self-beneficiary-deduction-0001',decision_reason='Ops self beneficiary test',updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-late-cap-0002',decision_reason='Ops rejected test request',updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
