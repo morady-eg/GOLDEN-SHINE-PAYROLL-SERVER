@@ -45,10 +45,10 @@ WHEN
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.deductions_withheld_piasters') AS INTEGER),-1)<>NEW.deductions_withheld_piasters
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.deductions_uncollected_piasters') AS INTEGER),-1)<>NEW.deductions_uncollected_piasters
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.net_pay_piasters') AS INTEGER),-1)<>NEW.net_pay_piasters
- OR json_extract(NEW.calculation_json,'$.allocation_policy')<>'penalty_then_lateness_then_expense'
- OR json_extract(NEW.calculation_json,'$.uncollected_policy')<>'informational_only_no_debt_no_carry_forward'
- OR json_type(NEW.calculation_json,'$.source_snapshot.earnings')<>'array'
- OR json_type(NEW.calculation_json,'$.source_snapshot.deductions')<>'array'
+ OR json_extract(NEW.calculation_json,'$.allocation_policy') IS NOT 'penalty_then_lateness_then_expense'
+ OR json_extract(NEW.calculation_json,'$.uncollected_policy') IS NOT 'informational_only_no_debt_no_carry_forward'
+ OR json_type(NEW.calculation_json,'$.source_snapshot.earnings') IS NOT 'array'
+ OR json_type(NEW.calculation_json,'$.source_snapshot.deductions') IS NOT 'array'
  OR (SELECT COUNT(*) FROM json_each(NEW.calculation_json,'$.source_snapshot.earnings'))
     <>(SELECT COUNT(*) FROM payroll_earnings e WHERE e.payroll_period_employee_id=NEW.payroll_period_employee_id)
  OR EXISTS(
