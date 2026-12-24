@@ -3,6 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Miniflare } from "miniflare";
 import { listGeneralSupervisorAssignments, mutateGeneralSupervisorAssignment } from "../src/supervisor-assignments.ts";
+import { createUser } from "../src/users.ts";
 
 const mf = new Miniflare({ workers: [{ config: {
   name: "gs-assignment-d1-integration",
@@ -45,6 +46,13 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
   .bind(uid(30),"SCOPE-EMP-A","Employee A",uid(20),uid(10),uid(31),"SCOPE-EMP-B","Employee B",uid(20),uid(11),uid(32),"SCOPE-EMP-C","Unassigned Employee",uid(20),uid(10)).run();
 
  const ops={userId:uid(1),role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1};
+ const createdGs=await createUser(new Request("https://local.test/admin/users",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({username:"gs.api",role:"general_supervisor",employee_id:null,initial_password:"StrongPassword9GS"})}),env,ops);
+ assert.equal(createdGs.status,200,"GS account creation must not require employee_id");
+ const createdGsBody=await createdGs.json();
+ const createdGsRow=await db.prepare("SELECT employee_id FROM users WHERE id=?").bind(createdGsBody.user.id).first();
+ assert.equal(createdGsRow.employee_id,null);
+ const userAudit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='user.created' AND target_id=?").bind(createdGsBody.user.id).first();
+ assert.equal(userAudit.n,1,"GS account creation must be audited");
  const gs={userId:uid(2),role:"general_supervisor",employeeId:null,mustChangePassword:false,tokenVersion:1};
  const denied=await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"assign",supervisor_user_id:uid(2),employee_id:uid(30)})}),env,gs);
  assert.equal(denied.status,403,"GS cannot manage assignments");
