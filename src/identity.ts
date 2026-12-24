@@ -7,6 +7,7 @@ const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status
 const uuid=()=>crypto.randomUUID();
 const b64=(b:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 export const fromB64Url=(s:string)=>{const t=s.replace(/-/g,"+").replace(/_/g,"/");const p=t.length%4===0?t:t+"=".repeat(4-(t.length%4));return Uint8Array.from(atob(p),c=>c.charCodeAt(0));};
+export const bytesToHex=(bytes:Uint8Array)=>Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
 const sha=async(s:string)=>b64(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
 const now=()=>new Date().toISOString();
 export const PASSWORD_ITERATIONS=100000;
@@ -37,8 +38,8 @@ export async function login(request:Request,env:Env):Promise<Response>{
  const iterations=Number(parts[1]);if(!Number.isInteger(iterations)||iterations<100000||iterations>600000)return reply({error:"AUTH_UNAVAILABLE"},503);
  const candidate=await derive(password,user.password_salt,iterations);
  if(!safeEqual(candidate,parts[2])||user.is_active!==1)return reply({error:"INVALID_CREDENTIALS"},401);
- const fpHash=await sha(fingerprint);let device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();
- if(!device){const id=uuid();await env.DB.prepare("INSERT OR IGNORE INTO devices(id,user_id,device_fingerprint_hash,status) VALUES(?,?,?,'pending')").bind(id,user.id,fpHash).run();device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();}
+ const legacyFpHash=await sha(fingerprint);const fpHash=bytesToHex(fromB64Url(legacyFpHash));let device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash IN (?,?)").bind(user.id,fpHash,legacyFpHash).first<{id:string;status:string}>();
+ if(!device){const id=uuid();await env.DB.prepare("INSERT OR IGNORE INTO devices(id,user_id,device_fingerprint_hash,status) VALUES(?,?,?,'pending')").bind(id,user.id,fpHash).run();device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash IN (?,?)").bind(user.id,fpHash,legacyFpHash).first<{id:string;status:string}>();}
  if(!device)return reply({error:"AUTH_UNAVAILABLE"},503);if(device.status==="blocked")return reply({error:"DEVICE_BLOCKED"},403);if(device.status!=="approved")return reply({error:"DEVICE_PENDING_APPROVAL"},403);
  const rawToken=b64(crypto.getRandomValues(new Uint8Array(32)).buffer);const tokenHash=await sha(rawToken);const sessionId=uuid();const created=now();const expires=new Date(Date.now()+sessionLifetimeMs(user.role)).toISOString();const requestId=uuid();
  await env.DB.batch([
@@ -54,20 +55,39 @@ export async function login(request:Request,env:Env):Promise<Response>{
 }
 export async function requireSession(request:Request,env:Env):Promise<Session|null>{
  const token=tokenFrom(request);if(!token)return null;const tokenHash=await sha(token);
+ const checkedAt=now();
+ const idleCutoff=new Date(Date.now()-7*86400000).toISOString();
  const row=await env.DB.prepare(`SELECT u.id AS user_id,u.role,u.employee_id,u.must_change_password,u.token_version
  FROM sessions s JOIN users u ON u.id=s.user_id JOIN devices d ON d.id=s.device_id
  LEFT JOIN employees e ON e.id=u.employee_id
  WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND s.last_seen_at>? AND s.token_version=u.token_version AND u.is_active=1 AND d.status='approved' AND (u.employee_id IS NULL OR e.employment_status='active')`)
- .bind(tokenHash,now(),new Date(Date.now()-7*86400000).toISOString()).first<{user_id:string;role:string;employee_id:string|null;must_change_password:number;token_version:number}>();
+ .bind(tokenHash,checkedAt,idleCutoff).first<{user_id:string;role:string;employee_id:string|null;must_change_password:number;token_version:number}>();
  if(!row)return null;
- await env.DB.prepare("UPDATE sessions SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now(),tokenHash).run();
+ // Revalidate every revocable condition while touching the session. If logout,
+ // device blocking, password rotation, account deactivation, or expiry wins the
+ // race after SELECT, this conditional UPDATE changes no row and access is denied.
+ const touched=await env.DB.prepare(`UPDATE sessions
+ SET last_seen_at=MAX(last_seen_at,?)
+ WHERE token_hash=? AND revoked_at IS NULL AND expires_at>? AND last_seen_at>?
+ AND token_version=?
+ AND EXISTS(
+  SELECT 1 FROM users u LEFT JOIN employees e ON e.id=u.employee_id
+  WHERE u.id=sessions.user_id AND u.is_active=1 AND u.token_version=?
+   AND (u.employee_id IS NULL OR e.employment_status='active')
+ )
+ AND EXISTS(SELECT 1 FROM devices d WHERE d.id=sessions.device_id AND d.status='approved')`)
+ .bind(checkedAt,tokenHash,checkedAt,idleCutoff,row.token_version,row.token_version).run();
+ if(!touched.meta.changes)return null;
  return {userId:row.user_id,role:row.role,employeeId:row.employee_id,mustChangePassword:row.must_change_password===1,tokenVersion:row.token_version};
 }
 export async function logout(request:Request,env:Env):Promise<Response>{
  const token=tokenFrom(request);if(!token)return reply({error:"UNAUTHORIZED"},401);const hash=await sha(token);
  const session=await env.DB.prepare("SELECT id,user_id FROM sessions WHERE token_hash=? AND revoked_at IS NULL").bind(hash).first<{id:string;user_id:string}>();
  if(!session)return reply({ok:true});const at=now();
- await env.DB.batch([env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL").bind(at,session.id),env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,request_id) VALUES(?,?,?,?,?,?,?)").bind(uuid(),session.user_id,"system","auth.logout","session",session.id,uuid())]);
+ await env.DB.batch([
+  env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL").bind(at,session.id),
+  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,request_id) SELECT ?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),session.user_id,"system","auth.logout","session",session.id,uuid())
+ ]);
  return reply({ok:true});
 }
 export async function changePassword(request:Request,env:Env,session:Session):Promise<Response>{
@@ -107,8 +127,10 @@ export async function decideDevice(request:Request,env:Env,actor:Session):Promis
  ?env.DB.prepare("UPDATE devices SET status='blocked',blocked_by=?,blocked_at=? WHERE id=? AND status<>'blocked'").bind(actor.userId,at,deviceId)
  :env.DB.prepare("UPDATE devices SET status='approved',approved_by=?,approved_at=?,blocked_by=NULL,blocked_at=NULL WHERE id=? AND status=?").bind(actor.userId,at,deviceId,decision==="approve"?"pending":"blocked");
  const proofColumn=decision==="block"?"blocked_at":"approved_at";
- const results=await env.DB.batch([update,
- env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM devices WHERE id=? AND status=? AND "+proofColumn+"=? AND "+(decision==="block"?"blocked_by":"approved_by")+"=?)").bind(at,deviceId,deviceId,status,at,actor.userId)]);
+ const results=await env.DB.batch([
+ update,
+ env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM devices WHERE id=? AND status=? AND "+proofColumn+"=? AND "+(decision==="block"?"blocked_by":"approved_by")+"=?)").bind(at,deviceId,deviceId,status,at,actor.userId)
+ ]);
  if(!results[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
  return reply({ok:true,device_id:deviceId,status});
 }

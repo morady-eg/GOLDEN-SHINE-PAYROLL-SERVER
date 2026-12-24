@@ -32,7 +32,7 @@ Cash/bank handover and employee receipt are entirely outside this system. After 
 
 ## Migrations
 
-Apply migrations `0001` through `0043` in numeric order to a disposable local D1 database first. The full-chain CI test verifies that all migrations apply to a clean local Miniflare D1 database; it does not apply migrations to any remote Cloudflare database. Do not apply them to remote or production D1 without separate explicit approval.
+Apply migrations `0001` through `0067` in numeric order to a disposable local D1 database first. The full-chain CI test verifies that all migrations apply to a clean local Miniflare D1 database; it does not apply migrations to any remote Cloudflare database. Do not apply them to remote or production D1 without separate explicit approval.
 
 ## Validation
 
@@ -41,7 +41,7 @@ Apply migrations `0001` through `0043` in numeric order to a disposable local D1
 - `bash tests/financial-invariants.sh`
 - `npm run test:d1` (local Miniflare D1 runtime tests; no remote database)
 
-CI runs TypeScript checks, payroll/authorization/identity Node unit tests, local Miniflare D1 runtime tests, and SQLite migration/financial-invariant tests. The D1 runtime tests currently use focused test schemas and selected migrations; they do not prove that the entire production migration chain and deployed Worker operate correctly against the remote staging database. The staging Worker health endpoint has returned HTTP 200, and its deployed D1 binding has been verified to point only to the isolated staging database. The staging database schema has been provisioned, but the end-to-end payroll workflow has not yet been exercised with authenticated synthetic users and employees. Remote transactional rollback under failure, real concurrent duplicate requests against the remote staging D1, and end-to-end payroll parity remain release blockers.
+CI runs TypeScript checks, payroll/authorization/identity Node unit tests, local Miniflare D1 runtime tests, and SQLite migration/financial-invariant tests. The D1 runtime suite includes the complete local migration chain and focused Worker-to-D1 endpoint tests; it does not prove that the deployed Worker operates correctly against the remote staging database. The staging Worker health endpoint has returned HTTP 200, and its deployed D1 binding has been verified to point only to the isolated staging database. The end-to-end payroll workflow has not yet been exercised against remote Staging with authenticated synthetic users and employees. Remote transactional rollback under failure, real concurrent duplicate requests against the remote staging D1, and end-to-end payroll parity remain release blockers.
 
 ## Repository layout
 

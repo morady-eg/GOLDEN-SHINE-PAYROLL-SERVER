@@ -7,7 +7,7 @@
 - [ ] GM and deputy accounts do not receive approver identity.
 - [x] Financial ledger self-approval is rejected by a database trigger (SQLite behavior test).
 - [ ] Duplicate concurrent approval applies exactly once.
-- [ ] Carryover expenses count toward the target month's deduction cap.
+- [ ] Uncollected deductions remain informational and are not carried into a later month; employee-origin approved expense requests are capped within their source month.
 - [ ] Deductions cannot exceed base salary.
 - [ ] Weekly rest cannot be paid twice; rejected attendance is unpaid.
 - [ ] Closed payroll period rejects financial mutations.
@@ -59,10 +59,10 @@
 - [ ] A supervisor account cannot be demoted/deactivated/unlinked while active employees report to it.
 - [ ] A site/job cannot be deactivated while active employees reference it.
 
-- [ ] General supervisor cannot list or search employees outside the supervisor's own site, including when direct report IDs are forged.
-- [ ] General supervisor site list contains only the supervisor's own active site.
-- [ ] API and D1 reject assigning a report to a supervisor from another site.
-- [ ] A supervisor cannot change site or become inactive while active direct reports remain assigned.
+- [ ] General supervisor can list/search only self and direct reports across sites, including when caller-supplied site or employee IDs are forged.
+- [ ] General supervisor site list contains only active sites used by active direct reports; site list never determines authorization.
+- [ ] API and D1 allow cross-site direct reporting but reject non-supervisor or inactive supervisor assignments.
+- [ ] A supervisor account cannot be demoted, deactivated, or unlinked while active direct reports remain assigned.
 
 - [ ] General-supervisor accounts cannot be created or changed without an active linked employee.
 - [ ] A suspended/terminated employee cannot log in, and an existing session is denied on its next request.
@@ -77,7 +77,7 @@
 - [ ] Work date and late minutes are correct around midnight, overnight shifts, grace boundaries and DST/timezone transitions.
 - [ ] One employee cannot create two attendance rows for one work date, including concurrent punches.
 - [ ] Concurrent clock-out requests apply at most once; clock-out must be after clock-in.
-- [ ] Supervisor attendance listing and review are limited to direct reports in the supervisor's active site.
+- [ ] Supervisor attendance listing and review are limited to direct reports across sites, not to the supervisor's site.
 - [ ] GM/deputy attendance responses never expose reviewer identity.
 - [ ] Self-review is rejected; only pending_review rows can be reviewed; rejection requires a reason.
 - [ ] Review and attendance mutations write audit records atomically.
@@ -90,7 +90,7 @@
 
 ## Weekly rest workflow gates
 - [ ] Employees can request only their own future rest date.
-- [ ] General supervisors can request only for active direct reports in their own active site.
+- [ ] General supervisors can request only for active direct reports across sites.
 - [ ] Non-ops roles cannot approve or reject weekly rest requests, even with forged permission overrides.
 - [ ] A rest request can be approved only once; concurrent decisions produce one result and one audit event.
 - [ ] An employee cannot have two pending/approved weekly-rest requests in the same week.
@@ -107,6 +107,7 @@
 - [x] Rejected entries release the reservation; applied entries remain counted (SQLite behavior test).
 - [ ] Concurrent reservations cannot exceed the employee's monthly base salary cap.
 - [ ] Deductions cannot be moved to another employee/month or have source identity rewritten.
+- [ ] Uncollected deductions are not rolled into the following month's payroll.
 - [x] Deleting ledger entries is rejected; corrections use explicit compensating entries in a later reviewed design (SQLite behavior test).
 - [x] Closed payroll periods reject new deductions and all deduction updates (SQLite behavior test).
 - [x] Only an active ops_manager can close a period; pending items block close and a closed period cannot reopen (SQLite behavior test).
@@ -115,7 +116,7 @@
 
 - [x] Financial ledger creation and every status transition require a request correlation ID and create immutable before/after approval history (SQLite behavior test).
 - [x] Pending-ops approvals/rejections require an active ops_manager distinct from the requester (SQLite behavior test).
-- [x] Supervisor handoff/rejection requires an active general_supervisor who is the employee's direct supervisor in the same site (database trigger; dedicated positive/negative fixtures still required).
+- [x] Supervisor handoff/rejection requires an active general_supervisor who is the employee's direct supervisor, regardless of site (database trigger; dedicated positive/negative fixtures required).
 - [ ] Audit actor visibility is masked for GM/deputy_accounts in every future financial response.
 - [ ] D1 transaction/batch atomicity and concurrent approval behavior are verified against actual local D1.
 

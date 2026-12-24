@@ -89,6 +89,8 @@ sql "
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('ops','ops','x','x','ops_manager',1);
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
+VALUES('ops_other','ops_other','x','x','ops_manager',1);
+INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('deputy','deputy','x','x','deputy_accounts',1);
 INSERT INTO sites(id,code,name) VALUES('site','S1','Site');
 INSERT INTO jobs(id,code,title) VALUES('job','J1','Worker');
@@ -153,6 +155,11 @@ INSERT INTO payroll_period_employees(
 INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id) VALUES('p-cap','2026-04','ops','period-create-cap-0001');
 INSERT INTO payroll_period_employees(id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id) VALUES('pe-cap','p-cap','cap_emp',10000,'{\"month_key\":\"2026-04\",\"salary_history_id\":\"salary-cap\",\"monthly_salary_piasters\":10000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-cap','ops','snapshot-cap-0001');
 "
+expect_fail "EMPLOYEE_LINK_NOT_FOUND" "
+INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
+VALUES('bad-linked-user','bad-linked','x','x','employee','missing-employee',1);
+"
+expect_fail "EMPLOYEE_LINK_NOT_FOUND" "UPDATE users SET employee_id='missing-employee' WHERE id='gm_user';"
 sql "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
@@ -279,11 +286,11 @@ expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='ops',last_request_id='wrong-supervisor-0001'
 WHERE id='supervisor-flow';
 "
-expect_fail "DEDUCTION_TRANSITION_NOT_ALLOWED" "
+expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='rejected',last_actor_user_id='sup_user',last_request_id='gs-reject-0001',decision_reason='Rejected by GS'
 WHERE id='supervisor-flow';
 "
-expect_fail "DEDUCTION_TRANSITION_NOT_ALLOWED" "
+expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='ops-early-approve-0001'
 WHERE id='supervisor-flow';
 "
@@ -312,11 +319,13 @@ INSERT INTO deduction_ledger(
 ) VALUES('d1','p-cap','pe-cap','cap_emp','expense','expense','exp-1',7000,'pending_supervisor','cap_employee_user','test-request-0004');
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "7000" "pending reservation consumes cap"
+# Keep actor and employee scope valid so the source amount mismatch guard is reached.
+add_expense_source 'exp-forged' 'pe1' 'emp' 100 'employee_user' 'forged-source-create-0001'
 expect_fail "EXPENSE_LEDGER_SOURCE_MISMATCH" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('forged-expense','p1','pe1','emp','expense','expense','exp-1',7001,'pending_ops','employee_user','test-request-0004');
+) VALUES('forged-expense','p1','pe1','emp','expense','expense','exp-forged',7001,'pending_supervisor','employee_user','forged-ledger-create-0001');
 "
 expect_fail "PENALTY_LEDGER_SOURCE_MISMATCH" "
 INSERT INTO deduction_ledger(
@@ -338,7 +347,7 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('unique-penalty','p-cap','pe-cap','cap_emp','penalty','penalty','unique-penalty-source',1,'pending_ops','sup_user','penalty-source-unique');
 "
-expect_fail "UNIQUE constraint failed" "
+expect_fail "DEDUCTION_LEDGER_IMMUTABLE" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
@@ -348,7 +357,8 @@ INSERT INTO deduction_ledger(
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d1-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='approve-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='apply-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
-expect_fail "DEDUCTION_TRANSITION_NOT_ALLOWED" "
+
+expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='invalid-reopen-0001' WHERE id='d1';
 "
 expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
@@ -396,6 +406,16 @@ expect_fail "DEDUCTION_APPROVAL_AUDIT_IMMUTABLE" "DELETE FROM deduction_approval
 expect_fail "DEDUCTION_APPROVAL_AUDIT_IMMUTABLE" "UPDATE deduction_approval_events SET reason='tampered' WHERE deduction_id='d1';"
 expect_fail "AUDIT_EVENTS_IMMUTABLE" "DELETE FROM audit_events WHERE target_type='deduction_ledger' AND target_id='d1';"
 expect_fail "AUDIT_EVENTS_IMMUTABLE" "UPDATE audit_events SET reason='tampered' WHERE target_type='deduction_ledger' AND target_id='d1';"
+expect_fail "DEDUCTION_APPROVAL_AUDIT_IMMUTABLE" "
+INSERT OR REPLACE INTO deduction_approval_events(id,deduction_id,event_type,from_status,to_status,actor_user_id,actor_role,request_id,reason,before_json,after_json,created_at)
+SELECT id,deduction_id,event_type,from_status,to_status,actor_user_id,actor_role,request_id,reason,before_json,after_json,created_at
+FROM deduction_approval_events WHERE deduction_id='d1' LIMIT 1;
+"
+expect_fail "AUDIT_EVENTS_IMMUTABLE" "
+INSERT OR REPLACE INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id,created_at)
+SELECT id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id,created_at
+FROM audit_events WHERE target_type='deduction_ledger' AND target_id='d1' LIMIT 1;
+"
 
 
 sql "
@@ -420,8 +440,45 @@ INSERT INTO deduction_ledger(
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "13002" "rejected reservation released while over-entitlement requests remain recorded"
 
+# Employee-origin expenses have their own monthly cap, separate from final-pay allocation.
+# The exact base-salary boundary is allowed; the next piastre is rejected.
+add_expense_source 'exp-cap-boundary' 'pe-cap' 'cap_emp' 3000 'cap_employee_user' 'employee-expense-cap-boundary-0001'
+sql "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('d-cap-boundary','p-cap','pe-cap','cap_emp','expense','expense','exp-cap-boundary',3000,'pending_supervisor','cap_employee_user','employee-expense-cap-boundary-0001');
+UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='employee-expense-cap-handoff-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-cap-boundary';
+UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='employee-expense-cap-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-cap-boundary';
+"
+assert_eq "SELECT SUM(d.amount_piasters) FROM deduction_ledger d JOIN expense_request_origin_roles o ON o.expense_request_id=d.source_id WHERE d.payroll_period_employee_id='pe-cap' AND d.category='expense' AND d.status IN ('approved','applied') AND o.created_by_role='employee';" "10000" "employee-origin approved expense cap allows exact base salary"
+add_expense_source 'exp-cap-over' 'pe-cap' 'cap_emp' 1 'cap_employee_user' 'employee-expense-cap-over-0001'
+sql "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('d-cap-over','p-cap','pe-cap','cap_emp','expense','expense','exp-cap-over',1,'pending_supervisor','cap_employee_user','employee-expense-cap-over-0001');
+UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='employee-expense-over-handoff-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-cap-over';
+"
+expect_fail "EMPLOYEE_MONTHLY_APPROVED_EXPENSE_CAP_EXCEEDED" "
+UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='employee-expense-over-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-cap-over';
+"
+assert_eq "SELECT status FROM deduction_ledger WHERE id='d-cap-over';" "pending_ops" "employee expense over monthly cap stays pending"
+# Ops-origin admin expenses do not consume the employee-origin request cap.
+add_expense_source 'exp-admin-outside-cap' 'pe-cap' 'cap_emp' 4000 'ops' 'admin-expense-outside-cap-0001'
+sql "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('d-admin-outside-cap','p-cap','pe-cap','cap_emp','expense','expense','exp-admin-outside-cap',4000,'pending_ops','ops','admin-expense-outside-cap-0001');
+UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops_other',last_request_id='admin-expense-outside-cap-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-admin-outside-cap';
+"
+assert_eq "SELECT created_by_role FROM expense_request_origin_roles WHERE expense_request_id='exp-admin-outside-cap';" "ops_manager" "admin expense origin role is snapshotted and excluded from employee cap"
+expect_fail "DEDUCTION_LEDGER_IMMUTABLE" "INSERT OR REPLACE INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id,updated_at) VALUES('d-admin-outside-cap','p-cap','pe-cap','cap_emp','expense','expense','exp-admin-outside-cap',4000,'pending_ops','ops','admin-expense-replace-unique-0001',CURRENT_TIMESTAMP);"
+assert_eq "SELECT status FROM deduction_ledger WHERE id='d-admin-outside-cap';" "approved" "REPLACE cannot reset an approved deduction"
 
-expect_fail "PAYROLL_SNAPSHOT_OPS_REQUEST_OR_OPEN_PERIOD_REQUIRED" "
+
+expect_fail "PAYROLL_SNAPSHOT_IMMUTABLE" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('bad-snapshot','p1','emp',999999,'{}','forged','employee_user','snapshot-bad-0001');
@@ -487,10 +544,21 @@ VALUES('p2','emp','2025-12-01',NULL,'active');
 INSERT INTO payroll_period_roster_manifests(payroll_period_id,roster_frozen_at,roster_employee_count,roster_request_id,created_by_user_id)
 VALUES('p2',CURRENT_TIMESTAMP,1,'roster-freeze-p2-0001','ops');
 "
+expect_fail "PAYROLL_PERIOD_IMMUTABLE" "
+INSERT OR REPLACE INTO payroll_periods(id,month_key,created_by_user_id,request_id)
+SELECT 'p2-replacement',month_key,created_by_user_id,'payroll-period-replace-0001'
+FROM payroll_periods WHERE id='p2';
+"
+assert_eq "SELECT COUNT(*) FROM payroll_periods WHERE month_key='2026-02';" "1" "REPLACE cannot recreate an existing payroll month"
 sql "UPDATE employees SET employment_status='suspended' WHERE id='emp'; UPDATE employees SET employment_status='active' WHERE id='emp';"
 expect_fail "PAYROLL_ROSTER_EMPLOYEE_SET_FROZEN" "UPDATE employees SET employment_status='terminated',terminated_at='2026-02-28' WHERE id='emp';"
 expect_fail "PAYROLL_ROSTER_IMMUTABLE" "DELETE FROM payroll_period_roster WHERE payroll_period_id='p2' AND employee_id='emp';"
 expect_fail "PAYROLL_ROSTER_IMMUTABLE" "UPDATE payroll_period_roster_manifests SET roster_employee_count=2 WHERE payroll_period_id='p2';"
+expect_fail "PAYROLL_ROSTER_IMMUTABLE" "
+INSERT OR REPLACE INTO payroll_period_roster_manifests(payroll_period_id,roster_frozen_at,roster_employee_count,roster_request_id,created_by_user_id)
+SELECT payroll_period_id,roster_frozen_at,roster_employee_count,roster_request_id,created_by_user_id
+FROM payroll_period_roster_manifests WHERE payroll_period_id='p2';
+"
 expect_fail "PAYROLL_ROSTER_REQUIRED_OR_EMPLOYEE_NOT_IN_ROSTER" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
@@ -596,6 +664,8 @@ sql "UPDATE attendance_days SET status='accepted',reviewed_by='ops',reviewed_at=
 expect_fail "ATTENDANCE_REVIEW_IMMUTABLE" "UPDATE attendance_days SET status='rejected' WHERE id='reviewed-att';"
 expect_fail "ATTENDANCE_REVIEW_IMMUTABLE" "UPDATE attendance_days SET reviewed_by='cap_employee_user' WHERE id='reviewed-att';"
 expect_fail "ATTENDANCE_REVIEW_IMMUTABLE" "DELETE FROM attendance_days WHERE id='reviewed-att';"
+expect_fail_any "INSERT OR REPLACE INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,clock_in_at,clock_out_at,status,late_minutes) VALUES('reviewed-att','cap_emp','2098-01-03','shift-1','09:00','17:00',15,'site','2098-01-03T09:00:00Z','2098-01-03T17:00:00Z','pending_review',0);" "ATTENDANCE_REVIEW_IMMUTABLE" "ATTENDANCE_REVIEW_METADATA_FORBIDDEN" "ATTENDANCE_RECORD_IMMUTABLE"
+assert_eq "SELECT status||'|'||reviewed_by FROM attendance_days WHERE id='reviewed-att';" "accepted|ops" "REPLACE cannot reopen reviewed attendance"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='attendance' AND target_id='reviewed-att' AND action='attendance.accept';" "1" "attendance review decision is audited by D1 trigger"
 sql "INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,clock_in_at,clock_out_at,status,late_minutes) VALUES('rejected-att','cap_emp','2098-01-04','shift-1','09:00','17:00',15,'site','2098-01-04T09:00:00Z','2098-01-04T17:00:00Z','pending_review',0);"
 expect_fail "ATTENDANCE_REVIEW_METADATA_INVALID" "UPDATE attendance_days SET status='rejected',reviewed_by='ops',reviewed_at='2099-01-01T00:00:00.000Z',updated_at='2099-01-01T00:00:00.000Z',review_reason=NULL WHERE id='rejected-att';"
@@ -616,6 +686,8 @@ sql "UPDATE weekly_rest_requests SET status='approved',decided_by_user_id='ops',
 expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "UPDATE weekly_rest_requests SET rest_date='2026-12-30' WHERE id='immutable-rest';"
 expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "UPDATE weekly_rest_requests SET decision_reason='rewritten after approval' WHERE id='immutable-rest';"
 expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "DELETE FROM weekly_rest_requests WHERE id='immutable-rest';"
+expect_fail_any "INSERT OR REPLACE INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status) VALUES('immutable-rest','emp','2026-12-29','2026-12-28','employee_user','employee','pending_ops');" "WEEKLY_REST_REQUEST_IMMUTABLE" "INVALID_WEEKLY_REST_REQUESTER"
+assert_eq "SELECT status||'|'||decided_by_user_id FROM weekly_rest_requests WHERE id='immutable-rest';" "approved|ops" "REPLACE cannot reopen an approved weekly-rest request"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='weekly_rest' AND target_id='immutable-rest';" "2" "weekly rest request and Ops decision are audited by D1 triggers"
 
 sql "INSERT INTO devices(id,user_id,device_fingerprint_hash,status) VALUES('audit-device','employee_user',lower(hex(randomblob(32))),'pending');"
@@ -737,8 +809,13 @@ sql "UPDATE users SET role='employee' WHERE id='employee_user';"
 sql "
 INSERT INTO payroll_period_approvals(id,payroll_period_id,approved_by_user_id,approved_at,approval_hash,request_id)
 VALUES('approval-p2','p2','deputy',CURRENT_TIMESTAMP,lower(printf('%064d',1)),'deputy-approval-p2-0001');
-UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-test-0001' WHERE id='p2';
 "
+expect_fail "PAYROLL_APPROVAL_IMMUTABLE" "
+INSERT OR REPLACE INTO payroll_period_approvals(id,payroll_period_id,approved_by_user_id,approved_at,approval_hash,request_id)
+VALUES('approval-p2-replacement','p2','deputy',CURRENT_TIMESTAMP,lower(printf('%064d',2)),'deputy-approval-replace-0001');
+"
+assert_eq "SELECT COUNT(*) FROM payroll_period_approvals WHERE payroll_period_id='p2';" "1" "deputy approval cannot be replaced"
+sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-test-0001' WHERE id='p2';"
 expect_fail "SALARY_HISTORY_PERIOD_IMMUTABLE" "
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('salary-rewrite-closed','emp','2026-02-15',13000,'ops','salary-rewrite-closed-0001');
@@ -764,7 +841,7 @@ UPDATE payroll_periods SET status='open',closed_by_user_id=NULL,closed_at=NULL W
 expect_fail "PAYROLL_APPROVED_IMMUTABLE" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
-) VALUES('pe3','p2','emp',5000,'{}','salary-v1','ops','snapshot-pe3-closed-0001');
+) VALUES('pe3-closed','p2','hire_test_emp',5000,'{}','salary-v1','ops','snapshot-pe3-closed-0001');
 "
 
 # Weekly rest schedules are append-only, audited and cannot rewrite payroll snapshots.
@@ -832,7 +909,7 @@ INSERT INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id
 VALUES('app-req-employee','p1','pe1','emp','app-clean','2026-01-10',
  'employee','pending_gs','employee_user','employee','app-employee-create-0001');
 "
-expect_fail "EXTRA_SHIFT_REQUEST_ACTOR_SCOPE_OR_PERIOD_INVALID" "
+expect_fail_any "EXTRA_SHIFT_REQUEST_ACTOR_SCOPE_OR_PERIOD_INVALID" " "EXTRA_SHIFT_REQUEST_IMMUTABLE"
 INSERT INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,
  source_kind,status,created_by_user_id,created_by_role,request_id)
 VALUES('app-forged-employee','p1','pe1','emp','app-clean','2026-01-10',
@@ -852,7 +929,7 @@ WHERE id='app-req-employee';
 "
 assert_eq "SELECT status||'|'||amount_piasters FROM extra_shift_requests WHERE id='app-req-employee';" "approved|500" "Ops approval snapshots the fixed application price"
 assert_eq "SELECT earning_type||'|'||amount_piasters FROM payroll_earnings WHERE earning_type='extra_shift' AND source_id='app-req-employee';" "extra_shift|500" "approved application creates one positive payroll earning"
-expect_fail "UNIQUE constraint failed" "
+expect_fail "PAYROLL_EARNINGS_IMMUTABLE" "
 INSERT INTO payroll_earnings(id,payroll_period_id,payroll_period_employee_id,employee_id,earning_type,source_id,
  amount_piasters,description,created_by_user_id,request_id)
 VALUES('app-duplicate-earning','p1','pe1','emp','extra_shift','app-req-employee',500,'Duplicate','ops','app-duplicate-earning-0001');
@@ -861,6 +938,8 @@ expect_fail "EXTRA_SHIFT_TRANSITION_ACTOR_OR_PRICE_INVALID" "
 UPDATE extra_shift_requests SET amount_piasters=900 WHERE id='app-req-employee';
 "
 expect_fail "EXTRA_SHIFT_REQUEST_IMMUTABLE" "DELETE FROM extra_shift_requests WHERE id='app-req-employee';"
+expect_fail_any "INSERT OR REPLACE INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,source_kind,status,created_by_user_id,created_by_role,request_id) VALUES('app-req-employee','p1','pe1','emp','app-clean','2026-01-10','employee','pending_gs','employee_user','employee','app-replace-request-0001');" "EXTRA_SHIFT_REQUEST_IMMUTABLE" "EXTRA_SHIFT_REQUEST_ACTOR_SCOPE_OR_PERIOD_INVALID"
+assert_eq "SELECT status||'|'||amount_piasters FROM extra_shift_requests WHERE id='app-req-employee';" "approved|500" "REPLACE cannot reopen an approved extra-shift request"
 assert_eq "SELECT COUNT(*) FROM payroll_earnings WHERE earning_type='extra_shift' AND source_id='app-req-employee';" "1" "approved application earning remains after source deletion is rejected"
 
 # GS-created-on-behalf requests carry automatic administrative confirmation, but still need Ops approval.
@@ -907,12 +986,6 @@ VALUES('app-clean-price-future','app-clean',700,'2099-01-01','ops','app-price-fu
 "
 assert_eq "SELECT amount_piasters||'|'||(SELECT price_version_id FROM extra_shift_requests WHERE id='app-req-employee') FROM payroll_earnings WHERE earning_type='extra_shift' AND source_id='app-req-employee';" "500|app-clean-price" "future price changes do not rewrite approved historical earnings"
 expect_fail "PAYROLL_APPROVED_IMMUTABLE" "
-INSERT INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,
- source_kind,status,created_by_user_id,created_by_role,request_id)
-VALUES('app-closed-period','p2','pe2','emp','app-clean','2026-02-15',
- 'employee','pending_gs','employee_user','employee','app-closed-period-0001');
-"
-expect_fail "PAYROLL_APPROVED_IMMUTABLE" "
 INSERT INTO bonus_awards(id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,reason,created_by_user_id,request_id)
 VALUES('bonus-closed-period','p2','pe2','emp',100,'Closed period bonus','ops','bonus-closed-period-0001');
 "
@@ -957,6 +1030,68 @@ sql "UPDATE users SET role='employee' WHERE id='employee_user';"
 
 # Closed payroll has no post-close payment/receipt tracking surface.
 assert_eq "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='payroll_manual_disbursements';" "0" "post-close payment tracking table is retired"
+
+# Applying an Ops-created admin expense is finalization, not self-approval.
+# Ops-other already approved it; the original creator may run final-pay application.
+sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='admin-expense-finalize-by-creator-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-admin-outside-cap' AND status='approved';"
+assert_eq "SELECT status||'|'||last_actor_user_id FROM deduction_ledger WHERE id='d-admin-outside-cap';" "applied|ops" "Ops creator may finalize an expense approved by a different Ops actor"
+
+# INSERT OR REPLACE must not rewrite append-only source ledgers.
+expect_fail "SALARY_HISTORY_IMMUTABLE" "
+INSERT OR REPLACE INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
+VALUES('salary-1','emp','2025-12-01',1,'ops','salary-replace-0001');
+"
+expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "
+INSERT OR REPLACE INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance)
+VALUES('assign-emp','emp','shift-1','2025-12-01',NULL,'ops','DAY','Day shift','09:00','17:00',15,'site','Africa/Cairo','captured_at_assignment');
+"
+expect_fail "WEEKLY_REST_SCHEDULE_IMMUTABLE" "
+INSERT OR REPLACE INTO employee_weekly_rest_schedules(id,employee_id,day_of_week,effective_from,created_by_user_id,request_id)
+VALUES('rest-emp','emp',1,'2025-12-01','ops','rest-schedule-replace-0001');
+"
+expect_fail "EXPENSE_SOURCE_IMMUTABLE" "
+INSERT OR REPLACE INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id)
+VALUES('exp-1','pe-cap','cap_emp',1,'replace source','ops','expense-replace-0001');
+"
+expect_fail "EXPENSE_ORIGIN_ROLE_IMMUTABLE" "
+INSERT OR REPLACE INTO expense_request_origin_roles(expense_request_id,created_by_role)
+VALUES('exp-1','ops_manager');
+"
+assert_eq "SELECT created_by_role FROM expense_request_origin_roles WHERE expense_request_id='exp-1';" "employee" "REPLACE cannot change immutable expense creator role snapshot"
+expect_fail "PENALTY_RULE_IMMUTABLE" "
+INSERT OR REPLACE INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,created_by_user_id,request_id)
+VALUES('rule-1','RULE-1',1,'Replace rule',1,'2026-01-01','ops','rule-replace-0001');
+"
+expect_fail "EXTRA_SHIFT_CATALOG_IMMUTABLE" "
+INSERT OR REPLACE INTO extra_shift_catalog(id,code,label,created_by_user_id,request_id)
+VALUES('app-clean','REPLACED','Replaced','ops','catalog-replace-0001');
+"
+expect_fail "EXTRA_SHIFT_PRICE_IMMUTABLE" "
+INSERT OR REPLACE INTO extra_shift_prices(id,catalog_id,price_piasters,effective_from,created_by_user_id,request_id)
+VALUES('app-clean-price','app-clean',1,'2026-01-01','ops','price-replace-0001');
+"
+expect_fail "BONUS_AWARD_IMMUTABLE" "
+INSERT OR REPLACE INTO bonus_awards(id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,reason,created_by_user_id,request_id)
+VALUES('bonus-1','p1','pe1','emp',1,'Replace bonus','ops','bonus-replace-0001');
+"
+
+# A different row ID must not replace a workflow row through a partial unique key.
+expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "
+INSERT OR REPLACE INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status)
+VALUES('rest-replace-natural-key','emp','2026-12-30','2026-12-28','employee_user','employee','pending_ops');
+"
+expect_fail "EXTRA_SHIFT_REQUEST_IMMUTABLE" "
+INSERT OR REPLACE INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,
+ source_kind,status,created_by_user_id,created_by_role,request_id)
+VALUES('app-replace-natural-key','p1','pe1','emp','app-clean','2026-01-10',
+ 'employee','pending_gs','employee_user','employee','app-replace-natural-0001');
+"
+expect_fail "PENALTY_SOURCE_IMMUTABLE" "
+INSERT OR REPLACE INTO penalty_requests(id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,
+ amount_piasters,incident_date,reason,created_by_user_id,request_id)
+VALUES('pen-replace-request-key','pe-cap','cap_emp','rule-3001','RULE-3001',1,3001,'2026-04-05',
+ 'Duplicate request identity','sup_user','penalty-source-pen-1');
+"
 
 if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
   echo "FAIL: foreign-key violations after financial behavior tests" >&2

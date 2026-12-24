@@ -86,8 +86,8 @@ export async function listDeductions(url:URL,env:Env,actor:Session):Promise<Resp
  const binds:(string|number)[]=[role,canReadExpenses?1:0,canReadPenalties?1:0,month,month,status,status,category,category];
  if(role==="general_supervisor"){
   if(!actor.employeeId)return json({deductions:[]});
-  query+=" AND e.supervisor_employee_id=? AND e.site_id=(SELECT site_id FROM employees WHERE id=? AND employment_status='active')";
-  binds.push(actor.employeeId,actor.employeeId);
+  query+=" AND e.supervisor_employee_id=?";
+  binds.push(actor.employeeId);
  }else if(role==="employee"){
   if(!actor.employeeId)return json({deductions:[]});
   query+=" AND d.employee_id=?";
@@ -107,7 +107,7 @@ export async function decideDeduction(req:Request,env:Env,actor:Session):Promise
  if(!row||!["expense","penalty"].includes(row.category))return json({error:"NOT_FOUND"},404);
  if(actor.role==="general_supervisor"){
   if(decision!=="handoff"||row.category!=="expense"||row.status!=="pending_supervisor"||!actor.employeeId||!(await permitted(env,actor,"expenses.review")))return json({error:"FORBIDDEN"},403);
-  const scoped=await env.DB.prepare("SELECT 1 FROM employees e JOIN users u ON u.id=? AND u.is_active=1 AND u.role='general_supervisor' AND u.employee_id=e.supervisor_employee_id JOIN employees s ON s.id=u.employee_id WHERE e.id=? AND e.employment_status='active' AND s.employment_status='active' AND e.site_id=s.site_id").bind(actor.userId,row.employee_id).first();
+  const scoped=await env.DB.prepare("SELECT 1 FROM employees e JOIN users u ON u.id=? AND u.is_active=1 AND u.role='general_supervisor' AND u.employee_id=e.supervisor_employee_id JOIN employees s ON s.id=u.employee_id WHERE e.id=? AND e.employment_status='active' AND s.employment_status='active'").bind(actor.userId,row.employee_id).first();
   if(!scoped)return json({error:"FORBIDDEN"},403);
  }else if(actor.role==="ops_manager"){
   const permission=row.category==="expense"?"expenses.decide":"penalties.decide";
