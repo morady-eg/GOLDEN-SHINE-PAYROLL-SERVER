@@ -35,6 +35,10 @@ export async function login(request:Request,env:Env):Promise<Response>{
  if(!device)return reply({error:"AUTH_UNAVAILABLE"},503);if(device.status==="blocked")return reply({error:"DEVICE_BLOCKED"},403);if(device.status!=="approved")return reply({error:"DEVICE_PENDING_APPROVAL"},403);
  const rawToken=b64(crypto.getRandomValues(new Uint8Array(32)).buffer);const tokenHash=await sha(rawToken);const sessionId=uuid();const created=now();const expires=new Date(Date.now()+7*86400000).toISOString();const requestId=uuid();
  await env.DB.batch([
+ // Replace any still-active session for this device in the same atomic D1 batch.
+ // Keep the old rows and write one audit event per replaced session.
+ env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT lower(hex(randomblob(4)))||'-'||lower(hex(randomblob(2)))||'-4'||substr(lower(hex(randomblob(2))),2)||'-a'||substr(lower(hex(randomblob(2))),2)||'-'||lower(hex(randomblob(6))),?,?, 'auth.session_replaced','session',id, json_object('device_id',device_id), json_object('revoked',true,'reason','new_login_same_device'), ? FROM sessions WHERE device_id=? AND revoked_at IS NULL").bind(user.id,user.role,requestId,device.id),
+ env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL").bind(created,device.id),
  env.DB.prepare("INSERT INTO sessions(id,user_id,device_id,token_hash,token_version,created_at,last_seen_at,expires_at) VALUES(?,?,?,?,?,?,?,?)").bind(sessionId,user.id,device.id,tokenHash,user.token_version,created,created,expires),
  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) VALUES(?,?,?,?,?,?,?,?)").bind(uuid(),user.id,user.role,"auth.login","session",sessionId,JSON.stringify({device_id:device.id}),requestId)
  ]);
