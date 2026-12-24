@@ -22,7 +22,7 @@ async function applyMigration(path) {
     statement += line + "\n";
     const isTrigger = /^\s*CREATE\s+TRIGGER\b/i.test(statement.trim());
     if (isTrigger ? /\bEND;\s*$/.test(line.trim()) : /;\s*$/.test(line.trim())) {
-      await db.prepare(statement.trim()).run();
+      try { await db.prepare(statement.trim()).run(); } catch (error) { throw new Error(`Migration ${path} failed:\n${statement.trim()}\n${String(error)}`); }
       statement = "";
     }
   }
