@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Miniflare } from "miniflare";
 import { listGeneralSupervisorAssignments, mutateGeneralSupervisorAssignment } from "../src/supervisor-assignments.ts";
-import { createUser } from "../src/users.ts";
+import { createUser, updateUser } from "../src/users.ts";
 
 const mf = new Miniflare({ workers: [{ config: {
   name: "gs-assignment-d1-integration",
@@ -53,6 +53,15 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
  assert.equal(createdGsRow.employee_id,null);
  const userAudit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='user.created' AND target_id=?").bind(createdGsBody.user.id).first();
  assert.equal(userAudit.n,1,"GS account creation must be audited");
+ const invalidGs=await createUser(new Request("https://local.test/admin/users",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({username:"gs.invalid",role:"general_supervisor",employee_id:uid(30),initial_password:"StrongPassword9GS"})}),env,ops);
+ assert.equal(invalidGs.status,400,"GS account creation must reject employee/site identity");
+ await db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password) VALUES(?,?,?,?, 'employee',?,1,1,0)")
+  .bind(uid(70),"employee.convert","hash","salt",uid(32)).run();
+ const converted=await updateUser(new Request("https://local.test/admin/users",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({user_id:uid(70),role:"general_supervisor",employee_id:null})}),env,ops);
+ assert.equal(converted.status,200,"Ops may convert an employee login to GS only while detaching its employee link");
+ const convertedRow=await db.prepare("SELECT role,employee_id FROM users WHERE id=?").bind(uid(70)).first();
+ assert.equal(convertedRow.role,"general_supervisor");
+ assert.equal(convertedRow.employee_id,null);
  const gs={userId:uid(2),role:"general_supervisor",employeeId:null,mustChangePassword:false,tokenVersion:1};
  const denied=await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"assign",supervisor_user_id:uid(2),employee_id:uid(30)})}),env,gs);
  assert.equal(denied.status,403,"GS cannot manage assignments");
