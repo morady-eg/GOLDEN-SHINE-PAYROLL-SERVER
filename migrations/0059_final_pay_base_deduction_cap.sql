@@ -43,7 +43,7 @@ WHEN
  )
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.base_pay_piasters') AS INTEGER),-1)<>NEW.base_pay_piasters
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.monthly_salary_piasters') AS INTEGER),-1)<>COALESCE((SELECT pe.base_salary_piasters FROM payroll_period_employees pe WHERE pe.id=NEW.payroll_period_employee_id AND pe.employee_id=NEW.employee_id AND pe.payroll_period_id=NEW.payroll_period_id),-1)
- OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.deduction_limit_piasters') AS INTEGER),-1)<>MIN(NEW.gross_entitlement_piasters,COALESCE((SELECT pe.base_salary_piasters FROM payroll_period_employees pe WHERE pe.id=NEW.payroll_period_employee_id AND pe.employee_id=NEW.employee_id AND pe.payroll_period_id=NEW.payroll_period_id),-1))
+ OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.deduction_limit_piasters') AS INTEGER),-1)<>COALESCE((SELECT pe.base_salary_piasters FROM payroll_period_employees pe WHERE pe.id=NEW.payroll_period_employee_id AND pe.employee_id=NEW.employee_id AND pe.payroll_period_id=NEW.payroll_period_id),-1)
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.earnings_total_piasters') AS INTEGER),-1)<>NEW.earnings_total_piasters
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.gross_entitlement_piasters') AS INTEGER),-1)<>NEW.gross_entitlement_piasters
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.deductions_requested_piasters') AS INTEGER),-1)<>NEW.deductions_requested_piasters
