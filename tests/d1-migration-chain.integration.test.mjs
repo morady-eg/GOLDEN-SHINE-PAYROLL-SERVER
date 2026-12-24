@@ -42,6 +42,10 @@ test("all repository migrations apply in order to a clean local D1 database", as
     for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql","0044_block_deputy_self_approval.sql","0045_beneficiary_self_approval_guards.sql","0046_attendance_beneficiary_self_review_guard.sql","0047_attendance_review_immutable.sql","0048_weekly_rest_request_immutable.sql","0049_extra_shift_request_immutable.sql","0050_final_pay_application_is_not_approval.sql","0051_deduction_transition_allowlist.sql","0052_weekly_rest_metadata_and_audit.sql","0053_attendance_review_audit.sql","0054_device_decision_audit.sql","0055_employee_monthly_approved_expense_cap.sql","0056_expense_creator_role_snapshot.sql"]) {
       await applyMigration(new URL("../migrations/" + name, import.meta.url));
     }
+    // All manually applied Staging migrations must be repeatable; verify the full current tail twice.
+    const stagingTail = ["0057_supervisor_reporting_line_scope.sql","0058_supervisor_account_reporting_guard.sql","0059_final_pay_base_deduction_cap.sql","0060_supervisor_cross_site_workflow_guards.sql"];
+    for (const name of stagingTail) await applyMigration(new URL("../migrations/" + name, import.meta.url));
+    for (const name of stagingTail) await applyMigration(new URL("../migrations/" + name, import.meta.url));
     const fk = await db.prepare("PRAGMA foreign_key_check").all();
     assert.deepEqual(fk.results, []);
     const requiredTables = [
@@ -53,6 +57,11 @@ test("all repository migrations apply in order to a clean local D1 database", as
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").bind(name).first();
       assert.ok(row, "Missing table after migrations: " + name);
     }
+    const crossSiteGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_penalty_request_create_guard'").first();
+    assert.ok(crossSiteGuard && crossSiteGuard.sql.includes("target.supervisor_employee_id=supervisor.id"), "Penalty source must follow the supervisor reporting line across sites");
+    assert.doesNotMatch(crossSiteGuard.sql, /site_id\s*=/i, "Penalty reporting-line guard must not require same-site assignment");
+    const supervisorAccountGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_general_supervisor_account_guard'").first();
+    assert.ok(supervisorAccountGuard, "Missing active reporting-line supervisor account guard");
     const sessionIndex = await db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_sessions_one_active_per_device'").first();
     assert.ok(sessionIndex, "Missing one-active-session-per-device index");
     assert.match(sessionIndex.sql, /UNIQUE INDEX/i);
