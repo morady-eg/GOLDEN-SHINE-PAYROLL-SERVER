@@ -12,7 +12,7 @@ trap 'rm -f "$db"' EXIT
 {
   echo "PRAGMA foreign_keys = ON;"
   cat migrations/0001_security_foundation.sql
-  cat migrations/0013_one_active_session_per_device.sql
+  cat migrations/0041_one_active_session_per_device.sql
 } | sqlite3 -batch -bail "$db"
 
 sql() {
