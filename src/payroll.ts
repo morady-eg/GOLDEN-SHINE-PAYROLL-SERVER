@@ -346,7 +346,7 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
  if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
  const periodId=url.searchParams.get("period_id")||"";
  if(!idOk(periodId))return json({error:"INVALID_FILTER"},400);
- const period=await env.DB.prepare(\`SELECT p.id,p.month_key,p.status,m.roster_frozen_at,m.roster_employee_count,
+ const period=await env.DB.prepare(`SELECT p.id,p.month_key,p.status,m.roster_frozen_at,m.roster_employee_count,
   (SELECT COUNT(*) FROM payroll_period_roster r WHERE r.payroll_period_id=p.id) AS roster_count,
   (SELECT COUNT(*) FROM payroll_period_employees pe WHERE pe.payroll_period_id=p.id) AS snapshot_count,
   (SELECT COUNT(*) FROM payroll_day_calculations c WHERE c.payroll_period_id=p.id) AS calculation_count,
@@ -361,7 +361,7 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
     ON r.payroll_period_id=pe.payroll_period_id AND r.employee_id=pe.employee_id
     WHERE pe.payroll_period_id=p.id AND r.employee_id IS NULL) AS extra_snapshots
  FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id
- WHERE p.id=?\`).bind(periodId).first<ReconciliationPeriodRow>();
+ WHERE p.id=?`).bind(periodId).first<ReconciliationPeriodRow>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  const [salaryRows,calculationRows,ledgerRows]=await Promise.all([
   env.DB.prepare("SELECT CAST(base_salary_piasters AS TEXT) AS amount_piasters FROM payroll_period_employees WHERE payroll_period_id=?")
