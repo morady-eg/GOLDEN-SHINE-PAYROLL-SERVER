@@ -44,8 +44,11 @@ export async function closePayrollPeriod(req:Request,env:Env,actor:Session):Prom
     WHERE EXISTS(SELECT 1 FROM payroll_periods WHERE id=? AND status='open')
      AND NOT EXISTS(SELECT 1 FROM idempotency_keys WHERE actor_user_id=? AND idempotency_key=?)`)
     .bind(uuid(),actor.userId,key,requestHash,periodId,actor.userId,key),
-   env.DB.prepare("UPDATE payroll_periods SET status='closed',closed_by_user_id=?,closed_at=?,close_request_id=? WHERE id=? AND status='open'")
-    .bind(actor.userId,closedAt,requestId,periodId),
+   env.DB.prepare(`UPDATE payroll_periods SET status='closed',closed_by_user_id=?,closed_at=?,close_request_id=?
+    WHERE id=? AND status='open'
+     AND EXISTS(SELECT 1 FROM idempotency_keys
+      WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing')`)
+    .bind(actor.userId,closedAt,requestId,periodId,actor.userId,key,requestHash),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
     .bind(JSON.stringify(response),closedAt,actor.userId,key,requestHash)
   ]);
