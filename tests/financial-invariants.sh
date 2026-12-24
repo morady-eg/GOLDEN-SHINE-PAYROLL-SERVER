@@ -292,11 +292,13 @@ INSERT INTO deduction_ledger(
 ) VALUES('d1','p-cap','pe-cap','cap_emp','expense','expense','exp-1',7000,'pending_supervisor','cap_employee_user','test-request-0004');
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "7000" "pending reservation consumes cap"
+# Keep the actor and employee scope valid so this assertion reaches the source amount mismatch guard.
+add_expense_source 'exp-forged' 'pe1' 'emp' 100 'employee_user' 'forged-source-create-0001'
 expect_fail "EXPENSE_LEDGER_SOURCE_MISMATCH" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('forged-expense','p1','pe1','emp','expense','expense','exp-1',7001,'pending_supervisor','employee_user','test-request-0004');
+) VALUES('forged-expense','p1','pe1','emp','expense','expense','exp-forged',7001,'pending_supervisor','employee_user','forged-ledger-create-0001');
 "
 expect_fail "PENALTY_LEDGER_SOURCE_MISMATCH" "
 INSERT INTO deduction_ledger(
