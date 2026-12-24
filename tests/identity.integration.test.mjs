@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { after, before, test } from "node:test";
+import { Miniflare } from "miniflare";
+import { login, requireSession, changePassword, decideDevice } from "../src/identity.ts";
+
+const mf = new Miniflare({ workers: [{ config: {
+  name: "golden-shine-identity-integration",
+  compatibilityDate: "2026-12-24",
+  manifest: { mainModule: "worker.js", modules: { "worker.js": { type: "esm", contents: "export default {};" } } },
+  env: { DB: { type: "d1", id: "golden-shine-identity-local", name: "golden-shine-identity-local" } }
+} }] });
+const db = await mf.getD1Database("DB");
+const env = { DB: db };
+const uid = n => "30000000-0000-4000-8000-" + String(n).padStart(12,"0");
+const fingerprint = "golden-shine-device-fingerprint-001";
+const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+async function passwordHash(password,salt) {
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+ const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:new TextEncoder().encode(salt),iterations:100000},key,256);
+ return "pbkdf2-sha256$100000$"+b64(bits);
+}
+const request=(path,body,ip="198.51.100.10")=>new Request("https://local.test"+path,{
+ method:"POST",headers:{"content-type":"application/json","CF-Connecting-IP":ip},body:JSON.stringify(body)
+});
+const loginRequest=(password,fp=fingerprint,ip)=>request("/auth/login",{username:"ops.one",password,device_fingerprint:fp},ip);
+const read=async response=>({status:response.status,body:await response.json()});
+let deviceId;
+
+async function applyMigration(path) {
+ const source=await readFile(path,"utf8");
+ const lines=source.split("\n").filter(line=>!line.trimStart().startsWith("--")&&!/^\s*PRAGMA\s+/i.test(line));
+ let statement="";
+ for(const line of lines){
+  if(!line.trim())continue;
+  statement+=line+"\n";
+  const trigger=/^\s*CREATE\s+TRIGGER\b/i.test(statement.trim());
+  if(trigger?/\bEND;\s*$/.test(line.trim()):/;\s*$/.test(line.trim())){
+   await db.prepare(statement.trim()).run();statement="";
+  }
+ }
+ if(statement.trim())throw new Error("Unterminated SQL in "+path);
+}
+
+before(async()=>{
+ const names=(await readdir(new URL("../migrations/",import.meta.url))).filter(n=>/^\d+_.+\.sql$/.test(n)).sort();
+ for(const name of names)await applyMigration(new URL("../migrations/"+name,import.meta.url));
+ const salt="identity-test-salt-001";
+ const hash=await passwordHash("CorrectHorse9Battery",salt);
+ await db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,is_active,token_version,must_change_password) VALUES(?,?,?,?, 'ops_manager',1,1,0),(?,?,?,?, 'ops_manager',1,1,0)")
+  .bind(uid(1),"ops.one",hash,salt,uid(2),"ops.two",hash,salt).run();
+});
+after(async()=>{await mf.dispose();});
+
+test("new device stays pending; self-approval is denied; another Ops Manager can approve",async()=>{
+ const pending=await read(await login(loginRequest("CorrectHorse9Battery"),env));
+ assert.equal(pending.status,403);assert.equal(pending.body.error,"DEVICE_PENDING_APPROVAL");
+ const device=await db.prepare("SELECT id FROM devices WHERE user_id=?").bind(uid(1)).first();
+ assert.ok(device);deviceId=device.id;
+ const self=await read(await decideDevice(request("/admin/devices/decision",{device_id:deviceId,decision:"approve"}),env,{
+  userId:uid(1),role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1
+ }));
+ assert.equal(self.status,403);assert.equal(self.body.error,"SELF_APPROVAL_FORBIDDEN");
+ const approved=await read(await decideDevice(request("/admin/devices/decision",{device_id:deviceId,decision:"approve"}),env,{
+  userId:uid(2),role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1
+ }));
+ assert.equal(approved.status,200);assert.equal(approved.body.status,"approved");
+});
+
+test("login returns a usable token; password change rotates token version and revokes old session",async()=>{
+ const logged=await read(await login(loginRequest("CorrectHorse9Battery"),env));
+ assert.equal(logged.status,200);
+ const authRequest=new Request("https://local.test/auth/me",{headers:{authorization:"Bearer "+logged.body.token}});
+ const session=await requireSession(authRequest,env);
+ assert.ok(session);assert.equal(session.userId,uid(1));
+ const bad=await read(await changePassword(request("/auth/change-password",{
+  current_password:"WrongPassword9",new_password:"NewCorrectHorse8Battery"
+ }),env,session));
+ assert.equal(bad.status,401);assert.equal(bad.body.error,"INVALID_CREDENTIALS");
+ const changed=await read(await changePassword(request("/auth/change-password",{
+  current_password:"CorrectHorse9Battery",new_password:"NewCorrectHorse8Battery"
+ }),env,session));
+ assert.equal(changed.status,200);assert.equal(changed.body.relogin_required,true);
+ assert.equal(await requireSession(authRequest,env),null,"old bearer token must stop working immediately");
+ const oldPassword=await read(await login(loginRequest("CorrectHorse9Battery"),env));
+ assert.equal(oldPassword.status,401);
+ const newPassword=await read(await login(loginRequest("NewCorrectHorse8Battery"),env));
+ assert.equal(newPassword.status,200);
+ const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='auth.password_changed' AND actor_user_id=?").bind(uid(1)).first();
+ assert.equal(audit.n,1);
+});
+
+test("blocking an approved device revokes its active sessions and prevents login",async()=>{
+ const logged=await read(await login(loginRequest("NewCorrectHorse8Battery"),env));
+ assert.equal(logged.status,200);
+ const blocked=await read(await decideDevice(request("/admin/devices/decision",{device_id:deviceId,decision:"block"}),env,{
+  userId:uid(2),role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1
+ }));
+ assert.equal(blocked.status,200);assert.equal(blocked.body.status,"blocked");
+ const authRequest=new Request("https://local.test/auth/me",{headers:{authorization:"Bearer "+logged.body.token}});
+ assert.equal(await requireSession(authRequest,env),null);
+ const denied=await read(await login(loginRequest("NewCorrectHorse8Battery"),env));
+ assert.equal(denied.status,403);assert.equal(denied.body.error,"DEVICE_BLOCKED");
+});
+
+test("login rate limit persists across requests and rejects the ninth failed attempt",async()=>{
+ const ip="203.0.113.77";
+ for(let i=0;i<8;i++){
+  const attempt=await read(await login(loginRequest("WrongPassword9", "rate-limit-device-00000001",ip),env));
+  assert.equal(attempt.status,401,`attempt ${i+1}`);
+ }
+ const ninth=await read(await login(loginRequest("WrongPassword9", "rate-limit-device-00000001",ip),env));
+ assert.equal(ninth.status,429);assert.equal(ninth.body.error,"RATE_LIMITED");
+});
