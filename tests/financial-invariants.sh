@@ -597,6 +597,38 @@ INSERT INTO payroll_final_pay_snapshots(
  )
 ),'ops','bad-final-pay-pe2-0001');
 "
+expect_fail "FINAL_PAY_SOURCE_OR_TOTAL_MISMATCH" "
+INSERT INTO payroll_final_pay_snapshots(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,base_pay_piasters,earnings_total_piasters,
+ gross_entitlement_piasters,deductions_requested_piasters,deductions_withheld_piasters,
+ deductions_uncollected_piasters,net_pay_piasters,source_hash,calculation_json,created_by_user_id,request_id
+) VALUES('bad-allocation-pe2','p2','pe2','emp',12000,0,12000,14,0,14,12000,lower(printf('%064d',0)),
+ json_set(
+  json_object(
+ 'base_pay_piasters','12000','earnings_total_piasters','0','gross_entitlement_piasters','12000',
+ 'deductions_requested_piasters','14','deductions_withheld_piasters','14',
+ 'deductions_uncollected_piasters','0','net_pay_piasters','11986',
+ 'allocation_policy','penalty_then_lateness_then_expense',
+ 'uncollected_policy','informational_only_no_debt_no_carry_forward',
+ 'source_snapshot',json_object(
+  'calculation_id','calc-pe2','calculation_source_hash',lower(printf('%064d',0)),
+  'lateness_reservation_id','late-res-pe2','lateness_source_hash',lower(printf('%064d',0)),
+  'earnings',json_array(),
+  'deductions',json_array(
+   json_object('id','late-res-pe2','category','lateness','source_type','attendance','source_id','late-res-pe2',
+    'requested_piasters','13','deducted_piasters','13','uncollected_piasters','0'),
+   json_object('id','d7','category','expense','source_type','expense','source_id','exp-7',
+    'requested_piasters','1','deducted_piasters','1','uncollected_piasters','0')
+  )
+ )
+),'$.deductions_withheld_piasters','0',
+  '$.deductions_uncollected_piasters','14','$.net_pay_piasters','12000',
+  '$.source_snapshot.deductions[0].deducted_piasters','0',
+  '$.source_snapshot.deductions[0].uncollected_piasters','13',
+  '$.source_snapshot.deductions[1].deducted_piasters','0',
+  '$.source_snapshot.deductions[1].uncollected_piasters','1'
+ ),'ops','bad-allocation-final-pay-0001');
+"
 sql "
 INSERT INTO payroll_final_pay_snapshots(
  id,payroll_period_id,payroll_period_employee_id,employee_id,base_pay_piasters,earnings_total_piasters,
