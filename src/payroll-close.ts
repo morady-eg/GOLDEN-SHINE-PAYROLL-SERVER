@@ -35,6 +35,9 @@ export async function closePayrollPeriod(req:Request,env:Env,actor:Session):Prom
   .first<{id:string;month_key:string;status:string}>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_ALREADY_CLOSED"},409);
+ const approval=await env.DB.prepare("SELECT approved_by_user_id FROM payroll_period_approvals WHERE payroll_period_id=?").bind(periodId).first<{approved_by_user_id:string}>();
+ if(!approval)return json({error:"PAYROLL_DEPUTY_APPROVAL_REQUIRED"},409);
+ if(approval.approved_by_user_id===actor.userId)return json({error:"PAYROLL_SELF_APPROVAL_FORBIDDEN"},403);
  const closedAt=now(),requestId=uuid();
  const response={ok:true,period:{id:period.id,month_key:period.month_key,status:"closed",closed_at:closedAt},request_id:requestId};
  try{
@@ -46,9 +49,10 @@ export async function closePayrollPeriod(req:Request,env:Env,actor:Session):Prom
     .bind(uuid(),actor.userId,key,requestHash,periodId,actor.userId,key),
    env.DB.prepare(`UPDATE payroll_periods SET status='closed',closed_by_user_id=?,closed_at=?,close_request_id=?
     WHERE id=? AND status='open'
+     AND EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=? AND a.approved_by_user_id<>?)
      AND EXISTS(SELECT 1 FROM idempotency_keys
       WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing')`)
-    .bind(actor.userId,closedAt,requestId,periodId,actor.userId,key,requestHash),
+    .bind(actor.userId,closedAt,requestId,periodId,periodId,actor.userId,actor.userId,key,requestHash),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
     .bind(JSON.stringify(response),closedAt,actor.userId,key,requestHash)
   ]);
