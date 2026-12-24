@@ -649,3 +649,81 @@ if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
 fi
 echo "PASS: foreign_key_check"
 echo "All financial database invariant tests passed."
+
+
+# Extra-shift applications: employee request -> GS confirmation -> Ops financial approval.
+sql "
+INSERT INTO extra_shift_catalog(id,code,label,created_by_user_id,request_id)
+VALUES('app-clean','APP-CLEAN','تطبيق تنظيف','ops','app-catalog-create-0001');
+INSERT INTO extra_shift_prices(id,catalog_id,price_piasters,effective_from,created_by_user_id,request_id)
+VALUES('app-clean-price','app-clean',500,date('now'),'ops','app-price-create-0001');
+"
+expect_fail "EXTRA_SHIFT_CATALOG_OPS_ONLY" "
+INSERT INTO extra_shift_catalog(id,code,label,created_by_user_id,request_id)
+VALUES('app-gm','APP-GM','Unauthorized catalog','gm_user','app-gm-create-0001');
+"
+expect_fail "EXTRA_SHIFT_PRICE_IMMUTABLE" "UPDATE extra_shift_prices SET price_piasters=1 WHERE id='app-clean-price';"
+sql "
+INSERT INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,
+ source_kind,status,created_by_user_id,created_by_role,request_id)
+VALUES('app-req-employee','p1','pe1','emp','app-clean','2026-01-10',
+ 'employee','pending_gs','employee_user','employee','app-employee-create-0001');
+"
+expect_fail "EXTRA_SHIFT_REQUEST_ACTOR_SCOPE_OR_PERIOD_INVALID" "
+INSERT INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,
+ source_kind,status,created_by_user_id,created_by_role,request_id)
+VALUES('app-forged-employee','p1','pe1','emp','app-clean','2026-01-10',
+ 'employee','pending_gs','report_user','employee','app-forged-create-0001');
+"
+expect_fail "EXTRA_SHIFT_TRANSITION_ACTOR_OR_PRICE_INVALID" "
+UPDATE extra_shift_requests SET status='approved',decided_by_user_id='sup_user',decided_at=CURRENT_TIMESTAMP,
+ price_version_id='app-clean-price',amount_piasters=500 WHERE id='app-req-employee';
+"
+sql "
+UPDATE extra_shift_requests SET status='pending_ops',confirmed_by_user_id='sup_user',
+ confirmation_mode='gs_manual',confirmed_at=CURRENT_TIMESTAMP
+WHERE id='app-req-employee';
+UPDATE extra_shift_requests SET status='approved',decided_by_user_id='ops',decided_at=CURRENT_TIMESTAMP,
+ price_version_id='app-clean-price',amount_piasters=500
+WHERE id='app-req-employee';
+"
+assert_eq "SELECT status||'|'||amount_piasters FROM extra_shift_requests WHERE id='app-req-employee';" "approved|500" "Ops approval snapshots the fixed application price"
+assert_eq "SELECT earning_type||'|'||amount_piasters FROM payroll_earnings WHERE earning_type='extra_shift' AND source_id='app-req-employee';" "extra_shift|500" "approved application creates one positive payroll earning"
+expect_fail "UNIQUE constraint failed" "
+INSERT INTO payroll_earnings(id,payroll_period_id,payroll_period_employee_id,employee_id,earning_type,source_id,
+ amount_piasters,description,created_by_user_id,request_id)
+VALUES('app-duplicate-earning','p1','pe1','emp','extra_shift','app-req-employee',500,'Duplicate','ops','app-duplicate-earning-0001');
+"
+expect_fail "EXTRA_SHIFT_TRANSITION_ACTOR_OR_PRICE_INVALID" "
+UPDATE extra_shift_requests SET amount_piasters=900 WHERE id='app-req-employee';
+"
+
+# GS-created-on-behalf requests carry automatic administrative confirmation, but still need Ops approval.
+sql "
+INSERT INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,
+ source_kind,status,created_by_user_id,created_by_role,confirmed_by_user_id,confirmation_mode,confirmed_at,request_id)
+VALUES('app-req-gs','p1','pe1','emp','app-clean','2026-01-11',
+ 'gs_on_behalf','pending_ops','sup_user','general_supervisor','sup_user','gs_creator_auto',CURRENT_TIMESTAMP,'app-gs-create-0001');
+"
+assert_eq "SELECT status||'|'||confirmation_mode||'|'||confirmed_by_user_id FROM extra_shift_requests WHERE id='app-req-gs';" "pending_ops|gs_creator_auto|sup_user" "GS on-behalf request is automatically confirmed but not financially approved"
+sql "
+UPDATE extra_shift_requests SET status='approved',decided_by_user_id='ops',decided_at=CURRENT_TIMESTAMP,
+ price_version_id='app-clean-price',amount_piasters=500
+WHERE id='app-req-gs';
+"
+assert_eq "SELECT COUNT(*) FROM payroll_earnings WHERE earning_type='extra_shift' AND source_id='app-req-gs';" "1" "GS on-behalf application earns only after Ops approval"
+
+# Ops sets the bonus amount directly; source and resulting earning are immutable and audited.
+sql "
+INSERT INTO bonus_awards(id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,reason,created_by_user_id,request_id)
+VALUES('bonus-1','p1','pe1','emp',2500,'مكافأة أداء','ops','bonus-award-create-0001');
+"
+assert_eq "SELECT earning_type||'|'||amount_piasters FROM payroll_earnings WHERE earning_type='bonus' AND source_id='bonus-1';" "bonus|2500" "Ops bonus creates a single positive earning"
+expect_fail "BONUS_AWARD_OPS_OR_PERIOD_INVALID" "
+INSERT INTO bonus_awards(id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,reason,created_by_user_id,request_id)
+VALUES('bonus-gm','p1','pe1','emp',2500,'Unauthorized bonus','gm_user','bonus-gm-create-0001');
+"
+expect_fail "BONUS_AWARD_IMMUTABLE" "UPDATE bonus_awards SET amount_piasters=1 WHERE id='bonus-1';"
+expect_fail "PAYROLL_EARNINGS_IMMUTABLE" "UPDATE payroll_earnings SET amount_piasters=1 WHERE earning_type='bonus' AND source_id='bonus-1';"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_earnings' AND target_id IN (SELECT id FROM payroll_earnings WHERE source_id IN ('app-req-employee','app-req-gs','bonus-1'));" "3" "application and bonus earnings are audited"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='extra_shift_requests' AND target_id IN ('app-req-employee','app-req-gs');" "4" "application creation, GS confirmation and Ops decisions are audited"
