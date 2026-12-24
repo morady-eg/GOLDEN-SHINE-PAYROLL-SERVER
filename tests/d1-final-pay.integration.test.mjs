@@ -135,10 +135,18 @@ test("manual full-pay disbursement is snapshot-derived, Ops-only, one-time and i
  await assert.rejects(()=>db.prepare("INSERT INTO payroll_manual_disbursements(id,final_pay_snapshot_id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,paid_at,recorded_by_user_id,request_id) VALUES(?,?,?,?,?,9999,'2026-12-24T10:00:00.000Z',?,'direct-db-invalid-amount')").bind("direct-invalid-disbursement",snapshot.id,period,pe2,employee2,ops.userId).run(),/MANUAL_DISBURSEMENT_SOURCE_ACTOR_OR_AMOUNT_INVALID/);
  await assert.rejects(()=>db.prepare("INSERT INTO payroll_manual_disbursements(id,final_pay_snapshot_id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,paid_at,recorded_by_user_id,request_id) VALUES(?,?,?,?,?,?,?,?,'direct-db-self-payout')").bind("direct-self-disbursement",snapshot.id,period,pe2,employee2,snapshot.net_pay_piasters,"2026-12-24T10:00:00.000Z",selfOps.userId).run(),/MANUAL_DISBURSEMENT_SOURCE_ACTOR_OR_AMOUNT_INVALID/);
  const deputyDenied=await result(await recordManualPayrollDisbursement(send("manual-pay-deputy-deny-01"),env,deputy)); assert.equal(deputyDenied.status,403);
- const paid=await result(await recordManualPayrollDisbursement(send("manual-pay-confirmed-0001"),env,ops)); assert.equal(paid.status,201,JSON.stringify(paid.body)); assert.equal(paid.body.disbursement.amount_piasters,10000);
+ const attempts=await Promise.all([
+  recordManualPayrollDisbursement(send("manual-pay-concurrent-0001"),env,ops).then(result),
+  recordManualPayrollDisbursement(send("manual-pay-concurrent-0002"),env,ops).then(result)
+ ]);
+ assert.deepEqual(attempts.map(x=>x.status).sort(),[201,409],JSON.stringify(attempts));
+ const winnerIndex=attempts.findIndex(x=>x.status===201),paid=attempts[winnerIndex];
+ const winnerKey=winnerIndex===0?"manual-pay-concurrent-0001":"manual-pay-concurrent-0002";
+ assert.equal(paid.body.disbursement.amount_piasters,10000);
  const row=await db.prepare("SELECT * FROM payroll_manual_disbursements WHERE id=?").bind(paid.body.disbursement.id).first(); assert.equal(row.amount_piasters,10000);
- const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action=\'payroll.manual_disbursement.recorded\' AND target_id=?").bind(row.id).first(); assert.equal(audit.n,1);
- const replay=await result(await recordManualPayrollDisbursement(send("manual-pay-confirmed-0001"),env,ops)); assert.equal(replay.status,200); assert.equal(replay.body.disbursement.id,row.id);
+ const count=await db.prepare("SELECT COUNT(*) AS n FROM payroll_manual_disbursements WHERE final_pay_snapshot_id=?").bind(snapshot.id).first(); assert.equal(count.n,1);
+ const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.manual_disbursement.recorded' AND target_id=?").bind(row.id).first(); assert.equal(audit.n,1);
+ const replay=await result(await recordManualPayrollDisbursement(send(winnerKey),env,ops)); assert.equal(replay.status,200); assert.equal(replay.body.disbursement.id,row.id);
  const duplicate=await result(await recordManualPayrollDisbursement(send("manual-pay-different-key-01"),env,ops)); assert.equal(duplicate.status,409);
  await assert.rejects(()=>db.prepare("UPDATE payroll_manual_disbursements SET amount_piasters=1 WHERE id=?").bind(row.id).run(),/MANUAL_DISBURSEMENT_IMMUTABLE/);
  await assert.rejects(()=>db.prepare("DELETE FROM payroll_manual_disbursements WHERE id=?").bind(row.id).run(),/MANUAL_DISBURSEMENT_IMMUTABLE/);
