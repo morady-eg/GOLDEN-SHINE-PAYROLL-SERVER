@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   deploy-staging:
-    # Manual dispatch is allowed only from reviewed main or this exact payroll-security PR branch.
+    # Manual dispatch is limited to main and the explicitly allowlisted reviewed Staging branches.
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/payroll-security-invariants-20261224' || github.ref == 'refs/heads/fix/deputy-payroll-self-approval-20261224' || github.ref == 'refs/heads/fix/employee-monthly-approved-expense-cap-20261224'
     runs-on: ubuntu-latest
     timeout-minutes: 15
