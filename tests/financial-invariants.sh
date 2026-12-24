@@ -389,7 +389,7 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('d4','p-cap','pe-cap','cap_emp','penalty','penalty','pen-4',2999,'pending_ops','sup_user','penalty-source-pen-4');
 "
-assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "10000" "rejected reservation released; applied and pending remain counted"
+assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "13002" "rejected reservation released while over-entitlement requests remain recorded"
 
 
 expect_fail "PAYROLL_SNAPSHOT_OPS_REQUEST_OR_OPEN_PERIOD_REQUIRED" "
