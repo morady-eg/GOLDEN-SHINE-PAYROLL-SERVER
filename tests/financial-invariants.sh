@@ -152,7 +152,7 @@ expect_fail "PENALTY_RULE_OPS_OR_VERSION_INVALID" "
 INSERT INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,created_by_user_id,request_id)
 VALUES('rule-gs','RULE-GS',1,'Unauthorized rule',100,'2026-01-01','sup_user','rule-gs-create-0001');
 "
-expect_fail "PENALTY_RULE_OPS_OR_OVERLAP_INVALID" "
+expect_fail "PENALTY_RULE_OPS_OR_VERSION_INVALID" "
 INSERT INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,created_by_user_id,request_id)
 VALUES('rule-out-of-order','RULE-1',3,'Out of order rule',3,'2026-04-15','ops','rule-out-of-order-0001');
 "
