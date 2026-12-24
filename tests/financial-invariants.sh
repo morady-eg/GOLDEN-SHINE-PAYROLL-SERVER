@@ -376,7 +376,7 @@ INSERT INTO payroll_period_employees(
 sql "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
-) VALUES('pe-new-hire','p-mid','new_hire_emp',9000,'{\\"month_key\\":\\"2026-05\\",\\"salary_history_id\\":\\"new-hire-salary\\",\\"monthly_salary_piasters\\":9000,\\"calculation_version\\":\\"salary-snapshot-v1\\",\\"proration\\":\\"none\\"}','new-hire-salary','ops','snapshot-new-hire-0001');
+) VALUES('pe-new-hire','p-mid','new_hire_emp',9000,'{\"month_key\":\"2026-05\",\"salary_history_id\":\"new-hire-salary\",\"monthly_salary_piasters\":9000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','new-hire-salary','ops','snapshot-new-hire-0001');
 "
 assert_eq "SELECT COUNT(*) FROM payroll_period_employees WHERE id='pe-new-hire' AND salary_source_version='new-hire-salary';" "1" "new hire may snapshot first salary effective on hire date"
 expect_fail "PENALTY_SOURCE_ACTOR_SCOPE_RULE_OR_PERIOD_INVALID" "
