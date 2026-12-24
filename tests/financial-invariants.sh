@@ -68,10 +68,34 @@ VALUES('supemp','S1','Supervisor','job','site');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('sup_user','supervisor','x','x','general_supervisor','supemp',1);
 UPDATE employees SET supervisor_employee_id='supemp' WHERE id='emp';
+
+-- Salary source history is ops-only, append-only and strictly chronological.
+INSERT INTO employee_salary_history(
+ id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id
+) VALUES('salary-1','emp','2025-12-01',10000,'ops','salary-create-0001');
+INSERT INTO employee_salary_history(
+ id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id
+) VALUES('salary-2','emp','2026-02-01',12000,'ops','salary-create-0002');
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_employee_id)
 VALUES('report_emp','E2','Report','job','site','supemp');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('report_user','report','x','x','employee','report_emp',1);
+
+expect_fail "SALARY_HISTORY_OPS_ONLY_OR_NON_MONOTONIC" "
+INSERT INTO employee_salary_history(
+ id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id
+) VALUES('salary-employee','report_emp','2025-12-01',9000,'report_user','salary-employee-0001');
+"
+expect_fail "SALARY_HISTORY_OPS_ONLY_OR_NON_MONOTONIC" "
+INSERT INTO employee_salary_history(
+ id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id
+) VALUES('salary-backdated','emp','2026-01-01',11000,'ops','salary-backdated-0001');
+"
+expect_fail "SALARY_HISTORY_IMMUTABLE" "
+UPDATE employee_salary_history SET monthly_salary_piasters=1 WHERE id='salary-1';
+"
+expect_fail "SALARY_HISTORY_IMMUTABLE" "DELETE FROM employee_salary_history WHERE id='salary-1';"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='employee_salary_history' AND target_id IN ('salary-1','salary-2');" "2" "salary changes are audited atomically"
 
 INSERT INTO payroll_periods(id,month_key,created_by_user_id)
 VALUES('p1','2026-01','ops');
