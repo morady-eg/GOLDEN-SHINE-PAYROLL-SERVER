@@ -1,5 +1,5 @@
 import type { Env, Session } from "./identity";
-import { loadPermissions } from "./authorization";
+import { loadPermissions, isSelfApproval } from "./authorization";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -105,10 +105,10 @@ export async function decidePenalty(req:Request,env:Env,actor:Session):Promise<R
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.deduction_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["approve","reject","cancel"].includes(String(decision))||reason.length>500||(decision!=="approve"&&reason.length<3))return json({error:"INVALID_REQUEST"},400);
- const row=await env.DB.prepare("SELECT id,status,created_by_user_id FROM deduction_ledger WHERE id=? AND category='penalty'").bind(id).first<{id:string;status:string;created_by_user_id:string}>();
+ const row=await env.DB.prepare("SELECT id,status,created_by_user_id,employee_id FROM deduction_ledger WHERE id=? AND category='penalty'").bind(id).first<{id:string;status:string;created_by_user_id:string;employee_id:string}>();
  if(!row)return json({error:"NOT_FOUND"},404);
  if(row.status!=="pending_ops")return json({error:"INVALID_STATE"},409);
- if(row.created_by_user_id===actor.userId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
+ if(isSelfApproval(actor,row.employee_id,row.created_by_user_id))return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  const next=decision==="approve"?"approved":decision==="reject"?"rejected":"cancelled";
  const requestId=uuid(),at=now();
  try{
