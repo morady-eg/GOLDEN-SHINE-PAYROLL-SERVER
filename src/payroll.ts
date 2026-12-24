@@ -57,10 +57,13 @@ export async function createPayrollPeriod(req:Request,env:Env,actor:Session):Pro
 }
 
 export async function listPayrollPeriods(url:URL,env:Env,actor:Session):Promise<Response>{
- if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
+ const canReview=actor.role==="deputy_accounts"
+  ?await permitted(env,actor,"payroll.review")
+  :["ops_manager","gm"].includes(actor.role)&&await permitted(env,actor,"payroll.read");
+ if(!canReview)return json({error:"FORBIDDEN"},403);
  const month=url.searchParams.get("month")||"",status=url.searchParams.get("status")||"",limit=Number(url.searchParams.get("limit")||50);
  if((month!==""&&!monthOk(month))||(status!==""&&!["open","closed"].includes(status))||!Number.isInteger(limit)||limit<1||limit>100)return json({error:"INVALID_FILTER"},400);
- const rows=await env.DB.prepare("SELECT p.id,p.month_key,p.status,p.created_at,p.closed_at,m.roster_frozen_at,m.roster_employee_count FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id WHERE (?='' OR p.month_key=?) AND (?='' OR p.status=?) ORDER BY p.month_key DESC LIMIT ?").bind(month,month,status,status,limit).all();
+ const rows=await env.DB.prepare("SELECT p.id,p.month_key,p.status,p.created_at,p.closed_at,m.roster_frozen_at,m.roster_employee_count,a.approved_at,CASE WHEN a.id IS NULL THEN 0 ELSE 1 END AS deputy_approved FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id LEFT JOIN payroll_period_approvals a ON a.payroll_period_id=p.id WHERE (?='' OR p.month_key=?) AND (?='' OR p.status=?) ORDER BY p.month_key DESC LIMIT ?").bind(month,month,status,status,limit).all();
  return json({periods:rows.results||[]});
 }
 
@@ -340,7 +343,10 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
 
 
 export async function listPayrollDayCalculations(url:URL,env:Env,actor:Session):Promise<Response>{
- if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
+ const canReview=actor.role==="deputy_accounts"
+  ?await permitted(env,actor,"payroll.review")
+  :["ops_manager","gm"].includes(actor.role)&&await permitted(env,actor,"payroll.read");
+ if(!canReview)return json({error:"FORBIDDEN"},403);
  const periodId=url.searchParams.get("period_id")||"";
  const after=url.searchParams.get("after_employee_id")||"";
  const limit=Number(url.searchParams.get("limit")||100);
@@ -367,7 +373,10 @@ type ReconciliationLedgerRow={status:string;category:string;amount_piasters:stri
 type ReconciliationCalculationRow={source_snapshot_json:string;source_hash:string};
 type ReconciliationLatenessReservationRow={employee_id:string;payroll_period_employee_id:string;status:string;chargeable_late_minutes:number|null;amount_piasters:number|null;blocker_code:string|null;source_hash:string};
 export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Promise<Response>{
- if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
+ const canReport=actor.role==="deputy_accounts"
+  ?await permitted(env,actor,"payroll.close_report")
+  :["ops_manager","gm"].includes(actor.role)&&await permitted(env,actor,"payroll.read");
+ if(!canReport)return json({error:"FORBIDDEN"},403);
  const periodId=url.searchParams.get("period_id")||"";
  if(!idOk(periodId))return json({error:"INVALID_FILTER"},400);
  const period=await env.DB.prepare(`SELECT p.id,p.month_key,p.status,m.roster_frozen_at,m.roster_employee_count,
