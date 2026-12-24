@@ -49,16 +49,19 @@ export async function getMyPayroll(url:URL,env:Env,actor:Session):Promise<Respon
   try{source=JSON.parse(row.calculation_json) as typeof source;}catch{return json({error:"PAYROLL_SNAPSHOT_INVALID"},409);}
   const snapshot=source.source_snapshot;
   if(!snapshot||!Array.isArray(snapshot.earnings)||!Array.isArray(snapshot.deductions))return json({error:"PAYROLL_SNAPSHOT_INVALID"},409);
-  const earnings=snapshot.earnings.map((item:unknown)=>{
-   const x=item as Earning;const value=amount(x?.amount_piasters);
-   if(!value||typeof x?.earning_type!=="string")throw new Error("INVALID_EARNING");
-   return {type:x.earning_type,amount_piasters:value};
-  });
-  const deductions=snapshot.deductions.map((item:unknown)=>{
-   const x=item as Deduction;const requested=amount(x?.requested_piasters),withheld=amount(x?.deducted_piasters),uncollected=amount(x?.uncollected_piasters);
-   if(typeof x?.category!=="string"||requested===null||withheld===null||uncollected===null)throw new Error("INVALID_DEDUCTION");
-   return {category:x.category,requested_piasters:requested,withheld_piasters:withheld,uncollected_piasters:uncollected};
-  });
+  let earnings:{type:string;amount_piasters:string}[],deductions:{category:string;requested_piasters:string;withheld_piasters:string;uncollected_piasters:string}[];
+  try{
+   earnings=snapshot.earnings.map((item:unknown)=>{
+    const x=item as Earning;const value=amount(x?.amount_piasters);
+    if(value===null||typeof x?.earning_type!=="string")throw new Error("INVALID_EARNING");
+    return {type:x.earning_type,amount_piasters:value};
+   });
+   deductions=snapshot.deductions.map((item:unknown)=>{
+    const x=item as Deduction;const requested=amount(x?.requested_piasters),withheld=amount(x?.deducted_piasters),uncollected=amount(x?.uncollected_piasters);
+    if(typeof x?.category!=="string"||requested===null||withheld===null||uncollected===null)throw new Error("INVALID_DEDUCTION");
+    return {category:x.category,requested_piasters:requested,withheld_piasters:withheld,uncollected_piasters:uncollected};
+   });
+  }catch{return json({error:"PAYROLL_SNAPSHOT_INVALID"},409);}
   const fields=[row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters];
   if(fields.some(x=>amount(x)===null))return json({error:"PAYROLL_SNAPSHOT_INVALID"},409);
   payroll.push({month_key:row.month_key,status:"closed",base_pay_piasters:row.base_pay_piasters,earnings_total_piasters:row.earnings_total_piasters,gross_entitlement_piasters:row.gross_entitlement_piasters,deductions_requested_piasters:row.deductions_requested_piasters,deductions_withheld_piasters:row.deductions_withheld_piasters,deductions_uncollected_piasters:row.deductions_uncollected_piasters,net_pay_piasters:row.net_pay_piasters,earnings,deductions});
