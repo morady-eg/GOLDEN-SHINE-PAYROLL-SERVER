@@ -89,6 +89,8 @@ sql "
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('ops','ops','x','x','ops_manager',1);
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
+VALUES('ops_other','ops_other','x','x','ops_manager',1);
+INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('deputy','deputy','x','x','deputy_accounts',1);
 INSERT INTO sites(id,code,name) VALUES('site','S1','Site');
 INSERT INTO jobs(id,code,title) VALUES('job','J1','Worker');
@@ -382,7 +384,7 @@ INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('d-admin-outside-cap','p-cap','pe-cap','cap_emp','expense','expense','exp-admin-outside-cap',4000,'pending_ops','ops','admin-expense-outside-cap-0001');
-UPDATE deduction_ledger SET status='approved',last_actor_user_id='other_ops',last_request_id='admin-expense-outside-cap-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-admin-outside-cap';
+UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops_other',last_request_id='admin-expense-outside-cap-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-admin-outside-cap';
 "
 assert_eq "SELECT created_by_role FROM expense_request_origin_roles WHERE expense_request_id='exp-admin-outside-cap';" "ops_manager" "admin expense origin role is snapshotted and excluded from employee cap"
 expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
