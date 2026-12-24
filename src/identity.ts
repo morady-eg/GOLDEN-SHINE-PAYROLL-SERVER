@@ -7,6 +7,7 @@ const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status
 const uuid=()=>crypto.randomUUID();
 const b64=(b:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 export const fromB64Url=(s:string)=>{const t=s.replace(/-/g,"+").replace(/_/g,"/");const p=t.length%4===0?t:t+"=".repeat(4-(t.length%4));return Uint8Array.from(atob(p),c=>c.charCodeAt(0));};
+export const bytesToHex=(bytes:Uint8Array)=>Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
 const sha=async(s:string)=>b64(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
 const now=()=>new Date().toISOString();
 export const PASSWORD_ITERATIONS=100000;
@@ -37,8 +38,8 @@ export async function login(request:Request,env:Env):Promise<Response>{
  const iterations=Number(parts[1]);if(!Number.isInteger(iterations)||iterations<100000||iterations>600000)return reply({error:"AUTH_UNAVAILABLE"},503);
  const candidate=await derive(password,user.password_salt,iterations);
  if(!safeEqual(candidate,parts[2])||user.is_active!==1)return reply({error:"INVALID_CREDENTIALS"},401);
- const fpHash=await sha(fingerprint);let device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();
- if(!device){const id=uuid();await env.DB.prepare("INSERT OR IGNORE INTO devices(id,user_id,device_fingerprint_hash,status) VALUES(?,?,?,'pending')").bind(id,user.id,fpHash).run();device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();}
+ const legacyFpHash=await sha(fingerprint);const fpHash=bytesToHex(fromB64Url(legacyFpHash));let device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash IN (?,?)").bind(user.id,fpHash,legacyFpHash).first<{id:string;status:string}>();
+ if(!device){const id=uuid();await env.DB.prepare("INSERT OR IGNORE INTO devices(id,user_id,device_fingerprint_hash,status) VALUES(?,?,?,'pending')").bind(id,user.id,fpHash).run();device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash IN (?,?)").bind(user.id,fpHash,legacyFpHash).first<{id:string;status:string}>();}
  if(!device)return reply({error:"AUTH_UNAVAILABLE"},503);if(device.status==="blocked")return reply({error:"DEVICE_BLOCKED"},403);if(device.status!=="approved")return reply({error:"DEVICE_PENDING_APPROVAL"},403);
  const rawToken=b64(crypto.getRandomValues(new Uint8Array(32)).buffer);const tokenHash=await sha(rawToken);const sessionId=uuid();const created=now();const expires=new Date(Date.now()+sessionLifetimeMs(user.role)).toISOString();const requestId=uuid();
  await env.DB.batch([
