@@ -764,8 +764,7 @@ VALUES('bonus-overflow','p1','pe1','emp',9007199254740992,'Overflow bonus','ops'
 
 # An Ops account linked to the target employee cannot approve that employee's application or award them a bonus.
 sql "
-INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
-VALUES('ops-self','ops-self','x','x','ops_manager','emp',1);
+UPDATE users SET role='ops_manager' WHERE id='employee_user';
 INSERT INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,
  source_kind,status,created_by_user_id,created_by_role,request_id)
 VALUES('app-req-self-approval','p1','pe1','emp','app-clean','2026-01-12',
@@ -775,7 +774,7 @@ UPDATE extra_shift_requests SET status='pending_ops',confirmed_by_user_id='sup_u
 WHERE id='app-req-self-approval';
 "
 expect_fail "EXTRA_SHIFT_TRANSITION_ACTOR_OR_PRICE_INVALID" "
-UPDATE extra_shift_requests SET status='approved',decided_by_user_id='ops-self',decided_at=CURRENT_TIMESTAMP,
+UPDATE extra_shift_requests SET status='approved',decided_by_user_id='employee_user',decided_at=CURRENT_TIMESTAMP,
  price_version_id='app-clean-price',amount_piasters=500 WHERE id='app-req-self-approval';
 "
 sql "
@@ -784,8 +783,9 @@ UPDATE extra_shift_requests SET status='approved',decided_by_user_id='ops',decid
 "
 expect_fail "BONUS_AWARD_OPS_OR_PERIOD_INVALID" "
 INSERT INTO bonus_awards(id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,reason,created_by_user_id,request_id)
-VALUES('bonus-self','p1','pe1','emp',100,'Self award','ops-self','bonus-self-award-0001');
+VALUES('bonus-self','p1','pe1','emp',100,'Self award','employee_user','bonus-self-award-0001');
 "
+sql "UPDATE users SET role='employee' WHERE id='employee_user';"
 
 if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
   echo "FAIL: foreign-key violations after financial behavior tests" >&2
