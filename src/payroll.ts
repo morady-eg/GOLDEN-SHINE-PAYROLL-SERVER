@@ -2,6 +2,7 @@ import type { Env, Session } from "./identity";
 import { loadPermissions } from "./authorization";
 import { derivePayableDays, type AttendanceInput, type RestScheduleInput, type ShiftAssignmentInput, type WeeklyRestRequestInput } from "./payroll-days";
 import { calculateBasePayPiasters } from "./payroll-math";
+import { deriveChargeableLateMinutes } from "./payroll-lateness";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -138,7 +139,7 @@ type CalculationShiftRow = ShiftAssignmentInput & {
  shift_code_snapshot:string; shift_name_snapshot:string; snapshot_provenance:string; grace_minutes_snapshot:number;
 };
 type CalculationAttendanceRow = {
- id:string; employee_id:string; work_date:string; status:string; late_minutes:number;
+ id:string; employee_id:string; work_date:string; status:string; late_minutes:number; grace_minutes_snapshot:number;
  clock_in_at:string|null; clock_out_at:string|null; shift_start_snapshot:string; shift_end_snapshot:string;
 };
 type CalculationRestRow = {id:string;employee_id:string;rest_date:string;status:string;decision_reason:string|null};
@@ -200,7 +201,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
     WHERE a.employee_id IN (${placeholders}) AND a.effective_from<=?
      AND (COALESCE(cl.effective_to,a.effective_to) IS NULL OR COALESCE(cl.effective_to,a.effective_to)>=?)
     ORDER BY a.employee_id,a.effective_from`).bind(...sortedIds,lastDay,firstDay).all<CalculationShiftRow>(),
-   env.DB.prepare(`SELECT id,employee_id,work_date,status,late_minutes,clock_in_at,clock_out_at,
+   env.DB.prepare(`SELECT id,employee_id,work_date,status,late_minutes,grace_minutes_snapshot,clock_in_at,clock_out_at,
     shift_start_snapshot,shift_end_snapshot FROM attendance_days
     WHERE employee_id IN (${placeholders}) AND work_date BETWEEN ? AND ?
     ORDER BY employee_id,work_date`).bind(...sortedIds,firstDay,lastDay).all<CalculationAttendanceRow>(),
@@ -263,7 +264,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
      end_time:x.end_time,grace_minutes:x.grace_minutes_snapshot,site_id:x.site_id_snapshot,timezone:x.timezone_snapshot
     })),
     attendance:attendanceRows.map(x=>({
-     id:x.id,work_date:x.work_date,status:x.status,late_minutes:x.late_minutes,
+     id:x.id,work_date:x.work_date,status:x.status,late_minutes:x.late_minutes,grace_minutes_snapshot:x.grace_minutes_snapshot,
      clock_in_at:x.clock_in_at,clock_out_at:x.clock_out_at,
      shift_start_snapshot:x.shift_start_snapshot,shift_end_snapshot:x.shift_end_snapshot
     })),
@@ -375,7 +376,8 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
  // Never aggregate money through SQLite SUM/REAL: aggregate exact integer-piastre strings with BigInt.
  const sumMoney=(rows:ReconciliationMoneyRow[])=>rows.reduce((sum,row)=>sum+BigInt(row.amount_piasters||"0"),0n);
  const salaryTotal=sumMoney(salaryItems);
- let basePayTotal=0n,totalLateMinutes=0n,lateAttendanceDays=0;
+ let basePayTotal=0n,totalLateMinutes=0n,chargeableLateMinutes=0n,lateAttendanceDays=0;
+ let latenessSourceIncomplete=false,latenessSourceAmbiguous=false;
  for(const row of calculationItems){
   try{
    const source=JSON.parse(row.source_snapshot_json) as {base_pay_piasters?:unknown;attendance?:unknown};
@@ -384,10 +386,19 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
    if(!Array.isArray(source.attendance))throw new Error("missing attendance source");
    for(const item of source.attendance){
     if(!item||typeof item!=="object")throw new Error("invalid attendance source");
-    const late=(item as {late_minutes?:unknown}).late_minutes;
-    if(late===null||late===undefined)continue;
-    if(!Number.isSafeInteger(late)||Number(late)<0)throw new Error("invalid late minutes");
-    if(Number(late)>0){totalLateMinutes+=BigInt(Number(late));lateAttendanceDays++;}
+    const attendance=item as {late_minutes?:unknown;grace_minutes_snapshot?:unknown};
+    if(attendance.late_minutes===null||attendance.late_minutes===undefined)continue;
+    if(!Number.isSafeInteger(attendance.late_minutes)||Number(attendance.late_minutes)<0)throw new Error("invalid late minutes");
+    if(!Number.isSafeInteger(attendance.grace_minutes_snapshot)||Number(attendance.grace_minutes_snapshot)<0||
+       Number(attendance.grace_minutes_snapshot)>180){latenessSourceIncomplete=true;continue;}
+    const lateness=deriveChargeableLateMinutes(Number(attendance.late_minutes),Number(attendance.grace_minutes_snapshot));
+    if(!lateness.ready){
+     if(lateness.reason==="LEGACY_LATENESS_AMBIGUOUS"){latenessSourceAmbiguous=true;continue;}
+     throw new Error("invalid lateness source");
+    }
+    totalLateMinutes+=BigInt(lateness.actual_late_minutes);
+    chargeableLateMinutes+=BigInt(lateness.chargeable_late_minutes);
+    if(lateness.chargeable_late_minutes>0)lateAttendanceDays++;
    }
   }catch{return json({error:"PAYROLL_CALCULATION_SOURCE_SNAPSHOT_INVALID"},409);}
  }
@@ -415,7 +426,9 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
  if(pending>0n)blockers.push("PAYROLL_DEDUCTIONS_PENDING");
  if(approved>0n)blockers.push("PAYROLL_DEDUCTIONS_APPROVED_NOT_APPLIED");
  const netPayBlockers:string[]=[];
- if(totalLateMinutes>0n)netPayBlockers.push("PAYROLL_LATENESS_AMOUNT_RULE_NOT_CONFIGURED");
+ if(latenessSourceIncomplete)netPayBlockers.push("PAYROLL_LATENESS_SOURCE_SNAPSHOT_INCOMPLETE");
+ if(latenessSourceAmbiguous)netPayBlockers.push("PAYROLL_LATENESS_SOURCE_AMBIGUOUS");
+ if(chargeableLateMinutes>0n)netPayBlockers.push("PAYROLL_LATENESS_ROUNDING_RULE_NOT_CONFIGURED");
  netPayBlockers.push("PAYROLL_BONUS_SOURCE_NOT_IMPLEMENTED");
  netPayBlockers.push("PAYROLL_EXTRA_SHIFT_SOURCE_NOT_IMPLEMENTED");
  netPayBlockers.push("PAYROLL_CARRYOVER_SOURCE_NOT_IMPLEMENTED");
@@ -428,7 +441,8 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
   deductions:{by_status:byStatus,by_category:byCategory,pending_total_piasters:pending.toString(),
    approved_unapplied_total_piasters:approved.toString(),applied_total_piasters:applied.toString(),
    rejected_total_piasters:rejected.toString(),cancelled_total_piasters:cancelled.toString()},
-  attendance:{late_attendance_days:lateAttendanceDays,total_late_minutes:totalLateMinutes.toString()},
+  attendance:{late_attendance_days:lateAttendanceDays,total_late_minutes:totalLateMinutes.toString(),
+   chargeable_late_minutes:chargeableLateMinutes.toString(),grace_minutes:15},
   structural_reconciliation_ready:blockers.length===0,blockers,
   final_net_pay_ready:false,final_net_pay_blockers:netPayBlockers,
   final_net_pay_available:false
