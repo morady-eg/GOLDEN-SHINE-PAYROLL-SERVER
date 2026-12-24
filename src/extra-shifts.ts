@@ -161,6 +161,7 @@ export async function createBonusAward(req:Request,env:Env,actor:Session):Promis
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const employeeId=d.employee_id,month=d.month_key,amount=d.amount_piasters,reason=typeof d.reason==="string"?d.reason.trim():"",key=d.idempotency_key;
  if(!idOk(employeeId)||typeof month!=="string"||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||!Number.isSafeInteger(amount)||Number(amount)<1||reason.length<3||reason.length>500||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
+ if(actor.employeeId===employeeId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  const requestHash=await hash(JSON.stringify({employee_id:employeeId,month_key:month,amount_piasters:amount,reason}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
  const target=await env.DB.prepare("SELECT p.id AS period_id,pe.id AS period_employee_id FROM payroll_periods p JOIN payroll_period_employees pe ON pe.payroll_period_id=p.id WHERE p.month_key=? AND p.status='open' AND pe.employee_id=?").bind(month,employeeId).first<{period_id:string;period_employee_id:string}>();
