@@ -39,14 +39,6 @@ WHEN NOT EXISTS(
   AND actor.is_active=1
   AND (
    (actor.role='employee' AND actor.employee_id=NEW.employee_id)
-   OR
-   (actor.role='general_supervisor' AND EXISTS(
-    SELECT 1 FROM employees supervisor
-    WHERE supervisor.id=actor.employee_id
-     AND supervisor.employment_status='active'
-     AND target.supervisor_employee_id=supervisor.id
-     AND target.site_id=supervisor.site_id
-   ))
    OR actor.role='ops_manager'
   )
 )
