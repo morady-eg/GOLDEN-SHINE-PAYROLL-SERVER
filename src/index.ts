@@ -4,6 +4,7 @@ import { listUsers, createUser, updateUser } from "./users";
 import { listEmployees } from "./employees";
 import { listSites, listJobs, saveSite, saveJob, saveEmployee } from "./organization";
 import { createShift, listShifts, assignShift, setSiteGeofence, punch, myAttendance, teamAttendance, reviewAttendance } from "./attendance";
+import { requestWeeklyRest, listWeeklyRest, decideWeeklyRest } from "./weekly-rest";
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
@@ -33,6 +34,9 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="GET"&&url.pathname==="/attendance/me")return await myAttendance(url,env,session);
   if(request.method==="GET"&&url.pathname==="/attendance/team")return await teamAttendance(url,env,session);
   if(request.method==="POST"&&url.pathname==="/attendance/review")return await reviewAttendance(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/leave/weekly-rest")return await requestWeeklyRest(request,env,session);
+  if(request.method==="GET"&&(url.pathname==="/leave/mine"||url.pathname==="/leave/team"))return await listWeeklyRest(url,env,session);
+  if(request.method==="POST"&&url.pathname==="/leave/weekly-rest/review")return await decideWeeklyRest(request,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/sites")return await saveSite(request,env,session,false);
   if(request.method==="POST"&&url.pathname==="/admin/sites/update")return await saveSite(request,env,session,true);
   if(request.method==="POST"&&url.pathname==="/admin/jobs")return await saveJob(request,env,session,false);

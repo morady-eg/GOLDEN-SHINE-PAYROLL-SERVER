@@ -87,3 +87,14 @@
 - [ ] A valid clock-in alone remains in_progress and is not payable; only a valid completed punch pair becomes accepted.
 - [ ] A supervisor cannot accept an attendance record until both clock-in and clock-out exist.
 - [ ] Assignments referencing inactive shifts cannot be used for new punches.
+
+## Weekly rest workflow gates
+- [ ] Employees can request only their own future rest date.
+- [ ] General supervisors can request only for active direct reports in their own active site.
+- [ ] Non-ops roles cannot approve or reject weekly rest requests, even with forged permission overrides.
+- [ ] A rest request can be approved only once; concurrent decisions produce one result and one audit event.
+- [ ] An employee cannot have two pending/approved weekly-rest requests in the same week.
+- [ ] Past-dated requests and decisions after the rest date are rejected.
+- [ ] Request and decision audit rows commit atomically with their state changes.
+- [ ] Weekly-rest approval has no payroll effect until the payroll engine explicitly consumes approved requests.
+- [ ] Cancellation/replacement semantics are defined and tested before exposing cancellation.
