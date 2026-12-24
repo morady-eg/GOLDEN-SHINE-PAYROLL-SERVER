@@ -309,12 +309,16 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
 export async function listPayrollDayCalculations(url:URL,env:Env,actor:Session):Promise<Response>{
  if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
  const periodId=url.searchParams.get("period_id")||"";
- if(!idOk(periodId))return json({error:"INVALID_FILTER"},400);
+ const after=url.searchParams.get("after_employee_id")||"";
+ const limit=Number(url.searchParams.get("limit")||100);
+ if(!idOk(periodId)||(after!==""&&!idOk(after))||!Number.isInteger(limit)||limit<1||limit>500)return json({error:"INVALID_FILTER"},400);
  const period=await env.DB.prepare("SELECT id,month_key,status FROM payroll_periods WHERE id=?").bind(periodId).first<{id:string;month_key:string;status:string}>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  const rows=await env.DB.prepare(`SELECT c.id,c.employee_id,c.payable_days,c.absence_days,c.base_pay_piasters,
   c.source_hash,c.calculation_version,c.created_at
   FROM payroll_day_calculations c
-  WHERE c.payroll_period_id=? ORDER BY c.employee_id LIMIT 500`).bind(periodId).all();
- return json({period,calculations:rows.results||[]});
+  WHERE c.payroll_period_id=? AND (?='' OR c.employee_id>?)
+  ORDER BY c.employee_id LIMIT ?`).bind(periodId,after,after,limit+1).all<{id:string;employee_id:string}>();
+ const all=rows.results||[],hasMore=all.length>limit,calculations=hasMore?all.slice(0,limit):all;
+ return json({period,calculations,next_cursor:hasMore?calculations[calculations.length-1].employee_id:null});
 }
