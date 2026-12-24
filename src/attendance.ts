@@ -108,7 +108,10 @@ export async function punch(req:Request,env:Env,actor:Session){
  const yesterday=addDays(local.date,-1);
  const todayAssignment=await assignmentForDate(env,actor.employeeId,local.date);
  const yesterdayAssignment=await assignmentForDate(env,actor.employeeId,yesterday);
- const yesterdayIsOvernight=!!yesterdayAssignment&&yesterdayAssignment.end_time<=yesterdayAssignment.start_time&&local.time<yesterdayAssignment.end_time;
+ const yesterdayOpen=await env.DB.prepare("SELECT 1 FROM attendance_days WHERE employee_id=? AND work_date=? AND clock_out_at IS NULL AND status<>'rejected' LIMIT 1").bind(actor.employeeId,yesterday).first();
+ const yesterdayEndMinute=yesterdayAssignment?timeMinute(yesterdayAssignment.end_time):0;
+ const yesterdayIsOvernight=!!yesterdayAssignment&&yesterdayAssignment.end_time<=yesterdayAssignment.start_time&&
+   (local.time<yesterdayAssignment.end_time|| (!!yesterdayOpen&&local.minute<=yesterdayEndMinute+360));
  const assignment=(yesterdayIsOvernight?yesterdayAssignment:todayAssignment) as ShiftRow|null;
  if(!assignment)return json({error:"SHIFT_NOT_ASSIGNED"},409);
  const overnight=assignment.end_time<=assignment.start_time;
