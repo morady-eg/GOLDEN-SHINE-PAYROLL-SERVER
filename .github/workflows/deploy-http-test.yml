@@ -65,11 +65,40 @@ jobs:
 
       - name: Verify test Worker health
         run: |
-          URL="https://golden-shine-payroll-http-test-20261224.morady-eg.workers.dev/health"
+          BASE="https://golden-shine-payroll-http-test-20261224.morady-eg.workers.dev"
           for attempt in 1 2 3 4 5; do
-            if curl --fail --silent --show-error "$URL"; then
-              exit 0
+            if curl --fail --silent --show-error "$BASE/health" | grep -q '"ok":true'; then
+              break
+            fi
+            if [ "$attempt" = "5" ]; then
+              echo "Health check failed"
+              exit 1
             fi
             sleep 3
           done
-          exit 1
+
+      - name: Verify unauthenticated HTTP routes are denied
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://golden-shine-payroll-http-test-20261224.morady-eg.workers.dev"
+          check_unauthorized() {
+            local method="$1"
+            local path="$2"
+            local code
+            code="$(curl --silent --show-error --output /tmp/http-body --write-out '%{http_code}' \
+              --request "$method" "$BASE$path" \
+              --header 'content-type: application/json' \
+              --data-binary '{}')"
+            echo "$method $path -> HTTP $code"
+            if [ "$code" != "401" ]; then
+              cat /tmp/http-body
+              echo "Expected HTTP 401 for unauthenticated $method $path"
+              exit 1
+            fi
+            grep -q '"error":"UNAUTHORIZED"' /tmp/http-body
+          }
+          check_unauthorized GET /auth/me
+          check_unauthorized GET /finance/deductions
+          check_unauthorized GET /admin/users
+          check_unauthorized POST /finance/expenses
