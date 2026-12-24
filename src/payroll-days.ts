@@ -153,7 +153,7 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
     // A mid-month hire is prorated by actual payable dates from hire date.
     const calculationLastDay = serviceEnd < bounds.last ? serviceEnd : bounds.last;
     const excludedCalendarDates = fullMonth && daysInMonth === 31 ? [bounds.last] : [];
-    const startDate = fullMonth ? bounds.first : input.hired_at;
+    const startDate = input.hired_at > bounds.first ? input.hired_at : bounds.first;
     const present = new Set<string>();
     const paidRest = new Set<string>();
     const absences = new Set<string>();
