@@ -2,18 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { closePayrollPeriod } from "../src/payroll-close.ts";
 
-function makeEnv({batchFails=false,periodStatus="open"}={}) {
+function makeEnv({batchFails=false,periodStatus="open",batchChanges=null}={}) {
  const calls=[];
+ let currentStatus=periodStatus;
  const DB={
   prepare(sql){
    return {bind(...params){
     return {
      sql,params,
      async first(){
+      if(sql.startsWith("SELECT request_hash,status,response_json FROM idempotency_keys"))return null;
       if(sql.startsWith("SELECT id,month_key,status FROM payroll_periods"))
-       return {id:"123e4567-e89b-42d3-a456-426614174000",month_key:"2026-11",status:periodStatus};
-      if(sql.startsWith("SELECT status FROM payroll_periods"))
-       return {status:periodStatus};
+       return {id:"123e4567-e89b-42d3-a456-426614174000",month_key:"2026-11",status:currentStatus};
+      if(sql.startsWith("SELECT status FROM payroll_periods"))return {status:currentStatus};
       return null;
      },
      async all(){return {results:[]};}
@@ -23,6 +24,7 @@ function makeEnv({batchFails=false,periodStatus="open"}={}) {
   async batch(statements){
    calls.push(statements.map(x=>({sql:x.sql,params:x.params})));
    if(batchFails)throw new Error("D1 constraint rejected close");
+   if(batchChanges){currentStatus="closed";return batchChanges.map(changes=>({meta:{changes}}));}
    return statements.map(()=>({meta:{changes:1}}));
   }
  };
@@ -34,7 +36,7 @@ const request=()=>new Request("https://example.test/admin/payroll-periods/close"
  body:JSON.stringify({period_id:"123e4567-e89b-42d3-a456-426614174000",idempotency_key:"close-november-2026-01"})
 });
 
-test("closes an open period through one idempotent D1 batch and records the Ops actor",async()=>{
+test("closes an open period through one guarded D1 batch and records the Ops actor",async()=>{
  const {env,calls}=makeEnv();
  const response=await closePayrollPeriod(request(),env,actor);
  const data=await response.json();
@@ -42,11 +44,23 @@ test("closes an open period through one idempotent D1 batch and records the Ops 
  assert.equal(data.period.status,"closed");
  assert.equal(calls.length,1);
  assert.equal(calls[0].length,3);
+ const insert=calls[0][0];
+ assert.match(insert.sql,/INSERT INTO idempotency_keys[\s\S]*SELECT[\s\S]*WHERE EXISTS\(SELECT 1 FROM payroll_periods WHERE id=\? AND status='open'\)/);
+ assert.deepEqual(insert.params.slice(4),["123e4567-e89b-42d3-a456-426614174000","ops-user","close-november-2026-01"]);
  const update=calls[0].find(x=>x.sql.startsWith("UPDATE payroll_periods"));
  assert.ok(update);
  assert.match(update.sql,/status='closed'.*WHERE id=\? AND status='open'/);
  assert.equal(update.params[0],"ops-user");
  assert.equal(update.params[3],"123e4567-e89b-42d3-a456-426614174000");
+});
+
+test("does not persist a successful idempotency response when a competing close wins",async()=>{
+ const {env,calls}=makeEnv({batchChanges:[0,0,0]});
+ const response=await closePayrollPeriod(request(),env,actor);
+ assert.equal(response.status,409);
+ assert.deepEqual(await response.json(),{error:"PAYROLL_PERIOD_CLOSE_CONFLICT"});
+ assert.equal(calls.length,1);
+ assert.match(calls[0][0].sql,/WHERE EXISTS\(SELECT 1 FROM payroll_periods WHERE id=\? AND status='open'\)/);
 });
 
 test("returns a conflict when a database close guard rejects the period",async()=>{
