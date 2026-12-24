@@ -6,6 +6,7 @@ const monthOk=(v:string)=>/^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 
 type SelfPayrollRow={
  month_key:string;
+ monthly_salary_piasters:string;
  base_pay_piasters:string;
  earnings_total_piasters:string;
  gross_entitlement_piasters:string;
@@ -27,6 +28,7 @@ export async function getMyPayroll(url:URL,env:Env,actor:Session):Promise<Respon
  const month=url.searchParams.get("month_key")||"";
  if(month!==""&&!monthOk(month))return json({error:"INVALID_MONTH"},400);
  const rows=await env.DB.prepare(`SELECT p.month_key,
+  CAST(pe.base_salary_piasters AS TEXT) AS monthly_salary_piasters,
   CAST(f.base_pay_piasters AS TEXT) AS base_pay_piasters,
   CAST(f.earnings_total_piasters AS TEXT) AS earnings_total_piasters,
   CAST(f.gross_entitlement_piasters AS TEXT) AS gross_entitlement_piasters,
@@ -37,6 +39,7 @@ export async function getMyPayroll(url:URL,env:Env,actor:Session):Promise<Respon
   f.calculation_json
   FROM payroll_final_pay_snapshots f
   JOIN payroll_periods p ON p.id=f.payroll_period_id AND p.status='closed'
+  JOIN payroll_period_employees pe ON pe.id=f.payroll_period_employee_id
   JOIN employees e ON e.id=f.employee_id
   JOIN users u ON u.id=? AND u.role='employee' AND u.is_active=1 AND u.employee_id=e.id
   WHERE e.id=? AND (?='' OR p.month_key=?)
@@ -62,9 +65,9 @@ export async function getMyPayroll(url:URL,env:Env,actor:Session):Promise<Respon
     return {category:x.category,requested_piasters:requested,withheld_piasters:withheld,uncollected_piasters:uncollected};
    });
   }catch{return json({error:"PAYROLL_SNAPSHOT_INVALID"},409);}
-  const fields=[row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters];
+  const fields=[row.monthly_salary_piasters,row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters];
   if(fields.some(x=>amount(x)===null))return json({error:"PAYROLL_SNAPSHOT_INVALID"},409);
-  payroll.push({month_key:row.month_key,status:"closed",base_pay_piasters:row.base_pay_piasters,earnings_total_piasters:row.earnings_total_piasters,gross_entitlement_piasters:row.gross_entitlement_piasters,deductions_requested_piasters:row.deductions_requested_piasters,deductions_withheld_piasters:row.deductions_withheld_piasters,deductions_uncollected_piasters:row.deductions_uncollected_piasters,net_pay_piasters:row.net_pay_piasters,earnings,deductions});
+  payroll.push({month_key:row.month_key,status:"closed",monthly_salary_piasters:row.monthly_salary_piasters,base_pay_piasters:row.base_pay_piasters,earnings_total_piasters:row.earnings_total_piasters,gross_entitlement_piasters:row.gross_entitlement_piasters,deductions_requested_piasters:row.deductions_requested_piasters,deductions_withheld_piasters:row.deductions_withheld_piasters,deductions_uncollected_piasters:row.deductions_uncollected_piasters,net_pay_piasters:row.net_pay_piasters,earnings,deductions});
  }
  return json({payroll});
 }
