@@ -54,13 +54,29 @@ export async function login(request:Request,env:Env):Promise<Response>{
 }
 export async function requireSession(request:Request,env:Env):Promise<Session|null>{
  const token=tokenFrom(request);if(!token)return null;const tokenHash=await sha(token);
+ const checkedAt=now();
+ const idleCutoff=new Date(Date.now()-7*86400000).toISOString();
  const row=await env.DB.prepare(`SELECT u.id AS user_id,u.role,u.employee_id,u.must_change_password,u.token_version
  FROM sessions s JOIN users u ON u.id=s.user_id JOIN devices d ON d.id=s.device_id
  LEFT JOIN employees e ON e.id=u.employee_id
  WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND s.last_seen_at>? AND s.token_version=u.token_version AND u.is_active=1 AND d.status='approved' AND (u.employee_id IS NULL OR e.employment_status='active')`)
- .bind(tokenHash,now(),new Date(Date.now()-7*86400000).toISOString()).first<{user_id:string;role:string;employee_id:string|null;must_change_password:number;token_version:number}>();
+ .bind(tokenHash,checkedAt,idleCutoff).first<{user_id:string;role:string;employee_id:string|null;must_change_password:number;token_version:number}>();
  if(!row)return null;
- await env.DB.prepare("UPDATE sessions SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now(),tokenHash).run();
+ // Revalidate every revocable condition while touching the session. If logout,
+ // device blocking, password rotation, account deactivation, or expiry wins the
+ // race after SELECT, this conditional UPDATE changes no row and access is denied.
+ const touched=await env.DB.prepare(`UPDATE sessions
+ SET last_seen_at=MAX(last_seen_at,?)
+ WHERE token_hash=? AND revoked_at IS NULL AND expires_at>? AND last_seen_at>?
+ AND token_version=?
+ AND EXISTS(
+  SELECT 1 FROM users u LEFT JOIN employees e ON e.id=u.employee_id
+  WHERE u.id=sessions.user_id AND u.is_active=1 AND u.token_version=?
+   AND (u.employee_id IS NULL OR e.employment_status='active')
+ )
+ AND EXISTS(SELECT 1 FROM devices d WHERE d.id=sessions.device_id AND d.status='approved')`)
+ .bind(checkedAt,tokenHash,checkedAt,idleCutoff,row.token_version,row.token_version).run();
+ if(!touched.meta.changes)return null;
  return {userId:row.user_id,role:row.role,employeeId:row.employee_id,mustChangePassword:row.must_change_password===1,tokenVersion:row.token_version};
 }
 export async function logout(request:Request,env:Env):Promise<Response>{
