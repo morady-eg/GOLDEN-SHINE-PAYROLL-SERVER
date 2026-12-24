@@ -205,7 +205,7 @@ expect_fail "UNIQUE constraint failed" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('duplicate','p1','pe1','emp','expense','expense','exp-1',1,'pending_ops','ops','test-request-0006');
+) VALUES('duplicate','p1','pe1','emp','expense','expense','exp-1',7000,'pending_supervisor','employee_user','test-request-0004');
 "
 
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d1-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
