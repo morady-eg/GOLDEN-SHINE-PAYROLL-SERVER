@@ -117,7 +117,7 @@ The target deduction ID is in the URL. Actor identity and role are session-deriv
 
 ### Apply approved deductions
 
-There is no standalone `/finance/deductions/:id/apply` route. The final-pay endpoint performs the `approved` → `applied` transition for each included employee inside the same D1 batch that writes the immutable final-pay snapshot. The transition uses the Ops session actor and the final-pay request ID; database audit triggers record the before/after state. If any transition or snapshot fails, D1 rolls back the whole batch. Replays return the stored idempotent response and cannot apply a deduction twice.
+There is no standalone `/finance/deductions/:id/apply` route. The final-pay endpoint performs the `approved` → `applied` transition for each included employee inside the same D1 batch that writes the immutable final-pay snapshot. The transition uses the Ops session actor and the final-pay request ID; database audit triggers record the before/after state. Applying an already-approved item is not a second approval decision, so the finalizer may be its creator or beneficiary; the original approval remains blocked for creators/beneficiaries. If any transition or snapshot fails, D1 rolls back the whole batch. Replays return the stored idempotent response and cannot apply a deduction twice.
 
 ## Required implementation prerequisites
 
