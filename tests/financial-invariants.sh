@@ -457,6 +457,12 @@ UPDATE payroll_periods SET roster_frozen_at=CURRENT_TIMESTAMP,roster_employee_co
 "
 expect_fail "PAYROLL_ROSTER_EMPLOYEE_SET_FROZEN" "UPDATE employees SET employment_status='suspended' WHERE id='emp';"
 expect_fail "PAYROLL_ROSTER_IMMUTABLE" "DELETE FROM payroll_period_roster WHERE payroll_period_id='p2' AND employee_id='emp';"
+expect_fail "PAYROLL_ROSTER_IMMUTABLE" "UPDATE payroll_periods SET roster_employee_count=2 WHERE id='p2';"
+expect_fail "PAYROLL_ROSTER_REQUIRED_OR_EMPLOYEE_NOT_IN_ROSTER" "
+INSERT INTO payroll_period_employees(
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
+) VALUES('pe-outside-roster','p2','report_emp',10000,'{\\"month_key\\":\\"2026-02\\",\\"salary_history_id\\":\\"salary-report\\",\\"monthly_salary_piasters\\":10000,\\"weekly_rest_schedule\\":[{\\"id\\":\\"rest-report\\",\\"day_of_week\\":5,\\"effective_from\\":\\"2025-12-01\\"}],\\"calculation_version\\":\\"salary-snapshot-v1\\",\\"proration\\":\\"none\\"}','salary-report','ops','snapshot-outside-roster-0001');
+"
 add_expense_source 'exp-5' 'pe2' 'emp' 100 'employee_user' 'test-request-0010'
 # Prepare the matching immutable source while the period is still open.
 # The later d6 insert must reach the closed-period guard, not fail earlier on source mismatch.
