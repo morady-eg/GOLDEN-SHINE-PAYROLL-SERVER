@@ -50,3 +50,8 @@ CI runs TypeScript checks, payroll/authorization/identity Node unit tests, local
 - `tests/`: unit tests and SQLite financial invariants.
 
 An isolated staging Worker and staging D1 database are deployed for validation. No production deployment or production Cloudflare resource changes are part of this work.
+
+
+## Employee payslips
+
+`GET /me/payroll` returns only the authenticated employee's own closed-period payslips. It never exposes open payroll periods, approver identities, or internal source UUIDs.
