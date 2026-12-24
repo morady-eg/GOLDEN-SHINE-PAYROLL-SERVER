@@ -13,11 +13,11 @@ test("allocates deductions in penalty, lateness, expense priority and reports un
   ],
  });
  assert.equal(result.gross_entitlement_piasters,"10500");
- assert.equal(result.deductions_withheld_piasters,"10500");
- assert.equal(result.deductions_uncollected_piasters,"2500");
- assert.equal(result.net_pay_piasters,"0");
+ assert.equal(result.deductions_withheld_piasters,"10000");
+ assert.equal(result.deductions_uncollected_piasters,"3000");
+ assert.equal(result.net_pay_piasters,"500");
  assert.deepEqual(result.deductions.map(x=>[x.category,x.deducted_piasters,x.uncollected_piasters]),[
-  ["penalty","4000","0"],["lateness","2000","0"],["expense","4500","2500"],
+  ["penalty","4000","0"],["lateness","2000","0"],["expense","4000","3000"],
  ]);
  assert.equal(result.uncollected_policy,"informational_only_no_debt_no_carry_forward");
 });
@@ -28,6 +28,7 @@ test("never makes net pay negative when deductions exceed earned entitlement", (
   deductions:[{id:"p",category:"penalty",amount_piasters:9000,source_type:"penalty",source_id:"p"}],
  });
  assert.equal(result.net_pay_piasters,"0");
+ assert.equal(result.deductions_withheld_piasters,"2500");
  assert.equal(result.deductions_uncollected_piasters,"6500");
 });
 
@@ -39,7 +40,10 @@ test("allows partial-month earned pay and applies earnings before deductions", (
  });
  assert.equal(result.gross_entitlement_piasters,"4000");
  assert.equal(result.net_pay_piasters,"0");
- assert.equal(result.deductions[0].uncollected_piasters,"500");
+ assert.equal(result.deductions[0].deducted_piasters,"3000");
+ assert.equal(result.deductions[0].uncollected_piasters,"1500");
+ assert.equal(result.deductions_withheld_piasters,"3000");
+ assert.equal(result.net_pay_piasters,"1000");
 });
 
 test("rejects unsafe numeric values and duplicate source ids", () => {
