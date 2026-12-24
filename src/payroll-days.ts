@@ -166,12 +166,12 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
         present.add(date);
         continue;
       }
-      if (isRest) {
-        paidRest.add(date);
-        continue;
-      }
       if (status === "rejected") {
         absences.add(date);
+        continue;
+      }
+      if (isRest) {
+        paidRest.add(date);
         continue;
       }
       if (status === "pending_review" || status === "in_progress") {
