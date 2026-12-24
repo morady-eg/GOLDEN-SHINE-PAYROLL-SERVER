@@ -162,3 +162,10 @@ These are blockers, not optional polish:
 ### Lateness eligibility and source integrity
 - Rejected attendance is an unpaid absence and is excluded from lateness-minute and lateness-money totals, preventing a second deduction for the same rejected day. Only accepted attendance contributes lateness deductions; unresolved attendance cannot be used for payroll calculation.
 - Reconciliation verifies each immutable day-calculation source JSON against its stored SHA-256 hash before reading salary or attendance values. Missing/invalid lateness counters fail closed rather than being treated as zero.
+
+
+### Monthly lateness cap reservation (migration 0032)
+- Every immutable payroll day calculation now carries a monthly lateness reservation derived only from accepted attendance. Rejected attendance is an unpaid absence and is not charged again as lateness.
+- A ready reservation stores the employee's summed chargeable minutes and one final half-up piastre amount. Ambiguous legacy grace data or incomplete counters create a blocked reservation; the system does not assume zero.
+- The immutable reservation is linked to the exact day-calculation ID and source hash, audited, and checked against the salary snapshot. Expense and penalty cap triggers now include the reserved lateness amount, and fail closed when a calculation has no ready reservation.
+- Month close requires complete ready lateness reservations. It is also temporarily blocked with `PAYROLL_FINAL_PAY_ENGINE_NOT_IMPLEMENTED` until the immutable final-net-pay engine and complete roster result coverage are implemented. This is intentional: a month must not close with only base-pay calculations.
