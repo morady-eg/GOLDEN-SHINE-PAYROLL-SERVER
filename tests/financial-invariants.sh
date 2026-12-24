@@ -88,8 +88,8 @@ INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_ac
 VALUES('sup_user','supervisor','x','x','general_supervisor','supemp',1);
 UPDATE employees SET supervisor_employee_id='supemp' WHERE id IN ('emp','cap_emp');
 INSERT INTO shifts(id,code,name,start_time,end_time,grace_minutes) VALUES('shift-1','DAY','Day shift','09:00','17:00',15);
-INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot)
-VALUES('assign-emp','emp','shift-1','2025-12-01',NULL,'ops','DAY','Day shift','09:00','17:00',15);
+INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot)
+VALUES('assign-emp','emp','shift-1','2025-12-01',NULL,'ops','DAY','Day shift','09:00','17:00',15,'site','Africa/Cairo');
 
 -- Salary source history is ops-only, append-only and strictly chronological.
 -- A first salary may be effective on the hire date, but never before it.
@@ -512,8 +512,8 @@ assert_eq "SELECT start_time_snapshot||'|'||end_time_snapshot||'|'||grace_minute
 expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "UPDATE employee_shift_assignments SET end_time_snapshot='19:00' WHERE id='assign-emp';"
 expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "DELETE FROM employee_shift_assignments WHERE id='assign-emp';"
 expect_fail "SHIFT_ASSIGNMENT_SOURCE_OR_ACTOR_INVALID" "
-INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot)
-VALUES('assign-gm','cap_emp','shift-1','2099-01-01',NULL,'gm_user','DAY','Day shift','10:00','18:00',30);
+INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot)
+VALUES('assign-gm','cap_emp','shift-1','2099-01-01',NULL,'gm_user','DAY','Day shift','10:00','18:00',30,'site','Africa/Cairo');
 "
 
 # Weekly rest schedules are append-only, audited and cannot rewrite payroll snapshots.
