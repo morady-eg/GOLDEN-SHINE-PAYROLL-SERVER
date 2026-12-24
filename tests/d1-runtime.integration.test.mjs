@@ -28,25 +28,27 @@ const result = async response => ({status:response.status,body:await response.js
 
 before(async () => {
   await db.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT NOT NULL,is_active INTEGER NOT NULL,employee_id TEXT); CREATE TABLE employees(id TEXT PRIMARY KEY); CREATE TABLE payroll_periods(id TEXT PRIMARY KEY,month_key TEXT,status TEXT DEFAULT 'open',created_by_user_id TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,closed_by_user_id TEXT,closed_at TEXT,request_id TEXT,close_request_id TEXT); CREATE TABLE payroll_period_employees(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,payroll_period_id TEXT NOT NULL,UNIQUE(id,employee_id,payroll_period_id)); CREATE TABLE payroll_final_pay_snapshots(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,net_pay_piasters INTEGER NOT NULL); CREATE TABLE idempotency_keys(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,request_hash TEXT NOT NULL,status TEXT NOT NULL,response_json TEXT,completed_at TEXT,UNIQUE(actor_user_id,idempotency_key)); CREATE TABLE user_permission_overrides(user_id TEXT NOT NULL,permission_key TEXT NOT NULL,effect TEXT NOT NULL); CREATE TABLE audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,actor_role TEXT NOT NULL,action TEXT NOT NULL,target_type TEXT NOT NULL,target_id TEXT NOT NULL,before_json TEXT,after_json TEXT,reason TEXT,request_id TEXT NOT NULL);
-  CREATE TRIGGER trg_test_payroll_period_audit AFTER INSERT ON payroll_periods BEGIN
+`);
+
+  await db.prepare(`CREATE TRIGGER trg_test_payroll_period_audit AFTER INSERT ON payroll_periods BEGIN
    INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id)
    SELECT lower(hex(randomblob(16))),NEW.created_by_user_id,u.role,'payroll_period.created','payroll_periods',NEW.id,NULL,
     json_object('month_key',NEW.month_key,'status',NEW.status),NULL,NEW.request_id FROM users u WHERE u.id=NEW.created_by_user_id;
-  END;
-  CREATE TRIGGER trg_test_payroll_period_close_guard BEFORE UPDATE OF status ON payroll_periods
+  END;`).run();
+  await db.prepare(`CREATE TRIGGER trg_test_payroll_period_close_guard BEFORE UPDATE OF status ON payroll_periods
    WHEN NEW.status='closed' AND (
     OLD.status<>'open' OR NEW.close_request_id IS NULL OR NEW.close_request_id=NEW.request_id OR
     NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.closed_by_user_id AND u.role='ops_manager' AND u.is_active=1) OR
     NEW.closed_at IS NULL
-   ) BEGIN SELECT RAISE(ABORT,'PAYROLL_PERIOD_CLOSE_REQUEST_REQUIRED'); END;
-  CREATE TRIGGER trg_test_payroll_period_close_audit AFTER UPDATE OF status ON payroll_periods
+   ) BEGIN SELECT RAISE(ABORT,'PAYROLL_PERIOD_CLOSE_REQUEST_REQUIRED'); END;`).run();
+  await db.prepare(`CREATE TRIGGER trg_test_payroll_period_close_audit AFTER UPDATE OF status ON payroll_periods
    WHEN OLD.status='open' AND NEW.status='closed' BEGIN
     INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id)
     SELECT lower(hex(randomblob(16))),NEW.closed_by_user_id,u.role,'payroll_period.closed','payroll_periods',NEW.id,
      json_object('month_key',OLD.month_key,'status',OLD.status),
      json_object('month_key',NEW.month_key,'status',NEW.status,'closed_at',NEW.closed_at),NULL,NEW.close_request_id
     FROM users u WHERE u.id=NEW.closed_by_user_id;
-   END;`);
+   END;`).run();
   const migration = (await readFile(new URL("../migrations/0036_manual_payroll_disbursements.sql", import.meta.url), "utf8"))
     .split("\n").filter(line => { const t=line.trimStart(); return !t.startsWith("--") && !/^PRAGMA\s+foreign_keys\s*=/i.test(t); }).join("\n");
   const statements = migration.split(/(?=^CREATE (?:TABLE|INDEX|TRIGGER)\b)/m).map(x => x.trim()).filter(Boolean);
