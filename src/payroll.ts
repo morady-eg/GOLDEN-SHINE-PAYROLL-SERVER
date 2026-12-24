@@ -307,3 +307,17 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
   return json({error:"PAYROLL_CALCULATION_COMMIT_CONFLICT"},409);
  }
 }
+
+
+export async function listPayrollDayCalculations(url:URL,env:Env,actor:Session):Promise<Response>{
+ if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
+ const periodId=url.searchParams.get("period_id")||"";
+ if(!idOk(periodId))return json({error:"INVALID_FILTER"},400);
+ const period=await env.DB.prepare("SELECT id,month_key,status FROM payroll_periods WHERE id=?").bind(periodId).first<{id:string;month_key:string;status:string}>();
+ if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
+ const rows=await env.DB.prepare(`SELECT c.id,c.employee_id,c.payable_days,c.absence_days,c.base_pay_piasters,
+  c.source_hash,c.calculation_version,c.created_at
+  FROM payroll_day_calculations c
+  WHERE c.payroll_period_id=? ORDER BY c.employee_id LIMIT 500`).bind(periodId).all();
+ return json({period,calculations:rows.results||[]});
+}
