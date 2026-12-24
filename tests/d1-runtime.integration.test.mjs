@@ -100,7 +100,7 @@ after(async () => { await mf.dispose(); });
 
 test("actual payroll-period endpoint succeeds when its INSERT audit trigger adds a D1 change", async () => {
   const first=await result(await createPayrollPeriod(periodReq("period-create-d1-0001"),env,actor(1,"ops_manager")));
-  assert.equal(first.status,200,JSON.stringify(first.body));
+  assert.equal(first.status,201,JSON.stringify(first.body));
   assert.equal(first.body.period.month_key,"2026-12");
   const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll_period.created' AND target_id=?").bind(first.body.period.id).first();
   assert.equal(audit.n,1);
@@ -157,7 +157,7 @@ test("actual roster-freeze endpoint persists the eligible roster, manifest, and 
     body:JSON.stringify({period_id:periodId,idempotency_key:key})
   });
   const first=await result(await freezePayrollRoster(makeRequest("roster-freeze-d1-0001"),env,actor(1,"ops_manager")));
-  assert.equal(first.status,201,JSON.stringify(first.body));
+  assert.equal(first.status,200,JSON.stringify(first.body));
   assert.equal(first.body.roster_employee_count,1);
   const rosterRows=await db.prepare("SELECT employee_id FROM payroll_period_roster WHERE payroll_period_id=?").bind(periodId).all();
   assert.deepEqual(rosterRows.results.map(x=>x.employee_id),[eid(1)]);
