@@ -43,7 +43,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
       await applyMigration(new URL("../migrations/" + name, import.meta.url));
     }
     // All manually applied Staging migrations must be repeatable; verify the full current tail twice.
-    const stagingTail = ["0057_supervisor_reporting_line_scope.sql","0058_supervisor_account_reporting_guard.sql","0059_final_pay_base_deduction_cap.sql","0060_supervisor_cross_site_workflow_guards.sql","0061_payroll_approval_no_replace.sql","0062_preserve_ops_finalization_actor.sql","0063_block_replace_on_immutable_sources.sql"];
+    const stagingTail = ["0057_supervisor_reporting_line_scope.sql","0058_supervisor_account_reporting_guard.sql","0059_final_pay_base_deduction_cap.sql","0060_supervisor_cross_site_workflow_guards.sql","0061_payroll_approval_no_replace.sql","0062_preserve_ops_finalization_actor.sql","0063_block_replace_on_immutable_sources.sql","0064_block_replace_on_remaining_sources.sql"];
     for (const name of stagingTail) await applyMigration(new URL("../migrations/" + name, import.meta.url));
     for (const name of stagingTail) await applyMigration(new URL("../migrations/" + name, import.meta.url));
     const fk = await db.prepare("PRAGMA foreign_key_check").all();
@@ -99,6 +99,15 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_payroll_period_close_requires_deputy_approval",
       "trg_payroll_period_approval_no_update",
       "trg_payroll_period_approval_no_reinsert",
+      "trg_salary_history_no_reinsert",
+      "trg_shift_assignment_no_reinsert",
+      "trg_shift_assignment_closure_no_reinsert",
+      "trg_weekly_rest_schedule_no_reinsert",
+      "trg_expense_source_no_reinsert",
+      "trg_penalty_rule_no_reinsert",
+      "trg_extra_shift_catalog_no_reinsert",
+      "trg_extra_shift_price_no_reinsert",
+      "trg_bonus_award_no_reinsert",
       "trg_attendance_no_reinsert",
       "trg_weekly_rest_request_no_reinsert",
       "trg_extra_shift_request_no_reinsert",
