@@ -390,6 +390,10 @@ expect_fail "PENALTY_SOURCE_ACTOR_SCOPE_RULE_OR_PERIOD_INVALID" "
 INSERT INTO penalty_requests(id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,amount_piasters,incident_date,reason,created_by_user_id,request_id)
 VALUES('penalty-old-version','pe-cap-may','cap_emp','rule-1','RULE-1',1,1,'2026-05-05','Superseded rule version','sup_user','penalty-old-version-0001');
 "
+expect_fail "PENALTY_SOURCE_ACTOR_SCOPE_RULE_OR_PERIOD_INVALID" "
+INSERT INTO penalty_requests(id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,amount_piasters,incident_date,reason,created_by_user_id,request_id)
+VALUES('penalty-before-hire','pe-new-hire','new_hire_emp','rule-1-v2','RULE-1',2,2,'2026-05-14','Incident before hire','sup_user','penalty-before-hire-0001');
+"
 sql "
 INSERT INTO penalty_requests(id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,amount_piasters,incident_date,reason,created_by_user_id,request_id)
 VALUES('penalty-v2-valid','pe-cap-may','cap_emp','rule-1-v2','RULE-1',2,2,'2026-05-05','Current rule version','sup_user','penalty-v2-valid-0001');
