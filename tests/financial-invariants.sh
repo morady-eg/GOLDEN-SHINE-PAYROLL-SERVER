@@ -67,6 +67,7 @@ INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
 VALUES('supemp','S1','Supervisor','job','site');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('sup_user','supervisor','x','x','general_supervisor','supemp',1);
+UPDATE employees SET supervisor_employee_id='supemp' WHERE id='emp';
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_employee_id)
 VALUES('report_emp','E2','Report','job','site','supemp');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
@@ -96,6 +97,12 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('supervisor-flow','p1','pe-report','report_emp','expense','expense','sup-exp',100,'pending_supervisor','report_user','supervisor-create-0001');
 "
+expect_fail "DEDUCTION_MUST_START_PENDING_ACTIVE_ACTOR" "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('employee-skip-supervisor','p1','pe1','emp','expense','expense','skip-supervisor',100,'pending_ops','employee_user','test-skip-supervisor-0001');
+"
 expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='ops',last_request_id='wrong-supervisor-0001'
 WHERE id='supervisor-flow';
@@ -115,7 +122,7 @@ expect_fail "CHECK constraint failed" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('fraction','p1','pe1','emp','expense','expense','fraction',1.5,'pending_ops','employee_user','test-request-0003');
+) VALUES('fraction','p1','pe1','emp','expense','expense','fraction',1.5,'pending_supervisor','employee_user','test-request-0003');
 "
 
 sql "
@@ -139,6 +146,7 @@ INSERT INTO deduction_ledger(
 ) VALUES('duplicate','p1','pe1','emp','expense','expense','exp-1',1,'pending_ops','ops','test-request-0006');
 "
 
+sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d1-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='approve-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='apply-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
@@ -191,6 +199,7 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('d3','p1','pe1','emp','penalty','penalty','pen-3',1,'pending_ops','ops','test-request-0008');
 "
+sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d2-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d2';"
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-d2-0001',decision_reason='Invalid request',updated_at=CURRENT_TIMESTAMP WHERE id='d2';"
 sql "
 INSERT INTO deduction_ledger(
@@ -222,6 +231,7 @@ UPDATE payroll_periods SET status='closed',closed_by_user_id='employee_user',clo
 expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP WHERE id='p2';
 "
+sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d5-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d5';"
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-d5-0001',decision_reason='Invalid request',updated_at=CURRENT_TIMESTAMP WHERE id='d5';"
 sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP WHERE id='p2';"
 expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
