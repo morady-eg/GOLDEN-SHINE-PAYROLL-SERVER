@@ -4,7 +4,7 @@ import { derivePayableDays, type AttendanceInput, type RestScheduleInput, type S
 import { calculateBasePayPiasters } from "./payroll-math";
 import { calculateMonthlyLatenessReservation, deriveChargeableLateMinutes, isLatenessEligibleAttendanceStatus } from "./payroll-lateness";
 import { calculateMonthlyLatenessDeductionPiasters } from "./payroll-lateness-money";
-import { calculateFinalPay } from "./payroll-final-pay";
+import { calculateFinalPay, type FinalPayDeductionInput } from "./payroll-final-pay";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -562,7 +562,7 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
   const ledger=deductionsByEmployee.get(calculation.employee_id)||[];
   if(ledger.some(x=>["pending_supervisor","pending_ops","approved"].includes(x.status)))
    return json({error:"PAYROLL_DEDUCTIONS_NOT_FINAL",employee_id:calculation.employee_id},409);
-  const deductions=ledger.filter(x=>x.status==="applied"&&x.category!=="lateness").map(x=>({
+  const deductions:FinalPayDeductionInput[]=ledger.filter(x=>x.status==="applied"&&x.category!=="lateness").map(x=>({
    id:x.id,category:x.category as "expense"|"penalty",source_type:x.source_type,source_id:x.source_id,
    amount_piasters:x.amount_piasters,created_at:x.created_at
   }));
