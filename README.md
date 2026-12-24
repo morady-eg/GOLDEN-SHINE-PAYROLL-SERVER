@@ -2,7 +2,7 @@
 
 Cloudflare Workers + D1 + TypeScript implementation of the Golden Shine payroll backend.
 
-**Safety status:** isolated staging only. The existing production backend remains authoritative. A dedicated remote staging D1 database (`golden-shine-payroll-staging-20261224`) and a separate staging Worker are provisioned and deployed; the Worker is bound only to that staging database. Production D1 and production Workers have not been changed. The staging database contains one bootstrap user and existing session history; it currently contains no employees, payroll periods, or financial records. The open pull request must not be merged or deployed to production until remote end-to-end validation and release review are complete.
+**Safety status:** isolated staging only. The existing production backend remains authoritative. A dedicated remote staging D1 database (`golden-shine-payroll-staging-20261224`) and a separate staging Worker are provisioned and deployed; the Worker is bound only to that staging database. Production D1 and production Workers have not been changed. The staging database contains one bootstrap user and existing session history; it currently contains no employees, payroll periods, or financial records. The merged implementation remains staging-only until remote end-to-end validation and release review are complete.
 
 ## Current implementation
 
