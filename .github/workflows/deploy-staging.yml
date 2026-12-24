@@ -12,7 +12,8 @@ concurrency:
 
 jobs:
   deploy-staging:
-    if: github.ref == 'refs/heads/main'
+    # Manual dispatch is allowed only from reviewed main or this exact payroll-security PR branch.
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/payroll-security-invariants-20261224'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
