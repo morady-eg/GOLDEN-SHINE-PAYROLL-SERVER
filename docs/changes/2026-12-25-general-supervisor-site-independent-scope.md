@@ -86,6 +86,7 @@ The following commits were pushed only to `review/identity-authorization-hardeni
 - `690446c`: correct base64url encoder implementation used when creating new user passwords.
 - `e01b640`: remove legacy employee-bound supervisor data from financial fixtures; use only user-to-employee assignments.
 - `e6f0d9b`: use an explicit TypeScript import extension so the user-creation API can be imported in the D1 integration test.
+- `ec39383`, `411d793`, `c3e7d11`: clarify and test the employee directory assignment-only scope, site filtering as a narrowing filter, and Node-resolvable module imports.
 
 ## CI observations
 - Earlier CI attempts exposed and corrected a TypeScript brace error, a Miniflare test-lifecycle issue, and a financial fixture that had not been seeded with explicit assignments.
