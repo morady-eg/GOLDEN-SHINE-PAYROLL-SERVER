@@ -7,6 +7,7 @@ export type WeeklyRestRequestInput = { rest_date: string; status: "pending_ops" 
 export type PayableDaysInput = {
   month_key: string;
   hired_at: string;
+  end_of_service_at?: string | null;
   now_iso: string;
   timezone: string;
   rest_schedules: RestScheduleInput[];
@@ -98,13 +99,14 @@ function shiftForDate(rows: ShiftAssignmentInput[], date: string): ShiftAssignme
 export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
   try {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month_key) ||
-        !validDate(input.hired_at) || !Number.isFinite(Date.parse(input.now_iso)) ||
+        !validDate(input.hired_at) || (input.end_of_service_at != null && !validDate(input.end_of_service_at)) || !Number.isFinite(Date.parse(input.now_iso)) ||
         !Array.isArray(input.rest_schedules) || !Array.isArray(input.shift_assignments) ||
         !Array.isArray(input.attendance) || !Array.isArray(input.weekly_rest_requests)) {
       return { ready: false, reason: "INVALID_INPUT", dates: [] };
     }
     const bounds = monthBounds(input.month_key);
-    if (input.hired_at > bounds.last) return { ready: false, reason: "INVALID_INPUT", dates: [] };
+    if (input.hired_at > bounds.last || (input.end_of_service_at != null && input.end_of_service_at < input.hired_at)) return { ready: false, reason: "INVALID_INPUT", dates: [] };
+    if (input.end_of_service_at != null && input.end_of_service_at < bounds.first) return { ready: false, reason: "INVALID_INPUT", dates: [] };
     const now = localClock(input.now_iso, input.timezone);
     if (bounds.last >= now.date) return { ready: false, reason: "PAYROLL_PERIOD_NOT_COMPLETE", dates: [] };
 
@@ -114,6 +116,7 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
           !["accepted", "rejected", "pending_review", "in_progress"].includes(row.status)) {
         return { ready: false, reason: "INVALID_INPUT", dates: [] };
       }
+      if (input.end_of_service_at != null && row.work_date > input.end_of_service_at) return { ready: false, reason: "INVALID_INPUT", dates: [row.work_date] };
       attendance.set(row.work_date, row.status);
     }
     const approvedRest = new Set<string>();
@@ -142,12 +145,13 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
       previousShift = row;
     }
 
-    const fullMonth = input.hired_at <= bounds.first;
+    const serviceEnd = input.end_of_service_at ?? bounds.last;
+    const fullMonth = input.hired_at <= bounds.first && serviceEnd >= bounds.last;
     const daysInMonth = Number(bounds.last.slice(8, 10));
     // A full-month employee has a 30-day salary cap: working day 31 never
     // increases pay, but an absence on day 31 is still deducted at 1/30.
     // A mid-month hire is prorated by actual payable dates from hire date.
-    const calculationLastDay = bounds.last;
+    const calculationLastDay = serviceEnd < bounds.last ? serviceEnd : bounds.last;
     const excludedCalendarDates = fullMonth && daysInMonth === 31 ? [bounds.last] : [];
     const startDate = fullMonth ? bounds.first : input.hired_at;
     const present = new Set<string>();
