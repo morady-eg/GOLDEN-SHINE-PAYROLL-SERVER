@@ -517,7 +517,7 @@ expect_fail "WEEKLY_REST_SCHEDULE_IMMUTABLE" "UPDATE employee_weekly_rest_schedu
 # Payroll snapshots fail closed when no weekly rest schedule covers the first eligible day.
 sql "
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
-VALUES('salary-hire-test','hire_test_emp','2025-12-01',10000,'ops','salary-hire-test-0001');
+VALUES('salary-hire-test','hire_test_emp','2026-07-01',10000,'ops','salary-hire-test-0001');
 INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
 VALUES('p-no-rest','2026-07','ops','period-create-no-rest-0001');
 "
