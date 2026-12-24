@@ -123,7 +123,7 @@ test("actual final-pay endpoint reconciles and persists the complete snapshot on
  const winnerIndex=attempts.findIndex(x=>x.status===201);
  const first=attempts[winnerIndex],winnerKey=winnerIndex===0?"final-pay-d1-key-0001":"final-pay-d1-key-0002";
  const s=first.body.snapshots[0];
- assert.deepEqual([s.gross_entitlement_piasters,s.deductions_withheld_piasters,s.deductions_uncollected_piasters,s.net_pay_piasters],[10500,10000,3000,500]);
+ assert.deepEqual([s.gross_entitlement_piasters,s.deductions_withheld_piasters,s.deductions_uncollected_piasters,s.net_pay_piasters],[10500,10000,4000,500]);
  const row=await db.prepare("SELECT * FROM payroll_final_pay_snapshots WHERE id=?").bind(s.id).first();
  assert.deepEqual([row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters],[10000,500,10500,14000,10000,4000,500]);
  assert.match(row.source_hash,/^[0-9a-f]{64}$/);
