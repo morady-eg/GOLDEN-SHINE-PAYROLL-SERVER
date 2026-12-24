@@ -144,7 +144,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
  if(!idOk(periodId)||!Array.isArray(employeeIds)||employeeIds.length<1||employeeIds.length>50||
     !employeeIds.every(idOk)||new Set(employeeIds).size!==employeeIds.length||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
  const sortedIds=[...employeeIds].sort();
- const requestHash=await sha256(JSON.stringify({period_id:periodId,employee_ids:sortedIds,calculation_version:"payable-days-v1"}));
+ const requestHash=await sha256(JSON.stringify({period_id:periodId,employee_ids:sortedIds,calculation_version:"payable-days-v2"}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
  const period=await env.DB.prepare("SELECT id,month_key,status FROM payroll_periods WHERE id=?").bind(periodId).first<{id:string;month_key:string;status:string}>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
@@ -287,7 +287,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
    ...calculated.map(x=>env.DB.prepare(`INSERT INTO payroll_day_calculations(
     id,payroll_period_id,payroll_period_employee_id,employee_id,payable_days,absence_days,base_pay_piasters,
     source_hash,source_snapshot_json,calculation_version,created_by_user_id,request_id
-   ) VALUES(?,?,?,?,?,?,?,?,?,'payable-days-v1',?,?)`).bind(
+   ) VALUES(?,?,?,?,?,?,?,?,?,'payable-days-v2',?,?)`).bind(
     x.id,periodId,x.payroll_period_employee_id,x.employee_id,x.payable_days,x.absence_days,x.base_pay_piasters,
     x.source_hash,x.source_snapshot_json,actor.userId,requestId)),
    ...calculated.map(x=>env.DB.prepare(`UPDATE payroll_calculation_locks SET status='completed',lease_until_ms=0,updated_at=?
