@@ -102,6 +102,10 @@ test("general supervisor can own direct reports across sites; supervisor deactiv
     await db.prepare(`INSERT INTO penalty_requests(
       id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,amount_piasters,incident_date,reason,created_by_user_id,request_id
     ) VALUES('penalty-cross-site-test','snapshot-report-test','employee-report-test','rule-cross-site-test','CROSS_SITE',1,500,'2027-01-05','Cross-site direct report','user-supervisor-test','penalty-cross-site-request-001')`).run();
+    await db.prepare(`INSERT INTO deduction_ledger(
+      id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id
+    ) VALUES('penalty-ledger-cross-site-test','period-cross-site-test','snapshot-report-test','employee-report-test',
+      'penalty','penalty','penalty-cross-site-test',500,'pending_ops','user-supervisor-test','penalty-cross-site-request-001')`).run();
     await assert.rejects(
       db.prepare(`INSERT INTO penalty_requests(
         id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,amount_piasters,incident_date,reason,created_by_user_id,request_id
