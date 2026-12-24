@@ -77,6 +77,11 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
    .bind(uid(42),uid(3),uid(30),uid(1)).run(),
   /UNIQUE constraint failed/
  );
+ await assert.rejects(
+  db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password) VALUES(?,?,?,?, 'general_supervisor',?,1,1,0)")
+   .bind(uid(80),"gs.db.invalid","hash","salt",uid(32)).run(),
+  /GENERAL_SUPERVISOR_MUST_NOT_HAVE_EMPLOYEE_LINK/
+ );
  const gsUser=await db.prepare("SELECT employee_id FROM users WHERE id=?").bind(uid(2)).first();
  assert.equal(gsUser.employee_id,null,"GS login has no employee/site identity");
  const rows=await db.prepare("SELECT employee_id FROM general_supervisor_assignments WHERE supervisor_user_id=? AND is_active=1 ORDER BY employee_id").bind(uid(2)).all();
