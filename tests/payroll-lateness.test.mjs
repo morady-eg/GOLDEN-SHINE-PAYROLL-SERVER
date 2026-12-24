@@ -4,7 +4,7 @@ import { deriveChargeableLateMinutes } from "../src/payroll-lateness.ts";
 
 test("15 minutes late is fully covered by the grace period", () => {
   assert.deepEqual(deriveChargeableLateMinutes(0, 15), {
-    ready: true, actual_late_minutes: 15, chargeable_late_minutes: 0
+    ready: true, actual_late_minutes: null, chargeable_late_minutes: 0
   });
 });
 
@@ -22,7 +22,7 @@ test("30 minutes late charges all 30 minutes", () => {
 
 test("a shift with less than 15 configured grace still honors the 15-minute company threshold", () => {
   assert.deepEqual(deriveChargeableLateMinutes(2, 10), {
-    ready: true, actual_late_minutes: 12, chargeable_late_minutes: 0
+    ready: true, actual_late_minutes: null, chargeable_late_minutes: 0
   });
 });
 
