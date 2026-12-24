@@ -360,7 +360,7 @@ INSERT INTO deduction_ledger(
 # A beneficiary-linked Ops decision must fail closed. The transition allowlist
 # may reject the attempted edge before the beneficiary guard, so assert the
 # persisted state as well as the failed write rather than depending on trigger order.
-expect_fail "DEDUCTION_TRANSITION_NOT_ALLOWED" "
+expect_fail "SELF_APPROVAL_FORBIDDEN" "
 UPDATE deduction_ledger
 SET status='approved',last_actor_user_id='ops',last_request_id='self-approve-0001',updated_at=CURRENT_TIMESTAMP
 WHERE id='self-approval';
