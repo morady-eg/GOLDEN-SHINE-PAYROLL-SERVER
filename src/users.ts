@@ -1,4 +1,4 @@
-import {fromB64Url,type Env,type Session} from "./identity";
+import {fromB64Url,type Env,type Session} from "./identity.ts";
 const reply=(b:unknown,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 const uuid=()=>crypto.randomUUID(),now=()=>new Date().toISOString(),ROLES=["employee","general_supervisor","gm","deputy_accounts","ops_manager"];
 const b64=(b:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
