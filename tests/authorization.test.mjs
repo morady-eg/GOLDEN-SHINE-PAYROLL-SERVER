@@ -19,6 +19,9 @@ test("GS can confirm but cannot set prices or award bonuses",()=>{
  assert.equal(gs.has("extra_shifts.confirm"),true);
  assert.equal(gs.has("extra_shifts.manage"),false);
  assert.equal(gs.has("bonuses.manage"),false);
+ assert.equal(gs.has("self.view"),false);
+ assert.equal(gs.has("self.attendance.read"),false);
+ assert.equal(gs.has("attendance.punch"),false);
 });
 
 test("employee can request and read only own application/bonus views",()=>{
