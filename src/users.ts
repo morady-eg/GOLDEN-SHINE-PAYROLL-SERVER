@@ -1,11 +1,72 @@
-import {fromB64Url,type Env,type Session} from "./identity.ts";
-const reply=(b:unknown,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
-const uuid=()=>crypto.randomUUID(),now=()=>new Date().toISOString(),ROLES=["employee","general_supervisor","gm","deputy_accounts","ops_manager"];
-const b64=(b:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
-async function makePasswordRecord(p:string){const salt=b64(crypto.getRandomValues(new Uint8Array(16)).buffer);const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(p),"PBKDF2",false,["deriveBits"]);const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:fromB64Url(salt),iterations:100000},k,256);return {salt,hash:"pbkdf2-sha256$100000$"+b64(bits)};}
-async function read(r:Request){const declared=Number(r.headers.get("content-length")||0);if(declared>8192||!r.body)throw 0;const reader=r.body.getReader();const chunks:Uint8Array[]=[];let size=0;while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>8192){await reader.cancel();throw 0;}chunks.push(part.value);}const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}const x=JSON.parse(new TextDecoder().decode(bytes));if(!x||typeof x!=="object"||Array.isArray(x))throw 0;return x as Record<string,unknown>;}
-const idOk=(x:unknown):x is string=>typeof x==="string"&&/^[0-9a-f-]{36}$/i.test(x);
-const passOk=(x:unknown):x is string=>typeof x==="string"&&x.length>=12&&x.length<=128&&/[a-z]/.test(x)&&/[A-Z]/.test(x)&&/[0-9]/.test(x);
-export async function listUsers(env:Env){const r=await env.DB.prepare("SELECT id,username,role,employee_id,is_active,must_change_password,created_at,updated_at FROM users ORDER BY created_at DESC LIMIT 500").all();return reply({users:r.results||[]});}
-export async function createUser(req:Request,env:Env,actor:Session){let d:Record<string,unknown>;try{d=await read(req)}catch{return reply({error:"INVALID_REQUEST"},400)}const username=typeof d.username==="string"?d.username.trim().toLowerCase():"",role=typeof d.role==="string"?d.role:"",employeeId=d.employee_id===null||d.employee_id===undefined||d.employee_id===""?null:d.employee_id;if(!/^[a-z0-9._@-]{3,100}$/.test(username)||!ROLES.includes(role)||!passOk(d.initial_password)||(employeeId!==null&&!idOk(employeeId)))return reply({error:"INVALID_REQUEST"},400);const userId=uuid(),at=now(),record=await makePasswordRecord(d.initial_password as string);try{const r=await env.DB.batch([env.DB.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password,created_at,updated_at) VALUES(?,?,?,?,?,?,1,1,1,?,?)").bind(userId,username,record.hash,record.salt,role,employeeId,at,at),env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"user.created","user",userId,JSON.stringify({username,role,employee_id:employeeId,must_change_password:true}),uuid())]);if(!r[0].meta.changes)return reply({error:"CREATE_FAILED"},409);return reply({ok:true,user:{id:userId,username,role,employee_id:employeeId,must_change_password:true}});}catch{return reply({error:"USER_CONFLICT"},409)}}
-export async function updateUser(req:Request,env:Env,actor:Session){let d:Record<string,unknown>;try{d=await read(req)}catch{return reply({error:"INVALID_REQUEST"},400)}const userId=d.user_id,role=d.role,active=d.is_active;if(!idOk(userId)||userId===actor.userId||(role===undefined&&active===undefined)||(role!==undefined&&(typeof role!=="string"||!ROLES.includes(role)))||(active!==undefined&&typeof active!=="boolean"))return reply({error:"INVALID_REQUEST"},400);const old=await env.DB.prepare("SELECT role,is_active FROM users WHERE id=?").bind(userId).first<{role:string;is_active:number}>();if(!old)return reply({error:"NOT_FOUND"},404);const nr=(role as string|undefined)??old.role,na=active===undefined?old.is_active:active?1:0,at=now();const r=await env.DB.batch([env.DB.prepare("UPDATE users SET role=?,is_active=?,token_version=token_version+1,updated_at=? WHERE id=? AND role=? AND is_active=?").bind(nr,na,at,userId,old.role,old.is_active),env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"user.updated","user",userId,JSON.stringify({role:old.role,is_active:old.is_active}),JSON.stringify({role:nr,is_active:na}),uuid()),env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM users WHERE id=? AND role=? AND is_active=? AND updated_at=?)").bind(at,userId,userId,nr,na,at)]);if(!r[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);return reply({ok:true,user:{id:userId,role:nr,is_active:na===1},sessions_revoked:true});}
+import { fromB64Url, type Env, type Session } from "./identity.ts";
+
+const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+const uuid=()=>crypto.randomUUID(),now=()=>new Date().toISOString();
+const ROLES=["employee","general_supervisor","gm","deputy_accounts","ops_manager"];
+const b64=(bytes:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+async function makePasswordRecord(password:string){
+ const salt=b64(crypto.getRandomValues(new Uint8Array(16)).buffer);
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+ const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:fromB64Url(salt),iterations:100000},key,256);
+ return {salt,hash:"pbkdf2-sha256$100000$"+b64(bits)};
+}
+async function read(req:Request):Promise<Record<string,unknown>>{
+ const declared=Number(req.headers.get("content-length")||0);if(declared>8192||!req.body)throw new Error("BODY");
+ const reader=req.body.getReader(),chunks:Uint8Array[]=[];let size=0;
+ while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>8192){await reader.cancel();throw new Error("SIZE");}chunks.push(part.value);}
+ const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+ const value=JSON.parse(new TextDecoder().decode(bytes));if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("BODY");return value as Record<string,unknown>;
+}
+const idOk=(value:unknown):value is string=>typeof value==="string"&&/^[0-9a-f-]{36}$/i.test(value);
+const passOk=(value:unknown):value is string=>typeof value==="string"&&value.length>=12&&value.length<=128&&/[a-z]/.test(value)&&/[A-Z]/.test(value)&&/[0-9]/.test(value);
+
+export async function listUsers(env:Env){
+ const rows=await env.DB.prepare("SELECT id,username,role,employee_id,is_active,must_change_password,created_at,updated_at FROM users ORDER BY created_at DESC LIMIT 500").all();
+ return reply({users:rows.results||[]});
+}
+export async function createUser(req:Request,env:Env,actor:Session){
+ let data:Record<string,unknown>;try{data=await read(req)}catch{return reply({error:"INVALID_REQUEST"},400)}
+ const username=typeof data.username==="string"?data.username.trim().toLowerCase():"";
+ const role=typeof data.role==="string"?data.role:"";
+ const employeeId=data.employee_id===null||data.employee_id===undefined||data.employee_id===""?null:data.employee_id;
+ if(!/^[a-z0-9._@-]{3,100}$/.test(username)||!ROLES.includes(role)||!passOk(data.initial_password)||
+    (employeeId!==null&&!idOk(employeeId))||(role==="general_supervisor"&&employeeId!==null))return reply({error:"INVALID_REQUEST"},400);
+ const userId=uuid(),at=now(),record=await makePasswordRecord(data.initial_password as string);
+ try{
+  const result=await env.DB.batch([
+   env.DB.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password,created_at,updated_at) VALUES(?,?,?,?,?,?,1,1,1,?,?)").bind(userId,username,record.hash,record.salt,role,employeeId,at,at),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"user.created","user",userId,JSON.stringify({username,role,employee_id:employeeId,must_change_password:true}),uuid())
+  ]);
+  if(!result[0].meta.changes)return reply({error:"CREATE_FAILED"},409);
+  return reply({ok:true,user:{id:userId,username,role,employee_id:employeeId,must_change_password:true}});
+ }catch{return reply({error:"USER_CONFLICT"},409)}
+}
+export async function updateUser(req:Request,env:Env,actor:Session){
+ let data:Record<string,unknown>;try{data=await read(req)}catch{return reply({error:"INVALID_REQUEST"},400)}
+ const userId=data.user_id,role=data.role,active=data.is_active;
+ if(!idOk(userId)||userId===actor.userId||(role===undefined&&active===undefined&&data.employee_id===undefined)||
+    (role!==undefined&&(typeof role!=="string"||!ROLES.includes(role)))||
+    (active!==undefined&&typeof active!=="boolean")||
+    (data.employee_id!==undefined&&data.employee_id!==null))return reply({error:"INVALID_REQUEST"},400);
+ const old=await env.DB.prepare("SELECT role,is_active,employee_id FROM users WHERE id=?").bind(userId).first<{role:string;is_active:number;employee_id:string|null}>();
+ if(!old)return reply({error:"NOT_FOUND"},404);
+ const nextRole=(role as string|undefined)??old.role;
+ const nextActive=active===undefined?old.is_active:active?1:0;
+ const nextEmployeeId=data.employee_id===null?null:old.employee_id;
+ if(nextRole==="general_supervisor"&&nextEmployeeId!==null)return reply({error:"GENERAL_SUPERVISOR_MUST_NOT_HAVE_EMPLOYEE_LINK"},409);
+ if(old.role==="general_supervisor"&&(nextRole!=="general_supervisor"||nextActive!==1)){
+  const assigned=await env.DB.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND is_active=1 LIMIT 1").bind(userId).first();
+  if(assigned)return reply({error:"GS_HAS_ACTIVE_ASSIGNMENTS"},409);
+ }
+ const at=now();
+ const result=await env.DB.batch([
+  env.DB.prepare("UPDATE users SET role=?,is_active=?,employee_id=?,token_version=token_version+1,updated_at=? WHERE id=? AND role=? AND is_active=? AND employee_id IS ?")
+   .bind(nextRole,nextActive,nextEmployeeId,at,userId,old.role,old.is_active,old.employee_id),
+  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0")
+   .bind(uuid(),actor.userId,actor.role,"user.updated","user",userId,JSON.stringify({role:old.role,is_active:old.is_active,employee_id:old.employee_id}),JSON.stringify({role:nextRole,is_active:nextActive,employee_id:nextEmployeeId}),uuid()),
+  env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM users WHERE id=? AND role=? AND is_active=? AND updated_at=?)")
+   .bind(at,userId,userId,nextRole,nextActive,at)
+ ]);
+ if(!result[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
+ return reply({ok:true,user:{id:userId,role:nextRole,is_active:nextActive===1,employee_id:nextEmployeeId},sessions_revoked:true});
+}
