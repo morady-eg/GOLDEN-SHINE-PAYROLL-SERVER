@@ -4,7 +4,8 @@ DROP TRIGGER IF EXISTS trg_final_pay_insert_guard;
 CREATE TRIGGER trg_final_pay_insert_guard
 BEFORE INSERT ON payroll_final_pay_snapshots
 WHEN
- NEW.deductions_withheld_piasters>NEW.base_pay_piasters
+ NEW.deductions_withheld_piasters>COALESCE((SELECT pe.base_salary_piasters FROM payroll_period_employees pe WHERE pe.id=NEW.payroll_period_employee_id AND pe.employee_id=NEW.employee_id AND pe.payroll_period_id=NEW.payroll_period_id),-1)
+ OR NOT EXISTS(SELECT 1 FROM payroll_period_employees pe WHERE pe.id=NEW.payroll_period_employee_id AND pe.employee_id=NEW.employee_id AND pe.payroll_period_id=NEW.payroll_period_id AND pe.base_salary_piasters>0)
  OR NOT EXISTS(SELECT 1 FROM payroll_periods p WHERE p.id=NEW.payroll_period_id AND p.status='open')
  OR NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.created_by_user_id AND u.role='ops_manager' AND u.is_active=1)
  OR NOT EXISTS(
@@ -40,6 +41,7 @@ WHEN
     WHERE r.payroll_period_employee_id=NEW.payroll_period_employee_id AND r.status='ready'),0)
  )
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.base_pay_piasters') AS INTEGER),-1)<>NEW.base_pay_piasters
+ OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.monthly_salary_piasters') AS INTEGER),-1)<>COALESCE((SELECT pe.base_salary_piasters FROM payroll_period_employees pe WHERE pe.id=NEW.payroll_period_employee_id AND pe.employee_id=NEW.employee_id AND pe.payroll_period_id=NEW.payroll_period_id),-1)
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.earnings_total_piasters') AS INTEGER),-1)<>NEW.earnings_total_piasters
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.gross_entitlement_piasters') AS INTEGER),-1)<>NEW.gross_entitlement_piasters
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.deductions_requested_piasters') AS INTEGER),-1)<>NEW.deductions_requested_piasters
@@ -108,7 +110,7 @@ WHEN
    FROM allocations
   )
   SELECT 1 FROM ranked
-  WHERE requested<0 OR deducted<>MIN(requested,MAX(NEW.base_pay_piasters-prior_requested,0))
+  WHERE requested<0 OR deducted<>MIN(requested,MAX((SELECT pe.base_salary_piasters FROM payroll_period_employees pe WHERE pe.id=NEW.payroll_period_employee_id AND pe.employee_id=NEW.employee_id AND pe.payroll_period_id=NEW.payroll_period_id)-prior_requested,0))
    OR uncollected<>requested-deducted
  )
  OR lower(NEW.source_hash)<>NEW.source_hash
