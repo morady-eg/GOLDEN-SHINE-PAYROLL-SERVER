@@ -91,6 +91,7 @@ before(async()=>{
   .bind("expense-final-0001",period,pe,employee,"expense","expense","expense-source-1",ops.userId).run();
  await db.prepare("INSERT INTO payroll_earnings VALUES(?,?,?,?,?,?,500)")
   .bind("bonus-final-0001",period,pe,employee,"bonus","bonus-source-1").run();
+ await db.prepare("INSERT INTO bonus_awards(id,payroll_period_id) VALUES('bonus-award-fixture',?)").bind(period).run();
 });
 after(async()=>{await mf.dispose();});
 
