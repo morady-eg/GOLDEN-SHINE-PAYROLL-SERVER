@@ -31,7 +31,7 @@ WHEN NEW.status NOT IN ('pending_supervisor','pending_ops')
   SELECT 1 FROM users u
   WHERE u.id=NEW.created_by_user_id AND u.is_active=1
    AND (
-    (u.role='employee' AND u.employee_id=NEW.employee_id)
+    (u.role='employee' AND u.employee_id=NEW.employee_id AND NEW.status='pending_supervisor')
     OR
     (u.role='general_supervisor' AND NEW.status='pending_ops' AND EXISTS (
       SELECT 1 FROM employees target
