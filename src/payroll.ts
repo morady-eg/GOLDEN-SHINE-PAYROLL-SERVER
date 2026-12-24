@@ -63,6 +63,38 @@ export async function listPayrollPeriods(url:URL,env:Env,actor:Session):Promise<
  return json({periods:rows.results||[]});
 }
 
+export async function closePayrollPeriod(req:Request,env:Env,actor:Session):Promise<Response>{
+ if(actor.role!=="ops_manager"||!(await permitted(env,actor,"payroll.close")))return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const periodId=d.period_id,key=d.idempotency_key;
+ if(!idOk(periodId)||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
+ const requestHash=await sha256(JSON.stringify({period_id:periodId,action:"close_payroll_period_v1"}));
+ const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
+ const period=await env.DB.prepare("SELECT id,month_key,status FROM payroll_periods WHERE id=?").bind(periodId)
+  .first<{id:string;month_key:string;status:string}>();
+ if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
+ if(period.status!=="open")return json({error:"PAYROLL_PERIOD_ALREADY_CLOSED"},409);
+ const closedAt=now(),requestId=uuid();
+ const response={ok:true,period:{id:period.id,month_key:period.month_key,status:"closed",closed_at:closedAt},request_id:requestId};
+ try{
+  const results=await env.DB.batch([
+   env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')")
+    .bind(uuid(),actor.userId,key,requestHash),
+   env.DB.prepare("UPDATE payroll_periods SET status='closed',closed_by_user_id=?,closed_at=?,close_request_id=? WHERE id=? AND status='open'")
+    .bind(actor.userId,closedAt,requestId,periodId),
+   env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
+    .bind(JSON.stringify(response),closedAt,actor.userId,key,requestHash)
+  ]);
+  if(results.some(x=>x.meta.changes!==1))return json({error:"PAYROLL_PERIOD_CLOSE_CONFLICT"},409);
+  return json(response,200);
+ }catch{
+  const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
+  const current=await env.DB.prepare("SELECT status FROM payroll_periods WHERE id=?").bind(periodId).first<{status:string}>();
+  if(current?.status==="closed")return json({error:"PAYROLL_PERIOD_ALREADY_CLOSED"},409);
+  return json({error:"PAYROLL_PERIOD_CLOSE_BLOCKED"},409);
+ }
+}
+
 type SalarySourceRow={employee_id:string;hired_at:string|null;terminated_at:string|null;employment_status:string;salary_history_id:string|null;monthly_salary_piasters:number|null;has_midmonth_change:number;has_snapshot:number};
 export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):Promise<Response>{
  if(actor.role!=="ops_manager"||!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
