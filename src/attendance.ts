@@ -71,14 +71,28 @@ export async function assignShift(req:Request,env:Env,actor:Session){
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const employee=d.employee_id,shift=d.shift_id,from=d.effective_from,to=d.effective_to??null;
  if(!idOk(employee)||!idOk(shift)||typeof from!=="string"||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(from)||(to!==null&&(typeof to!=="string"||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(to)||to<from)))return json({error:"INVALID_REQUEST"},400);
- const id=uuid();
+ const id=uuid(),requestId=uuid();
  try{
-  const r=await env.DB.batch([
-   env.DB.prepare("INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance) SELECT ?,?,?,?,?,?,sh.code,sh.name,sh.start_time,sh.end_time,sh.grace_minutes,e.site_id,s.timezone,'captured_at_assignment' FROM employees e JOIN sites s ON s.id=e.site_id JOIN shifts sh ON sh.id=? AND sh.is_active=1 WHERE e.id=? AND e.employment_status='active'").bind(id,employee,shift,from,to,actor.userId,shift,employee),
-   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"shift.assigned","employee",employee,JSON.stringify({assignment_id:id,shift_id:shift,effective_from:from,effective_to:to}),uuid())
-  ]);
-  if(!r[0].meta.changes)return json({error:"INVALID_EMPLOYEE_OR_SHIFT"},400);
-  return json({ok:true,assignment_id:id});
+  const current=await env.DB.prepare(`SELECT a.id,a.effective_from
+   FROM employee_shift_assignments a
+   LEFT JOIN employee_shift_assignment_closures cl ON cl.assignment_id=a.id
+   WHERE a.employee_id=? AND COALESCE(cl.effective_to,a.effective_to) IS NULL
+    AND a.effective_from<?
+   ORDER BY a.effective_from DESC LIMIT 1`).bind(employee,from).first<{id:string;effective_from:string}>();
+  const statements=[];
+  if(current){
+   const closeDate=addDays(from,-1);
+   if(closeDate<current.effective_from)return json({error:"SHIFT_ASSIGNMENT_CONFLICT"},409);
+   statements.push(env.DB.prepare(`INSERT INTO employee_shift_assignment_closures(
+    assignment_id,employee_id,effective_to,created_by_user_id,request_id
+   ) VALUES(?,?,?,?,?)`).bind(current.id,employee,closeDate,actor.userId,requestId));
+  }
+  statements.push(env.DB.prepare("INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance) SELECT ?,?,?,?,?,?,sh.code,sh.name,sh.start_time,sh.end_time,sh.grace_minutes,e.site_id,s.timezone,'captured_at_assignment' FROM employees e JOIN sites s ON s.id=e.site_id JOIN shifts sh ON sh.id=? AND sh.is_active=1 WHERE e.id=? AND e.employment_status='active'").bind(id,employee,shift,from,to,actor.userId,shift,employee));
+  statements.push(env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"shift.assigned","employee",employee,JSON.stringify({assignment_id:id,shift_id:shift,effective_from:from,effective_to:to,closed_assignment_id:current?.id??null}),requestId));
+  const r=await env.DB.batch(statements);
+  const assignmentResult=r[current?1:0];
+  if(!assignmentResult.meta.changes)return json({error:"INVALID_EMPLOYEE_OR_SHIFT"},400);
+  return json({ok:true,assignment_id:id,closed_assignment_id:current?.id??null});
  }catch{return json({error:"SHIFT_ASSIGNMENT_CONFLICT"},409)}
 }
 export async function setSiteGeofence(req:Request,env:Env,actor:Session){
