@@ -10,7 +10,7 @@ The existing production backend remains untouched and authoritative during devel
 - User administration: create/update accounts and revoke sessions.
 - Organization directory: sites, jobs, employees, direct supervisor assignment.
 - Weekly rest requests and ops-only decisions; no payroll effect yet.
-- Financial foundation: immutable effective-dated salary history, payroll snapshots, integer-piastre deduction reservations, cap enforcement, expense sources, versioned penalty rules and supervisor-originated penalty proposals with append-only audit; no financial API is enabled yet.
+- Financial foundation: immutable effective-dated salary history, snapshots tied to the canonical salary source, fail-closed handling of mid-month salary changes until proration is specified, integer-piastre deduction reservations, cap enforcement, expense sources, versioned penalty rules and supervisor-originated penalty proposals with append-only audit; no financial API is enabled yet.
 - Employee directory: permission-gated reads with general-supervisor site isolation.
 
 ## Migrations
@@ -34,6 +34,7 @@ Apply in numeric order to a disposable local D1 database first:
 17. `0017_expense_request_sources.sql`
 18. `0018_ops_visibility_and_supervisor_handoff.sql`
 19. `0019_penalty_rule_sources.sql`
+20. `0020_payroll_snapshot_salary_source_guard.sql`
 
 Do not apply migrations to a remote or production database without separate explicit approval.
 
