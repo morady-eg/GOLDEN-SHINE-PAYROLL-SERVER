@@ -3,7 +3,7 @@
  * captured grace period. Reconstruct actual minutes late before applying
  * the company-wide 15-minute threshold.
  */
-import { calculateMonthlyLatenessDeductionPiasters } from "./payroll-lateness-money";
+import { calculateMonthlyLatenessDeductionPiasters } from "./payroll-lateness-money.ts";
 
 export const PAYROLL_GRACE_MINUTES = 15;
 
