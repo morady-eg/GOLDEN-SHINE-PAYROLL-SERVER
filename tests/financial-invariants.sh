@@ -296,7 +296,7 @@ expect_fail "EXPENSE_LEDGER_SOURCE_MISMATCH" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('forged-expense','p1','pe1','emp','expense','expense','exp-1',7001,'pending_ops','employee_user','test-request-0004');
+) VALUES('forged-expense','p1','pe1','emp','expense','expense','exp-1',7001,'pending_supervisor','employee_user','test-request-0004');
 "
 expect_fail "PENALTY_LEDGER_SOURCE_MISMATCH" "
 INSERT INTO deduction_ledger(
