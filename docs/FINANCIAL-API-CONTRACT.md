@@ -122,3 +122,11 @@ These are blockers, not optional polish:
 - Do not let employee-created requests skip supervisor review by choosing `pending_ops`.
 - Do not expose raw approval events or actor IDs to GM/deputy_accounts.
 - Do not deploy or apply migrations to remote/production D1 as part of this work.
+
+
+### Employee end-of-service date (migration 0029)
+- `employees.terminated_at` records the employee's **last day of service, inclusive**. That date remains eligible for attendance, approved/fixed weekly rest, and absence deduction; dates after it are outside the employment window.
+- A terminated employee cannot enter a payroll snapshot without a valid end date. Legacy terminated rows must be explicitly backfilled with the real last service day; the migration does not guess historical dates.
+- The end date is copied into the immutable salary snapshot and payroll calculation source hash. It cannot be changed after a payroll snapshot exists.
+- Attendance after the recorded end date is rejected by database triggers and also causes calculation to fail closed if legacy inconsistent rows exist.
+- If service ends before the first day of a payroll month, that employee is not eligible for that month's payroll snapshot.
