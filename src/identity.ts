@@ -25,7 +25,7 @@ export async function login(request:Request,env:Env):Promise<Response>{
  updated_at=excluded.updated_at RETURNING attempt_count`;
  const rate=await env.DB.prepare(upsertRate).bind(rateKey,stamp,stamp).first<{attempt_count:number}>();
  const ipRate=await env.DB.prepare(upsertRate).bind(ipRateKey,stamp,stamp).first<{attempt_count:number}>();
- if(!rate||!ipRate||rate.attempt_count>8||ipRate.attempt_count>600)return reply({error:"RATE_LIMITED"},429)return reply({error:"RATE_LIMITED"},429);
+ if(!rate||!ipRate||rate.attempt_count>8||ipRate.attempt_count>600)return reply({error:"RATE_LIMITED"},429);
  const user=await env.DB.prepare("SELECT id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password FROM users WHERE username=? AND (employee_id IS NULL OR EXISTS (SELECT 1 FROM employees e WHERE e.id=users.employee_id AND e.employment_status='active'))").bind(username).first<User>();
  if(!user){await derive(password,"MDAwMDAwMDAwMDAwMDAwMA==",210000);return reply({error:"INVALID_CREDENTIALS"},401)}
  const parts=user.password_hash.split("$");if(parts.length!==3||parts[0]!=="pbkdf2-sha256")return reply({error:"AUTH_UNAVAILABLE"},503);
