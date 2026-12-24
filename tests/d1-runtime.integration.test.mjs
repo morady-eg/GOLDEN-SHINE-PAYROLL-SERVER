@@ -34,7 +34,10 @@ before(async () => {
   for (const file of files) {
     const source = await readFile(path.join(migrationsDir, file), "utf8");
     const sql = source.split("\n")
-      .filter(line => !line.trimStart().startsWith("--"))
+      .filter(line => {
+        const trimmed = line.trimStart();
+        return !trimmed.startsWith("--") && !/^PRAGMA\\s+foreign_keys\\s*=/i.test(trimmed);
+      })
       .join("\n");
     await db.exec(sql);
   }
