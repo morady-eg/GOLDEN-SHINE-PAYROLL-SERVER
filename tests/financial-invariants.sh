@@ -39,6 +39,24 @@ assert_eq() {
   echo "PASS: $label"
 }
 
+expect_fail_any() {
+  local statement output expected
+  statement="$1"
+  shift
+  if output="$(sql "$statement" 2>&1)"; then
+    echo "FAIL: statement unexpectedly succeeded: $statement" >&2
+    exit 1
+  fi
+  for expected in "$@"; do
+    if grep -Fq "$expected" <<<"$output"; then
+      echo "PASS: rejected with $expected"
+      return
+    fi
+  done
+  echo "FAIL: statement failed for an unexpected reason: $output" >&2
+  exit 1
+}
+
 add_penalty_source() {
   sql "INSERT INTO penalty_requests(
     id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,
@@ -360,11 +378,11 @@ INSERT INTO deduction_ledger(
 # A beneficiary-linked Ops decision must fail closed. The transition allowlist
 # may reject the attempted edge before the beneficiary guard, so assert the
 # persisted state as well as the failed write rather than depending on trigger order.
-expect_fail "SELF_APPROVAL_FORBIDDEN" "
+expect_fail_any "
 UPDATE deduction_ledger
 SET status='approved',last_actor_user_id='ops',last_request_id='self-approve-0001',updated_at=CURRENT_TIMESTAMP
 WHERE id='self-approval';
-"
+" "SELF_APPROVAL_FORBIDDEN" "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID"
 assert_eq "SELECT status FROM deduction_ledger WHERE id='self-approval';" "pending_ops" "self-approval attempt leaves deduction pending"
 expect_fail "DEDUCTION_TRANSITION_NOT_ALLOWED" "
 UPDATE deduction_ledger
