@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 
 const DB_NAME = "golden-shine-payroll-staging-20261224";
 const DB_ID = "fe5e84a2-9fbf-443c-959b-b69dfabe63e6";
+const ACCOUNT_ID = "6f2a11d2706611a79a1af1d63f9de34e";
 const root = new URL("../", import.meta.url);
 const sql = (s) => "'" + s.replaceAll("'", "''") + "'";
 const enc = new TextEncoder();
@@ -21,7 +22,24 @@ function run(args, json = false) {
   try { return JSON.parse(out); }
   catch { throw new Error("Wrangler returned invalid JSON; no success is claimed."); }
 }
-function walk(v, pred) {
+async function d1Batch(statements) {
+  const token = process.env.CLOUDFLARE_API_TOKEN || "";
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || "";
+  if (!token || accountId !== ACCOUNT_ID) throw new Error("Cloudflare Staging credentials/account are missing or mismatched.");
+  const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + ACCOUNT_ID + "/d1/database/" + DB_ID + "/query", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify({ batch: statements.map(sql => ({ sql })) }),
+    signal: AbortSignal.timeout(30000),
+  });
+  let payload;
+  try { payload = await response.json(); } catch { throw new Error("Cloudflare D1 batch returned invalid JSON; inspect Staging before any retry."); }
+  if (!response.ok || payload?.success !== true || !Array.isArray(payload?.result) || payload.result.length !== statements.length) {
+    throw new Error("Atomic Staging D1 batch failed; inspect Staging before any retry.");
+  }
+  return payload.result;
+}
+function walk(v, pred) {function walk(v, pred) {
   if (v && typeof v === "object") {
     if (!Array.isArray(v) && pred(v)) return v;
     for (const child of Object.values(v)) { const found = walk(child, pred); if (found) return found; }
@@ -63,13 +81,15 @@ async function main() {
     process.env.STAGING_FIRST_OPS_PASSWORD = "";
     const userId=randomUUID(), auditId=randomUUID(), requestId=randomUUID(), at=new Date().toISOString();
     const insert = `INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password,created_at,updated_at)
-      SELECT ${sql(userId)},${sql(username)},${sql(hash)},${sql(salt)},'ops_manager',NULL,1,1,1,${sql(at)},${sql(at)}
-      WHERE NOT EXISTS (SELECT 1 FROM users) RETURNING id,username,role,must_change_password`;
-    const result=run(["d1","execute",DB_NAME,"--remote","--json","--command",insert],true);
-    if (!walk(result,x=>x.id===userId && x.role==="ops_manager")) throw new Error("User creation was not confirmed. Inspect Staging; do not rerun blindly.");
-    const audit=`INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,reason,request_id,created_at)
-      VALUES(${sql(auditId)},NULL,'system','bootstrap.first_ops_created','user',${sql(userId)},${sql(JSON.stringify({username,role:"ops_manager",must_change_password:true}))},'One-time bootstrap on isolated Staging',${sql(requestId)},${sql(at)})`;
-    run(["d1","execute",DB_NAME,"--remote","--command",audit]);
+      SELECT \${sql(userId)},\${sql(username)},\${sql(hash)},\${sql(salt)},'ops_manager',NULL,1,1,1,\${sql(at)},\${sql(at)}
+      WHERE NOT EXISTS (SELECT 1 FROM users)`;
+    const audit = `INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,reason,request_id,created_at)
+      SELECT \${sql(auditId)},NULL,'system','bootstrap.first_ops_created','user',\${sql(userId)},\${sql(JSON.stringify({username,role:"ops_manager",must_change_password:true}))},'One-time bootstrap on isolated Staging',\${sql(requestId)},\${sql(at)}
+      WHERE changes()=1`;
+    const results = await d1Batch([insert, audit]);
+    if (Number(results[0]?.meta?.changes) !== 1 || Number(results[1]?.meta?.changes) !== 1) {
+      throw new Error("Atomic create/audit batch did not confirm exactly one row each. Inspect Staging; do not rerun blindly.");
+    }
     console.log("STAGING: first Ops account and audit event created. Initial password change is required.");
     console.log("Username: "+username+" | User ID: "+userId);
     return;
@@ -79,13 +99,14 @@ async function main() {
   const matches=collectRows(lookup);
   if(matches.length!==1 || matches[0].username!==username) throw new Error("Expected exactly one pending device for the first Ops user and no approved device.");
   const d=matches[0], at=new Date().toISOString(), requestId=randomUUID(), auditId=randomUUID();
-  const update=run(["d1","execute",DB_NAME,"--remote","--json","--command",
-    `UPDATE devices SET status='approved',approved_by=NULL,approved_at=${sql(at)},blocked_by=NULL,blocked_at=NULL WHERE id=${sql(d.device_id)} AND user_id=${sql(d.user_id)} AND status='pending'`],true);
-  const meta=walk(update,x=>x.changes!==undefined && x.changes!==null);
-  if(!meta || Number(meta.changes)!==1) throw new Error("Exactly one device was not approved. Inspect Staging.");
-  const audit=`INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id,created_at)
-    VALUES(${sql(auditId)},NULL,'system','bootstrap.first_ops_device_approved','device',${sql(d.device_id)},'{"status":"pending"}','{"status":"approved","approved_by":null}','One-time first Ops device bootstrap',${sql(requestId)},${sql(at)})`;
-  run(["d1","execute",DB_NAME,"--remote","--command",audit]);
+  const update = `UPDATE devices SET status='approved',approved_by=NULL,approved_at=\${sql(at)},blocked_by=NULL,blocked_at=NULL WHERE id=\${sql(d.device_id)} AND user_id=\${sql(d.user_id)} AND status='pending'`;
+  const audit = `INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id,created_at)
+    SELECT \${sql(auditId)},NULL,'system','bootstrap.first_ops_device_approved','device',\${sql(d.device_id)},'{"status":"pending"}','{"status":"approved","approved_by":null}','One-time first Ops device bootstrap',\${sql(requestId)},\${sql(at)}
+    WHERE changes()=1`;
+  const results = await d1Batch([update, audit]);
+  if (Number(results[0]?.meta?.changes) !== 1 || Number(results[1]?.meta?.changes) !== 1) {
+    throw new Error("Atomic device/audit batch did not confirm exactly one row each. Inspect Staging; do not rerun blindly.");
+  }
   console.log("STAGING: exactly one pending device approved for "+username+".");
 }
 main().catch(e=>{ console.error("STOPPED: "+e.message); process.exitCode=1; });
