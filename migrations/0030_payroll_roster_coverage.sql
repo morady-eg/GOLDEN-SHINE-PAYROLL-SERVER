@@ -101,6 +101,7 @@ BEGIN SELECT RAISE(ABORT,'PAYROLL_ROSTER_REQUIRED_OR_EMPLOYEE_NOT_IN_ROSTER'); E
 CREATE TRIGGER trg_payroll_period_close_requires_complete_roster
 BEFORE UPDATE OF status ON payroll_periods
 WHEN NEW.status='closed'
+ AND NOT EXISTS(SELECT 1 FROM deduction_ledger d WHERE d.payroll_period_id=OLD.id AND d.status IN ('pending_supervisor','pending_ops'))
  AND (
   OLD.roster_frozen_at IS NULL
   OR OLD.roster_employee_count IS NULL
