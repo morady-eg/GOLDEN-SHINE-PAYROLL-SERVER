@@ -11,7 +11,6 @@ const mf = new Miniflare({
   workers: [{
     config: {
       name: "golden-shine-payroll-d1-tests",
-      type: "worker",
       compatibilityDate: "2026-12-24",
       manifest: {
         mainModule: "worker.js",
@@ -19,9 +18,9 @@ const mf = new Miniflare({
           "worker.js": { type: "esm", contents: "export default {};" }
         }
       },
-      bindings: [
-        { type: "d1", name: "DB", id: "golden-shine-payroll-local-d1-tests" }
-      ]
+      env: {
+        DB: { type: "d1", id: "golden-shine-payroll-local-d1-tests", name: "golden-shine-payroll-local-d1-tests" }
+      }
     }
   }]
 });
