@@ -36,7 +36,7 @@ before(async () => {
     const sql = source.split("\n")
       .filter(line => {
         const trimmed = line.trimStart();
-        return !trimmed.startsWith("--") && !/^PRAGMA\\s+foreign_keys\\s*=/i.test(trimmed);
+        return !trimmed.startsWith("--") && !/^PRAGMA\s+foreign_keys\s*=/i.test(trimmed);
       })
       .join("\n");
     await db.exec(sql);
