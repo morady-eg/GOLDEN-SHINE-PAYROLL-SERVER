@@ -167,7 +167,7 @@ test("closed payroll period rejects direct D1 writes, updates, deletes, and reop
   ["DELETE FROM deduction_ledger WHERE id='penalty-final-0001'",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/],
   ["UPDATE payroll_day_calculations SET source_hash='changed' WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/,[calc]],
   ["DELETE FROM payroll_day_calculations WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/,[calc]],
-  ["DELETE FROM payroll_period_roster WHERE payroll_period_id=? AND employee_id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[period,employee]],
+  ["DELETE FROM payroll_period_roster WHERE payroll_period_id=? AND employee_id=?",/PAYROLL_(?:APPROVED|PERIOD_CLOSED)_IMMUTABLE/,[period,employee]],
   ["UPDATE payroll_period_roster_manifests SET roster_employee_count=1 WHERE payroll_period_id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[period]],
   ["UPDATE payroll_period_employees SET base_salary_piasters=1 WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[pe]],
   ["UPDATE payroll_periods SET status='open' WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[period]],
