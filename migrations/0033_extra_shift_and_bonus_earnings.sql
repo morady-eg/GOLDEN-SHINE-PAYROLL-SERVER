@@ -268,7 +268,7 @@ CREATE TABLE bonus_awards (
  payroll_period_id TEXT NOT NULL,
  payroll_period_employee_id TEXT NOT NULL,
  employee_id TEXT NOT NULL,
- amount_piasters INTEGER NOT NULL CHECK(typeof(amount_piasters)='integer' AND amount_piasters>0),
+ amount_piasters INTEGER NOT NULL CHECK(typeof(amount_piasters)='integer' AND amount_piasters>0 AND amount_piasters<=9007199254740991),
  reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 3 AND 500),
  created_by_user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
  request_id TEXT NOT NULL CHECK(length(trim(request_id))>=8),
