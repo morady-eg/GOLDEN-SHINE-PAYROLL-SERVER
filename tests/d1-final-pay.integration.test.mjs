@@ -93,7 +93,7 @@ test("actual final-pay endpoint reconciles and persists the complete snapshot on
 });
 
 test("duplicate final-pay request is rejected and snapshot inputs become immutable",async()=>{
- const duplicate=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-0002"),env,ops));
+ const duplicate=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-0003"),env,ops));
  assert.equal(duplicate.status,409);assert.equal(duplicate.body.error,"PAYROLL_FINAL_PAY_ALREADY_EXISTS");
  await assert.rejects(()=>db.prepare("UPDATE payroll_final_pay_snapshots SET net_pay_piasters=1").run(),/PAYROLL_FINAL_PAY_IMMUTABLE/);
  await assert.rejects(()=>db.prepare("DELETE FROM payroll_final_pay_snapshots").run(),/PAYROLL_FINAL_PAY_IMMUTABLE/);
