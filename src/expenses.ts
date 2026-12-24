@@ -97,7 +97,7 @@ export async function decideDeduction(req:Request,env:Env,actor:Session):Promise
  const id=d.deduction_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["handoff","approve","reject","cancel"].includes(String(decision))||reason.length>500||(["reject","cancel"].includes(String(decision))&&reason.length<3))return json({error:"INVALID_REQUEST"},400);
  const row=await env.DB.prepare("SELECT id,employee_id,category,status,created_by_user_id FROM deduction_ledger WHERE id=?").bind(id).first<{id:string;employee_id:string;category:string;status:string;created_by_user_id:string}>();
- if(!row)return json({error:"NOT_FOUND"},404);
+ if(!row||!["expense","penalty"].includes(row.category))return json({error:"NOT_FOUND"},404);
  if(actor.role==="general_supervisor"){
   if(decision!=="handoff"||row.category!=="expense"||row.status!=="pending_supervisor"||!actor.employeeId||!(await permitted(env,actor,"expenses.review")))return json({error:"FORBIDDEN"},403);
   const scoped=await env.DB.prepare("SELECT 1 FROM employees e JOIN users u ON u.id=? AND u.is_active=1 AND u.role='general_supervisor' AND u.employee_id=e.supervisor_employee_id JOIN employees s ON s.id=u.employee_id WHERE e.id=? AND e.employment_status='active' AND s.employment_status='active' AND e.site_id=s.site_id").bind(actor.userId,row.employee_id).first();
