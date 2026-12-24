@@ -11,6 +11,7 @@ import { createExpense, createAdminExpense, listDeductions, decideDeduction } fr
 import { createPayrollPeriod, listPayrollPeriods, createPayrollSnapshots, createPayrollDayCalculations, listPayrollDayCalculations, getPayrollReconciliation, createPayrollFinalPaySnapshots } from "./payroll";
 import { closePayrollPeriod } from "./payroll-close";
 import { approvePayrollPeriod } from "./payroll-approval";
+import { getMyPayroll } from "./self-payroll";
 import { createSalaryHistory } from "./salary-history";
 import { freezePayrollRoster, listPayrollRoster } from "./payroll-roster";
 import { createExtraShiftRequest, confirmExtraShiftRequest, decideExtraShiftRequest, createExtraShiftCatalog, addExtraShiftPrice, createBonusAward, listExtraShiftRequests, listBonusAwards, listExtraShiftCatalog } from "./extra-shifts";
@@ -31,6 +32,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   // Forced password change blocks all administrative routes until completed.
   if(request.method==="GET"&&url.pathname==="/auth/permissions")return json({permissions:await loadPermissions(env,session)});
   if(session.mustChangePassword)return json({error:"PASSWORD_CHANGE_REQUIRED"},403);
+  if(request.method==="GET"&&url.pathname==="/me/payroll")return await getMyPayroll(url,env,session);
   if(request.method==="GET"&&url.pathname==="/employees")return await listEmployees(request,env,session);
   if(request.method==="GET"&&url.pathname==="/sites")return await listSites(env,session);
   if(request.method==="GET"&&url.pathname==="/jobs")return await listJobs(env,session);
