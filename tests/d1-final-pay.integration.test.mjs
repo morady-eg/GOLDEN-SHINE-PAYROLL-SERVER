@@ -40,7 +40,7 @@ before(async()=>{
  CREATE TABLE payroll_periods(id TEXT PRIMARY KEY,month_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',close_request_id TEXT);
  CREATE TABLE payroll_period_employees(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,employee_id TEXT NOT NULL,base_salary_piasters INTEGER NOT NULL,UNIQUE(id,employee_id,payroll_period_id));
  CREATE TABLE payroll_period_roster(payroll_period_id TEXT NOT NULL,employee_id TEXT NOT NULL,PRIMARY KEY(payroll_period_id,employee_id));
- CREATE TABLE payroll_period_roster_manifests(payroll_period_id TEXT PRIMARY KEY,roster_employee_count INTEGER NOT NULL);
+ CREATE TABLE payroll_period_roster_manifests(payroll_period_id TEXT PRIMARY KEY,roster_employee_count INTEGER NOT NULL,roster_frozen_at TEXT NOT NULL);
  CREATE TABLE payroll_day_calculations(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,base_pay_piasters INTEGER NOT NULL,source_hash TEXT NOT NULL,source_snapshot_json TEXT NOT NULL);
  CREATE TABLE payroll_lateness_reservations(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,payroll_day_calculation_id TEXT NOT NULL,status TEXT NOT NULL,amount_piasters INTEGER NOT NULL,source_hash TEXT NOT NULL);
  CREATE TABLE deduction_ledger(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,category TEXT NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,amount_piasters INTEGER NOT NULL,status TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
@@ -57,7 +57,7 @@ before(async()=>{
  await db.prepare("INSERT INTO payroll_periods(id,month_key,status) VALUES(?,'2026-12','open')").bind(period).run();
  await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(pe,period,employee).run();
  await db.prepare("INSERT INTO payroll_period_roster VALUES(?,?)").bind(period,employee).run();
- await db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,1)").bind(period).run();
+ await db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,1,'2026-12-01T00:00:00.000Z')").bind(period).run();
  const calcJson=JSON.stringify({payable_days:30,source:"D1 integration fixture"}),hash=await sha(calcJson);
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc,period,pe,employee,hash,calcJson).run();
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',2000,?)").bind(late,period,pe,employee,calc,hash).run();
