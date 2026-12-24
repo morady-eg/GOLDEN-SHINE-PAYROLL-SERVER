@@ -99,7 +99,9 @@ async function main() {
     const requestId = randomUUID();
     const auditId = randomUUID();
     const update = `UPDATE devices SET status='approved',approved_by=NULL,approved_at=${sqlString(at)},blocked_by=NULL,blocked_at=NULL WHERE id=${sqlString(deviceId)} AND status='pending' AND user_id=${sqlString(matches[0].user_id)}`;
-    run(["d1", "execute", EXPECTED_DB_NAME, "--remote", "--command", update]);
+    const updateOutput = parseJson(run(["d1", "execute", EXPECTED_DB_NAME, "--remote", "--json", "--command", update]), "device approval");
+    const updateMeta = walk(updateOutput, (x) => x.changes !== undefined && x.changes !== null);
+    if (!updateMeta || Number(updateMeta.changes) !== 1) throw new Error("Device approval did not update exactly one row. No audit success is claimed.");
     const audit = `INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id,created_at)
       VALUES(${sqlString(auditId)},NULL,'system','bootstrap.first_ops_device_approved','device',${sqlString(deviceId)},'{"status":"pending"}','{"status":"approved","approved_by":null}','One-time first Ops device bootstrap on isolated Staging database',${sqlString(requestId)},${sqlString(at)})`;
     run(["d1", "execute", EXPECTED_DB_NAME, "--remote", "--command", audit]);
