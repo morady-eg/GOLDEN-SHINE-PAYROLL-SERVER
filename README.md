@@ -2,7 +2,7 @@
 
 Cloudflare Workers + D1 + TypeScript implementation of the Golden Shine payroll backend.
 
-**Safety status:** isolated staging only. The existing production backend remains authoritative. A dedicated remote staging D1 database (`golden-shine-payroll-staging-20261224`) and a separate staging Worker are provisioned and deployed; the Worker is bound only to that staging database. Production D1 and production Workers have not been changed. The staging database contains one bootstrap user and existing session history; it currently contains no employees, payroll periods, or financial records. The merged implementation remains staging-only until remote end-to-end validation and release review are complete.
+**Safety status:** isolated staging only. The existing production backend remains authoritative. A dedicated remote staging D1 database (`golden-shine-payroll-staging-20261224`) and a separate staging Worker are provisioned and deployed; the Worker is bound only to that staging database. Production D1 and production Workers have not been changed. The staging database contains one bootstrap user and existing session history; it currently contains no employees, payroll periods, or financial records. The proposed implementation remains staging-only until remote end-to-end validation and release review are complete.
 
 ## Current implementation
 
@@ -13,7 +13,7 @@ Cloudflare Workers + D1 + TypeScript implementation of the Golden Shine payroll 
 - Monthly lateness reservation: 15-minute company grace; once exceeded, all actual minutes are chargeable; monthly amount is rounded once using integer-piastre arithmetic.
 - Source-backed expense and penalty ledgers with supervisor handoff, Ops financial decisions and audit.
 - Immutable extra-shift price versions and bonus earnings.
-- Immutable final-net-pay snapshots with database source reconciliation and deduction priority: penalties, lateness, expenses. Uncollected deductions do not become debt or carry forward.
+- Immutable final-net-pay snapshots with database source reconciliation and deduction priority: penalties, lateness, expenses. Combined deductions are capped at the frozen full monthly salary and gross earned entitlement. Uncollected deductions do not become debt or carry forward.
 - Closing a payroll period is the final system action for that month. The system does not record, confirm, or track later employee payment or receipt; those arrangements are outside the payroll system.
 - Guarded payroll-period close API. Database triggers remain the final authority for roster, calculation, lateness, deduction and final-pay completeness.
 
@@ -25,7 +25,8 @@ Cloudflare Workers + D1 + TypeScript implementation of the Golden Shine payroll 
 - `POST /admin/payroll-periods/calculate` — calculate immutable payable days/base pay and lateness reservation.
 - `POST /admin/payroll-periods/final-pay` — create immutable final-pay snapshots.
 - `GET /admin/payroll-periods/reconciliation` — read reconciliation and blockers.
-- `POST /admin/payroll-periods/close` — close a month only if all database close guards pass.
+- `POST /admin/payroll-periods/approve` — Deputy Accounts approves the completed payroll after reviewing the close report.
+- `POST /admin/payroll-periods/close` — Ops Manager closes a month only after a distinct Deputy Accounts approval and all database close guards pass.
 
 Cash/bank handover and employee receipt are entirely outside this system. After Ops closes the payroll period, the system performs no payment, disbursement, receipt, or post-close follow-up recording.
 
