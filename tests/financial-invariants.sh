@@ -1021,6 +1021,40 @@ assert_eq "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='payro
 sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='admin-expense-finalize-by-creator-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-admin-outside-cap' AND status='approved';"
 assert_eq "SELECT status||'|'||last_actor_user_id FROM deduction_ledger WHERE id='d-admin-outside-cap';" "applied|ops" "Ops creator may finalize an expense approved by a different Ops actor"
 
+# INSERT OR REPLACE must not rewrite append-only source ledgers.
+expect_fail "SALARY_HISTORY_IMMUTABLE" "
+INSERT OR REPLACE INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
+VALUES('salary-1','emp','2025-12-01',1,'ops','salary-replace-0001');
+"
+expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "
+INSERT OR REPLACE INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance)
+VALUES('assign-emp','emp','shift-1','2025-12-01',NULL,'ops','DAY','Day shift','09:00','17:00',15,'site','Africa/Cairo','captured_at_assignment');
+"
+expect_fail "WEEKLY_REST_SCHEDULE_IMMUTABLE" "
+INSERT OR REPLACE INTO employee_weekly_rest_schedules(id,employee_id,day_of_week,effective_from,created_by_user_id,request_id)
+VALUES('rest-emp','emp',1,'2025-12-01','ops','rest-schedule-replace-0001');
+"
+expect_fail "EXPENSE_SOURCE_IMMUTABLE" "
+INSERT OR REPLACE INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id)
+VALUES('exp-1','pe-cap','cap_emp',1,'replace source','ops','expense-replace-0001');
+"
+expect_fail "PENALTY_RULE_IMMUTABLE" "
+INSERT OR REPLACE INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,created_by_user_id,request_id)
+VALUES('rule-1','RULE-1',1,'Replace rule',1,'2026-01-01','ops','rule-replace-0001');
+"
+expect_fail "EXTRA_SHIFT_CATALOG_IMMUTABLE" "
+INSERT OR REPLACE INTO extra_shift_catalog(id,code,label,created_by_user_id,request_id)
+VALUES('app-clean','REPLACED','Replaced','ops','catalog-replace-0001');
+"
+expect_fail "EXTRA_SHIFT_PRICE_IMMUTABLE" "
+INSERT OR REPLACE INTO extra_shift_prices(id,catalog_id,price_piasters,effective_from,created_by_user_id,request_id)
+VALUES('app-clean-price','app-clean',1,'2026-01-01','ops','price-replace-0001');
+"
+expect_fail "BONUS_AWARD_IMMUTABLE" "
+INSERT OR REPLACE INTO bonus_awards(id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,reason,created_by_user_id,request_id)
+VALUES('bonus-1','p1','pe1','emp',1,'Replace bonus','ops','bonus-replace-0001');
+"
+
 if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
   echo "FAIL: foreign-key violations after financial behavior tests" >&2
   exit 1
