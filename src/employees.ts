@@ -61,8 +61,8 @@ export async function listEmployees(request: Request, env: Env, session: Session
   }
 
   if (search) {
-    conditions.push("(e.employee_code LIKE ? ESCAPE '\\' OR e.full_name LIKE ? ESCAPE '\\')");
-    const escaped = search.replace(/[\\%_]/g, "\\$&");
+    conditions.push("(e.employee_code LIKE ? ESCAPE '!' OR e.full_name LIKE ? ESCAPE '!')");
+    const escaped = search.replace(/[!%_]/g, "!$&");
     bindings.push("%" + escaped + "%", "%" + escaped + "%");
   }
 
