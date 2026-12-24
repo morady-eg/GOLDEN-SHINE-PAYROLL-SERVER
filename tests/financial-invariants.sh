@@ -102,11 +102,11 @@ INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_ac
 VALUES('employee_user','employee','x','x','employee','emp',1);
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('gm_user','gm','x','x','gm',1);
-expect_fail "USER_EMPLOYEE_LINK_INVALID" "
+expect_fail "EMPLOYEE_LINK_NOT_FOUND" "
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('bad-linked-user','bad-linked','x','x','employee','missing-employee',1);
 "
-expect_fail "USER_EMPLOYEE_LINK_INVALID" "UPDATE users SET employee_id='missing-employee' WHERE id='gm_user';"
+expect_fail "EMPLOYEE_LINK_NOT_FOUND" "UPDATE users SET employee_id='missing-employee' WHERE id='gm_user';"
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
 VALUES('supemp','S1','Supervisor','job','site');
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
