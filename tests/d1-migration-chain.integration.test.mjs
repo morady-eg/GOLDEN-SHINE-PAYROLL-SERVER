@@ -108,6 +108,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_extra_shift_catalog_no_reinsert",
       "trg_extra_shift_price_no_reinsert",
       "trg_bonus_award_no_reinsert",
+      "trg_payroll_roster_no_reinsert",
       "trg_attendance_no_reinsert",
       "trg_weekly_rest_request_no_reinsert",
       "trg_extra_shift_request_no_reinsert",
