@@ -1,4 +1,4 @@
-import { isSelfApproval } from "./authorization";
+import { isSelfApproval } from "./authorization.ts";
 
 export interface Env { DB: D1Database }
 type User = {id:string;username:string;password_hash:string;password_salt:string;role:string;employee_id:string|null;is_active:number;token_version:number;must_change_password:number};
