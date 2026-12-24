@@ -4,6 +4,7 @@ import { derivePayableDays, type AttendanceInput, type RestScheduleInput, type S
 import { calculateBasePayPiasters } from "./payroll-math";
 import { calculateMonthlyLatenessReservation, deriveChargeableLateMinutes, isLatenessEligibleAttendanceStatus } from "./payroll-lateness";
 import { calculateMonthlyLatenessDeductionPiasters } from "./payroll-lateness-money";
+import { calculateFinalPay } from "./payroll-final-pay";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -511,4 +512,102 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
   final_net_pay_ready:false,final_net_pay_blockers:netPayBlockers,
   final_net_pay_available:false
  });
+}
+
+
+type FinalPayCalculationRow={id:string;employee_id:string;base_pay_piasters:number;source_hash:string;source_snapshot_json:string};
+type FinalPayEarningRow={id:string;earning_type:"extra_shift"|"bonus";source_id:string;amount_piasters:number};
+type FinalPayDeductionRow={id:string;category:"expense"|"penalty"|"lateness";source_type:string;source_id:string;amount_piasters:number;created_at:string;status:string};
+type FinalPayLatenessRow={id:string;status:string;amount_piasters:number|null;source_hash:string};
+
+export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:Session):Promise<Response>{
+ if(actor.role!=="ops_manager"||!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const periodId=d.period_id,employeeIds=d.employee_ids,key=d.idempotency_key;
+ if(!idOk(periodId)||!Array.isArray(employeeIds)||employeeIds.length<1||employeeIds.length>50||
+    !employeeIds.every(idOk)||new Set(employeeIds).size!==employeeIds.length||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
+ const sortedIds=[...employeeIds].sort();
+ const requestHash=await sha256(JSON.stringify({period_id:periodId,employee_ids:sortedIds,calculation_version:"final-pay-v1"}));
+ const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
+ const period=await env.DB.prepare("SELECT id,month_key,status FROM payroll_periods WHERE id=?").bind(periodId).first<{id:string;month_key:string;status:string}>();
+ if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
+ if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
+ const roster=await env.DB.prepare(`SELECT COUNT(*) AS n FROM payroll_period_roster WHERE payroll_period_id=? AND employee_id IN (${sortedIds.map(()=>"?").join(",")})`).bind(periodId,...sortedIds).first<{n:number}>();
+ if((roster?.n||0)!==sortedIds.length)return json({error:"PAYROLL_EMPLOYEE_NOT_IN_FROZEN_ROSTER"},409);
+ const placeholders=sortedIds.map(()=>"?").join(",");
+ const [calcResult,earningResult,deductionResult,latenessResult,existingResult]=await Promise.all([
+  env.DB.prepare(`SELECT id,employee_id,base_pay_piasters,source_hash,source_snapshot_json FROM payroll_day_calculations WHERE payroll_period_id=? AND employee_id IN (${placeholders})`).bind(periodId,...sortedIds).all<FinalPayCalculationRow>(),
+  env.DB.prepare(`SELECT id,employee_id,earning_type,source_id,amount_piasters FROM payroll_earnings WHERE payroll_period_id=? AND employee_id IN (${placeholders}) ORDER BY employee_id,id`).bind(periodId,...sortedIds).all<FinalPayEarningRow & {employee_id:string}>(),
+  env.DB.prepare(`SELECT id,employee_id,category,source_type,source_id,amount_piasters,created_at,status FROM deduction_ledger WHERE payroll_period_id=? AND employee_id IN (${placeholders}) ORDER BY employee_id,created_at,id`).bind(periodId,...sortedIds).all<FinalPayDeductionRow & {employee_id:string}>(),
+  env.DB.prepare(`SELECT id,employee_id,status,amount_piasters,source_hash FROM payroll_lateness_reservations WHERE payroll_period_id=? AND employee_id IN (${placeholders})`).bind(periodId,...sortedIds).all<FinalPayLatenessRow & {employee_id:string}>(),
+  env.DB.prepare(`SELECT employee_id FROM payroll_final_pay_snapshots WHERE payroll_period_id=? AND employee_id IN (${placeholders})`).bind(periodId,...sortedIds).all<{employee_id:string}>()
+ ]);
+ if((calcResult.results||[]).length!==sortedIds.length)return json({error:"PAYROLL_DAY_CALCULATIONS_INCOMPLETE"},409);
+ if((latenessResult.results||[]).length!==sortedIds.length)return json({error:"PAYROLL_LATENESS_RESERVATIONS_INCOMPLETE"},409);
+ if((existingResult.results||[]).length)return json({error:"PAYROLL_FINAL_PAY_ALREADY_EXISTS"},409);
+ const byEmployee=<T extends {employee_id:string}>(rows:T[])=>{
+  const map=new Map<string,T[]>();for(const row of rows){const list=map.get(row.employee_id)||[];list.push(row);map.set(row.employee_id,list);}return map;
+ };
+ const earningsByEmployee=byEmployee(earningResult.results||[]);
+ const deductionsByEmployee=byEmployee(deductionResult.results||[]);
+ const latenessByEmployee=new Map((latenessResult.results||[]).map(x=>[x.employee_id,x]));
+ const requestId=uuid(),createdAt=now();
+ const snapshots=[];
+ for(const calculation of calcResult.results||[]){
+  if(await sha256(calculation.source_snapshot_json)!==calculation.source_hash)
+   return json({error:"PAYROLL_CALCULATION_SOURCE_SNAPSHOT_INVALID",employee_id:calculation.employee_id},409);
+  const late=latenessByEmployee.get(calculation.employee_id);
+  if(!late||late.status!=="ready"||late.amount_piasters===null||late.source_hash!==calculation.source_hash)
+   return json({error:"PAYROLL_LATENESS_RESERVATION_INVALID",employee_id:calculation.employee_id},409);
+  const ledger=deductionsByEmployee.get(calculation.employee_id)||[];
+  if(ledger.some(x=>["pending_supervisor","pending_ops","approved"].includes(x.status)))
+   return json({error:"PAYROLL_DEDUCTIONS_NOT_FINAL",employee_id:calculation.employee_id},409);
+  const deductions=ledger.filter(x=>x.status==="applied"&&x.category!=="lateness").map(x=>({
+   id:x.id,category:x.category as "expense"|"penalty",source_type:x.source_type,source_id:x.source_id,
+   amount_piasters:x.amount_piasters,created_at:x.created_at
+  }));
+  deductions.push({id:late.id,category:"lateness",source_type:"attendance",source_id:late.id,
+   amount_piasters:late.amount_piasters,created_at:""});
+  const earnings=(earningsByEmployee.get(calculation.employee_id)||[]).map(x=>({
+   id:x.id,earning_type:x.earning_type,source_id:x.source_id,amount_piasters:x.amount_piasters
+  }));
+  let result;
+  try{result=calculateFinalPay({base_pay_piasters:calculation.base_pay_piasters,earnings,deductions});}
+  catch{return json({error:"PAYROLL_FINAL_PAY_SOURCE_INVALID",employee_id:calculation.employee_id},409);}
+  const sourceSnapshot={calculation_id:calculation.id,calculation_source_hash:calculation.source_hash,
+   lateness_reservation_id:late.id,lateness_source_hash:late.source_hash,earnings,deductions:result.deductions,
+   policy:result.allocation_policy,uncollected_policy:result.uncollected_policy};
+  const serialized=JSON.stringify({...result,source_snapshot:sourceSnapshot});
+  const safe=(value:string)=>{const n=BigInt(value);if(n>BigInt(Number.MAX_SAFE_INTEGER))throw new Error("MONEY_RANGE");return Number(n);};
+  try{
+   snapshots.push({id:uuid(),employee_id:calculation.employee_id,calculation_id:calculation.id,
+    base:safe(result.base_pay_piasters),earnings:safe(result.earnings_total_piasters),
+    gross:safe(result.gross_entitlement_piasters),requested:safe(result.deductions_requested_piasters),
+    withheld:safe(result.deductions_withheld_piasters),uncollected:safe(result.deductions_uncollected_piasters),
+    net:safe(result.net_pay_piasters),sourceHash:await sha256(serialized),calculationJson:serialized});
+  }catch{return json({error:"PAYROLL_FINAL_PAY_MONEY_RANGE",employee_id:calculation.employee_id},409);}
+ }
+ const response={ok:true,period_id:periodId,month_key:period.month_key,request_id:requestId,
+  snapshots:snapshots.map(x=>({id:x.id,employee_id:x.employee_id,gross_entitlement_piasters:x.gross,
+   deductions_withheld_piasters:x.withheld,deductions_uncollected_piasters:x.uncollected,net_pay_piasters:x.net}))};
+ try{
+  const statements=[
+   env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
+   ...snapshots.map(x=>env.DB.prepare(`INSERT INTO payroll_final_pay_snapshots(
+    id,payroll_period_id,payroll_period_employee_id,employee_id,base_pay_piasters,earnings_total_piasters,
+    gross_entitlement_piasters,deductions_requested_piasters,deductions_withheld_piasters,
+    deductions_uncollected_piasters,net_pay_piasters,source_hash,calculation_json,created_by_user_id,request_id
+   ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(
+    x.id,periodId,x.calculation_id,x.employee_id,x.base,x.earnings,x.gross,x.requested,x.withheld,
+    x.uncollected,x.net,x.sourceHash,x.calculationJson,actor.userId,requestId)),
+   env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
+    .bind(JSON.stringify(response),createdAt,actor.userId,key,requestHash)
+  ];
+  const results=await env.DB.batch(statements);
+  if(results.some(x=>x.meta.changes!==1))return json({error:"PAYROLL_FINAL_PAY_COMMIT_CONFLICT"},409);
+  return json(response,201);
+ }catch{
+  const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
+  return json({error:"PAYROLL_FINAL_PAY_COMMIT_CONFLICT"},409);
+ }
 }
