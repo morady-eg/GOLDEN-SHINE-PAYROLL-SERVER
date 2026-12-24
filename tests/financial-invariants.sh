@@ -179,8 +179,8 @@ SET status='approved',last_actor_user_id='ops',last_request_id='self-approve-000
 WHERE id='self-approval';
 "
 
-assert_eq "SELECT COUNT(*) FROM deduction_approval_events WHERE deduction_id='d1';" "3" "creation, approval and application have immutable decision history"
-assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='deduction_ledger' AND target_id='d1';" "3" "financial lifecycle writes general audit events"
+assert_eq "SELECT COUNT(*) FROM deduction_approval_events WHERE deduction_id='d1';" "4" "creation, supervisor handoff, approval and application have immutable decision history"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='deduction_ledger' AND target_id='d1';" "4" "financial lifecycle writes general audit events"
 expect_fail "DEDUCTION_APPROVAL_AUDIT_IMMUTABLE" "DELETE FROM deduction_approval_events WHERE deduction_id='d1';"
 expect_fail "DEDUCTION_APPROVAL_AUDIT_IMMUTABLE" "UPDATE deduction_approval_events SET reason='tampered' WHERE deduction_id='d1';"
 expect_fail "AUDIT_EVENTS_IMMUTABLE" "DELETE FROM audit_events WHERE target_type='deduction_ledger' AND target_id='d1';"
