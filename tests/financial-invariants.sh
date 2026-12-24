@@ -394,7 +394,7 @@ assert_eq "SELECT COUNT(*) FROM deduction_ledger WHERE id='penalty-v2-ledger' AN
 expect_fail "PAYROLL_SALARY_PRORATION_RULE_REQUIRED" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
-) VALUES('pe-mid','p-mid','mid_emp',10000,'{\"month_key\":\"2026-05\",\"salary_history_id\":\"mid-salary-1\",\"monthly_salary_piasters\":10000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','mid-salary-1','ops','snapshot-mid-0001');
+) VALUES('pe-mid','p-mid','mid_emp',12000,'{\"month_key\":\"2026-05\",\"salary_history_id\":\"mid-salary-2\",\"monthly_salary_piasters\":12000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','mid-salary-2','ops','snapshot-mid-0001');
 "
 sql "
 INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
