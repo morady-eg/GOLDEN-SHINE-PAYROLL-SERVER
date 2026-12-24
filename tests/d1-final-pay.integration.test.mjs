@@ -175,6 +175,7 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  const selfPayslip=await result(await getMyPayroll(new URL("https://local.test/me/payroll?month_key=2026-12"),env,employeeSession));
  assert.equal(selfPayslip.status,200,JSON.stringify(selfPayslip.body));
  assert.equal(selfPayslip.body.payroll.length,1);
+ assert.equal(selfPayslip.body.payroll[0].monthly_salary_piasters,"10000");
  assert.equal(selfPayslip.body.payroll[0].net_pay_piasters,"500");
  assert.equal(selfPayslip.body.payroll[0].status,"closed");
  assert.equal("source_snapshot" in selfPayslip.body.payroll[0],false);
