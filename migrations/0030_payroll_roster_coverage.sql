@@ -72,7 +72,8 @@ BEGIN SELECT RAISE(ABORT,'PAYROLL_ROSTER_EMPLOYEE_SET_FROZEN'); END;
 
 CREATE TRIGGER trg_employee_eligibility_update_after_roster_freeze
 BEFORE UPDATE OF hired_at,terminated_at,employment_status ON employees
-WHEN EXISTS(
+WHEN (NEW.hired_at IS NOT OLD.hired_at OR NEW.terminated_at IS NOT OLD.terminated_at OR NEW.employment_status IS NOT OLD.employment_status)
+ AND EXISTS(
  SELECT 1 FROM payroll_periods p
  WHERE p.status='open' AND p.roster_frozen_at IS NOT NULL
   AND (
@@ -118,3 +119,10 @@ WHEN NEW.status='closed'
   )
  )
 BEGIN SELECT RAISE(ABORT,'PAYROLL_ROSTER_COVERAGE_INCOMPLETE'); END;
+
+
+CREATE TRIGGER trg_payroll_roster_metadata_immutable
+BEFORE UPDATE OF roster_employee_count,roster_request_id ON payroll_periods
+WHEN OLD.roster_frozen_at IS NOT NULL
+ AND (NEW.roster_employee_count IS NOT OLD.roster_employee_count OR NEW.roster_request_id IS NOT OLD.roster_request_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_ROSTER_IMMUTABLE'); END;
