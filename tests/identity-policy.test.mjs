@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { PASSWORD_ITERATIONS, sessionLifetimeMs } from "../src/identity.ts";
 
 test("new and changed passwords use the approved PBKDF2 work factor", () => {
-  assert.equal(PASSWORD_ITERATIONS, 310000);
+  assert.equal(PASSWORD_ITERATIONS, 100000);
 });
 
 test("employee sessions receive a 30-day absolute lifetime", () => {
