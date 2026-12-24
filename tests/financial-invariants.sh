@@ -406,6 +406,16 @@ expect_fail "DEDUCTION_APPROVAL_AUDIT_IMMUTABLE" "DELETE FROM deduction_approval
 expect_fail "DEDUCTION_APPROVAL_AUDIT_IMMUTABLE" "UPDATE deduction_approval_events SET reason='tampered' WHERE deduction_id='d1';"
 expect_fail "AUDIT_EVENTS_IMMUTABLE" "DELETE FROM audit_events WHERE target_type='deduction_ledger' AND target_id='d1';"
 expect_fail "AUDIT_EVENTS_IMMUTABLE" "UPDATE audit_events SET reason='tampered' WHERE target_type='deduction_ledger' AND target_id='d1';"
+expect_fail "DEDUCTION_APPROVAL_AUDIT_IMMUTABLE" "
+INSERT OR REPLACE INTO deduction_approval_events(id,deduction_id,event_type,from_status,to_status,actor_user_id,actor_role,request_id,reason,before_json,after_json,created_at)
+SELECT id,deduction_id,event_type,from_status,to_status,actor_user_id,actor_role,request_id,reason,before_json,after_json,created_at
+FROM deduction_approval_events WHERE deduction_id='d1' LIMIT 1;
+"
+expect_fail "AUDIT_EVENTS_IMMUTABLE" "
+INSERT OR REPLACE INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id,created_at)
+SELECT id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id,created_at
+FROM audit_events WHERE target_type='deduction_ledger' AND target_id='d1' LIMIT 1;
+"
 
 
 sql "
@@ -538,6 +548,11 @@ sql "UPDATE employees SET employment_status='suspended' WHERE id='emp'; UPDATE e
 expect_fail "PAYROLL_ROSTER_EMPLOYEE_SET_FROZEN" "UPDATE employees SET employment_status='terminated',terminated_at='2026-02-28' WHERE id='emp';"
 expect_fail "PAYROLL_ROSTER_IMMUTABLE" "DELETE FROM payroll_period_roster WHERE payroll_period_id='p2' AND employee_id='emp';"
 expect_fail "PAYROLL_ROSTER_IMMUTABLE" "UPDATE payroll_period_roster_manifests SET roster_employee_count=2 WHERE payroll_period_id='p2';"
+expect_fail "PAYROLL_ROSTER_IMMUTABLE" "
+INSERT OR REPLACE INTO payroll_period_roster_manifests(payroll_period_id,roster_frozen_at,roster_employee_count,roster_request_id,created_by_user_id)
+SELECT payroll_period_id,roster_frozen_at,roster_employee_count,roster_request_id,created_by_user_id
+FROM payroll_period_roster_manifests WHERE payroll_period_id='p2';
+"
 expect_fail "PAYROLL_ROSTER_REQUIRED_OR_EMPLOYEE_NOT_IN_ROSTER" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
