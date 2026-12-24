@@ -13,8 +13,18 @@ test("expense approval cap uses immutable creator role after role changes", asyn
     const db = await mf.getD1Database("DB");
     await db.exec("CREATE TABLE users(id TEXT PRIMARY KEY, role TEXT NOT NULL); CREATE TABLE audit_events(id TEXT PRIMARY KEY, actor_role TEXT NOT NULL, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE TABLE expense_requests(id TEXT PRIMARY KEY, employee_id TEXT NOT NULL, created_by_user_id TEXT NOT NULL); CREATE TABLE payroll_period_employees(id TEXT PRIMARY KEY, payroll_period_id TEXT NOT NULL, employee_id TEXT NOT NULL, base_salary_piasters INTEGER NOT NULL); CREATE TABLE deduction_ledger(id TEXT PRIMARY KEY, payroll_period_id TEXT NOT NULL, payroll_period_employee_id TEXT NOT NULL, employee_id TEXT NOT NULL, category TEXT NOT NULL, source_id TEXT NOT NULL, amount_piasters INTEGER NOT NULL, status TEXT NOT NULL);");
     const sql = await readFile(new URL("../migrations/0056_expense_creator_role_snapshot.sql", import.meta.url), "utf8");
-    const statements = sql.split(";").map(x => x.trim()).filter(Boolean);
-    for (const statement of statements) await db.prepare(statement).run();
+    const lines = sql.split("\n").filter(line => !line.trimStart().startsWith("--"));
+    let statement = "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      statement += line + "\\n";
+      const trigger = /^\\s*CREATE\\s+TRIGGER\\b/i.test(statement.trim());
+      if (trigger ? /\\bEND;\\s*$/.test(line.trim()) : /;\\s*$/.test(line.trim())) {
+        await db.prepare(statement.trim()).run();
+        statement = "";
+      }
+    }
+    assert.equal(statement.trim(), "");
     await db.prepare("INSERT INTO users(id,role) VALUES('employee-user','employee'),('ops-user','ops_manager')").run();
     await db.prepare("INSERT INTO payroll_period_employees(id,payroll_period_id,employee_id,base_salary_piasters) VALUES('pe-1','period-1','employee-1',600000)").run();
     await db.prepare("INSERT INTO expense_requests(id,employee_id,created_by_user_id) VALUES('employee-expense-1','employee-1','employee-user'),('employee-expense-2','employee-1','employee-user'),('admin-expense-1','employee-1','ops-user')").run();
