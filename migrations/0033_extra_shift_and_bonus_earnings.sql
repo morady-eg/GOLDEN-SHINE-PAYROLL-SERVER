@@ -91,12 +91,14 @@ CREATE TABLE extra_shift_requests (
  FOREIGN KEY(payroll_period_employee_id,employee_id,payroll_period_id)
   REFERENCES payroll_period_employees(id,employee_id,payroll_period_id) ON UPDATE RESTRICT ON DELETE RESTRICT,
  CHECK(
-  (source_kind='employee' AND created_by_role='employee' AND status='pending_gs'
-   AND confirmed_by_user_id IS NULL AND confirmation_mode IS NULL AND confirmed_at IS NULL)
+  (source_kind='employee' AND created_by_role='employee' AND (
+    (status='pending_gs' AND confirmed_by_user_id IS NULL AND confirmation_mode IS NULL AND confirmed_at IS NULL)
+    OR (status IN ('pending_ops','rejected_gs','approved','rejected_ops') AND confirmed_by_user_id IS NOT NULL
+      AND confirmation_mode='gs_manual' AND confirmed_at IS NOT NULL)
+   ))
   OR
   (source_kind='gs_on_behalf' AND created_by_role='general_supervisor' AND status='pending_ops'
    AND confirmed_by_user_id=created_by_user_id AND confirmation_mode='gs_creator_auto' AND confirmed_at IS NOT NULL)
-  OR source_kind='employee'
  )
 );
 CREATE UNIQUE INDEX idx_extra_shift_request_dedup
@@ -216,7 +218,7 @@ AFTER UPDATE OF status ON extra_shift_requests
 WHEN OLD.status<>NEW.status
 BEGIN
  INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id)
- SELECT lower(hex(randomblob(16)),NEW.decided_by_user_id,u.role,
+ SELECT lower(hex(randomblob(16))),COALESCE(NEW.decided_by_user_id,NEW.confirmed_by_user_id),u.role,
   'extra_shift_request.'||NEW.status,'extra_shift_requests',NEW.id,
   json_object('status',OLD.status,'amount_piasters',OLD.amount_piasters),
   json_object('status',NEW.status,'amount_piasters',NEW.amount_piasters,'price_version_id',NEW.price_version_id),
