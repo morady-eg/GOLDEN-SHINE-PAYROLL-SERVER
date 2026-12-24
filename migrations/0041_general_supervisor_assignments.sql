@@ -104,12 +104,6 @@ WHEN (NEW.role<>'general_supervisor' OR NEW.is_active<>1)
  AND EXISTS (SELECT 1 FROM general_supervisor_assignments a WHERE a.supervisor_user_id=OLD.id AND a.is_active=1)
 BEGIN SELECT RAISE(ABORT,'GS_HAS_ACTIVE_ASSIGNMENTS'); END;
 
-CREATE TRIGGER IF NOT EXISTS trg_gs_employee_deactivation_guard
-BEFORE UPDATE OF employment_status ON employees
-WHEN NEW.employment_status<>'active'
- AND EXISTS (SELECT 1 FROM general_supervisor_assignments a WHERE a.employee_id=OLD.id AND a.is_active=1)
-BEGIN SELECT RAISE(ABORT,'EMPLOYEE_HAS_ACTIVE_GS_ASSIGNMENTS'); END;
-
 
 -- Rebind database-enforced workflows to explicit cross-site GS assignments.
 DROP TRIGGER IF EXISTS trg_deduction_initial_state_actor;
