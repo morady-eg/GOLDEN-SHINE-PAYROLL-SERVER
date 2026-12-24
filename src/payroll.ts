@@ -454,7 +454,7 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
    rejected_total_piasters:rejected.toString(),cancelled_total_piasters:cancelled.toString()},
   attendance:{late_attendance_days:lateAttendanceDays,total_late_minutes:totalLateMinutes.toString(),
    chargeable_late_minutes:chargeableLateMinutes.toString(),grace_minutes:15,
-   lateness_deduction_total_piasters:latenessDeductionTotal.toString(),lateness_rounding:"monthly_per_employee_nearest_piastre_half_up"},
+   lateness_deduction_total_piasters:(latenessSourceIncomplete||latenessSourceAmbiguous)?null:latenessDeductionTotal.toString(),lateness_rounding:"monthly_per_employee_nearest_piastre_half_up"},
   structural_reconciliation_ready:blockers.length===0,blockers,
   final_net_pay_ready:false,final_net_pay_blockers:netPayBlockers,
   final_net_pay_available:false
