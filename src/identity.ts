@@ -6,7 +6,7 @@ const uuid=()=>crypto.randomUUID();
 const b64=(b:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const sha=async(s:string)=>b64(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
 const now=()=>new Date().toISOString();
-const ITERATIONS=310000;
+const ITERATIONS=100000;
 async function derive(password:string,salt:string,iterations=ITERATIONS){const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:Uint8Array.from(atob(salt),c=>c.charCodeAt(0)),iterations},key,256);return b64(bits);}
 async function passwordRecord(password:string){const salt=b64(crypto.getRandomValues(new Uint8Array(16)).buffer);return {salt,hash:`pbkdf2-sha256$${ITERATIONS}$${await derive(password,salt)}`};}
 function safeEqual(a:string,b:string){if(a.length!==b.length)return false;let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0;}
@@ -27,9 +27,9 @@ export async function login(request:Request,env:Env):Promise<Response>{
  const ipRate=await env.DB.prepare(upsertRate).bind(ipRateKey,stamp,stamp).first<{attempt_count:number}>();
  if(!rate||!ipRate||rate.attempt_count>8||ipRate.attempt_count>600)return reply({error:"RATE_LIMITED"},429);
  const user=await env.DB.prepare("SELECT id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password FROM users WHERE username=? AND (employee_id IS NULL OR EXISTS (SELECT 1 FROM employees e WHERE e.id=users.employee_id AND e.employment_status='active'))").bind(username).first<User>();
- if(!user){await derive(password,"MDAwMDAwMDAwMDAwMDAwMA==",210000);return reply({error:"INVALID_CREDENTIALS"},401)}
+ if(!user){await derive(password,"MDAwMDAwMDAwMDAwMDAwMA==",100000);return reply({error:"INVALID_CREDENTIALS"},401)}
  const parts=user.password_hash.split("$");if(parts.length!==3||parts[0]!=="pbkdf2-sha256")return reply({error:"AUTH_UNAVAILABLE"},503);
- const iterations=Number(parts[1]);if(!Number.isInteger(iterations)||iterations<210000||iterations>600000)return reply({error:"AUTH_UNAVAILABLE"},503);
+ const iterations=Number(parts[1]);if(!Number.isInteger(iterations)||iterations<100000||iterations>600000)return reply({error:"AUTH_UNAVAILABLE"},503);
  const candidate=await derive(password,user.password_salt,iterations);
  if(!safeEqual(candidate,parts[2])||user.is_active!==1)return reply({error:"INVALID_CREDENTIALS"},401);
  const fpHash=await sha(fingerprint);let device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();
@@ -68,7 +68,7 @@ export async function changePassword(request:Request,env:Env,session:Session):Pr
  const user=await env.DB.prepare("SELECT password_hash,password_salt,token_version FROM users WHERE id=? AND is_active=1").bind(session.userId).first<{password_hash:string;password_salt:string;token_version:number}>();
  if(!user||user.token_version!==session.tokenVersion)return reply({error:"UNAUTHORIZED"},401);
  const parts=user.password_hash.split("$");if(parts.length!==3||parts[0]!=="pbkdf2-sha256")return reply({error:"AUTH_UNAVAILABLE"},503);
- const iterations=Number(parts[1]);if(!Number.isInteger(iterations)||iterations<210000||iterations>600000)return reply({error:"AUTH_UNAVAILABLE"},503);
+ const iterations=Number(parts[1]);if(!Number.isInteger(iterations)||iterations<100000||iterations>600000)return reply({error:"AUTH_UNAVAILABLE"},503);
  if(!safeEqual(await derive(current,user.password_salt,iterations),parts[2]))return reply({error:"INVALID_CREDENTIALS"},401);
  if(safeEqual(await derive(next,user.password_salt,iterations),parts[2]))return reply({error:"PASSWORD_REUSE"},400);
  const record=await passwordRecord(next);const at=now();const requestId=uuid();
