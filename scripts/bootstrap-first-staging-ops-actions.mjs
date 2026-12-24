@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+/**
+ * GitHub Actions-only first Ops bootstrap for the pinned isolated Staging D1.
+ * Password is read only from the masked GitHub Actions secret environment.
+ */
+import { randomUUID, webcrypto } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+
+const DB_NAME = "golden-shine-payroll-staging-20261224";
+const DB_ID = "fe5e84a2-9fbf-443c-959b-b69dfabe63e6";
+const root = new URL("../", import.meta.url);
+const sql = (s) => "'" + s.replaceAll("'", "''") + "'";
+const enc = new TextEncoder();
+
+function run(args, json = false) {
+  const out = execFileSync("npx", ["wrangler", ...args], {
+    cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"],
+  });
+  if (!json) return out;
+  try { return JSON.parse(out); }
+  catch { throw new Error("Wrangler returned invalid JSON; no success is claimed."); }
+}
+function walk(v, pred) {
+  if (v && typeof v === "object") {
+    if (!Array.isArray(v) && pred(v)) return v;
+    for (const child of Object.values(v)) { const found = walk(child, pred); if (found) return found; }
+  }
+  return null;
+}
+function collectRows(v, out = []) {
+  if (Array.isArray(v)) for (const x of v) collectRows(x, out);
+  else if (v && typeof v === "object") {
+    if (typeof v.device_id === "string" && typeof v.user_id === "string") out.push(v);
+    for (const x of Object.values(v)) collectRows(x, out);
+  }
+  return out;
+}
+function b64url(b) { return Buffer.from(b).toString("base64").replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,""); }
+async function hashPassword(password) {
+  const saltBytes = webcrypto.getRandomValues(new Uint8Array(16));
+  const key = await webcrypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await webcrypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:saltBytes,iterations:310000},key,256);
+  return {salt:b64url(saltBytes), hash:"pbkdf2-sha256$310000$"+b64url(bits)};
+}
+async function main() {
+  const mode = process.env.BOOTSTRAP_MODE;
+  const username = (process.env.BOOTSTRAP_USERNAME || "").trim().toLowerCase();
+  if (!["create","approve"].includes(mode)) throw new Error("Unsupported workflow mode.");
+  if (!/^[a-z0-9._@-]{3,100}$/.test(username)) throw new Error("Invalid Ops username.");
+  const config = await readFile(new URL("../wrangler.toml", import.meta.url), "utf8");
+  if (!config.includes(`name = "${DB_NAME}"`) || !config.includes(`database_id = "${DB_ID}"`)) throw new Error("Pinned Staging configuration mismatch.");
+  const listed = run(["d1","list","--json"], true);
+  if (!walk(listed, x => (x.uuid === DB_ID || x.database_id === DB_ID) && x.name === DB_NAME)) throw new Error("Exact Staging D1 not found in the authenticated Cloudflare account.");
+  if (mode === "create") {
+    const password = process.env.STAGING_FIRST_OPS_PASSWORD || "";
+    if (password.length < 12 || password.length > 128 || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) throw new Error("Set STAGING_FIRST_OPS_PASSWORD in GitHub Actions secrets; it must be 12-128 chars with lower, upper and digit.");
+    const countsOut = run(["d1","execute",DB_NAME,"--remote","--json","--command",
+      "SELECT (SELECT COUNT(*) FROM users) users_count,(SELECT COUNT(*) FROM devices) devices_count,(SELECT COUNT(*) FROM sessions) sessions_count,(SELECT COUNT(*) FROM audit_events) audit_count"], true);
+    const c = walk(countsOut, x => Object.hasOwn(x,"users_count") && Object.hasOwn(x,"devices_count"));
+    if (!c || Number(c.users_count)!==0 || Number(c.devices_count)!==0 || Number(c.sessions_count)!==0 || Number(c.audit_count)!==0) throw new Error("Identity/session/audit tables are not all empty. Refusing bootstrap.");
+    const {salt,hash} = await hashPassword(password);
+    process.env.STAGING_FIRST_OPS_PASSWORD = "";
+    const userId=randomUUID(), auditId=randomUUID(), requestId=randomUUID(), at=new Date().toISOString();
+    const insert = `INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password,created_at,updated_at)
+      SELECT ${sql(userId)},${sql(username)},${sql(hash)},${sql(salt)},'ops_manager',NULL,1,1,1,${sql(at)},${sql(at)}
+      WHERE NOT EXISTS (SELECT 1 FROM users) RETURNING id,username,role,must_change_password`;
+    const result=run(["d1","execute",DB_NAME,"--remote","--json","--command",insert],true);
+    if (!walk(result,x=>x.id===userId && x.role==="ops_manager")) throw new Error("User creation was not confirmed. Inspect Staging; do not rerun blindly.");
+    const audit=`INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,reason,request_id,created_at)
+      VALUES(${sql(auditId)},NULL,'system','bootstrap.first_ops_created','user',${sql(userId)},${sql(JSON.stringify({username,role:"ops_manager",must_change_password:true}))},'One-time bootstrap on isolated Staging',${sql(requestId)},${sql(at)})`;
+    run(["d1","execute",DB_NAME,"--remote","--command",audit]);
+    console.log("STAGING: first Ops account and audit event created. Initial password change is required.");
+    console.log("Username: "+username+" | User ID: "+userId);
+    return;
+  }
+  const lookup=run(["d1","execute",DB_NAME,"--remote","--json","--command",
+    `SELECT d.id device_id,u.id user_id,u.username FROM users u JOIN devices d ON d.user_id=u.id WHERE u.username=${sql(username)} AND u.role='ops_manager' AND u.is_active=1 AND u.must_change_password=1 AND d.status='pending' AND NOT EXISTS(SELECT 1 FROM devices x WHERE x.user_id=u.id AND x.status='approved')`],true);
+  const matches=collectRows(lookup);
+  if(matches.length!==1 || matches[0].username!==username) throw new Error("Expected exactly one pending device for the first Ops user and no approved device.");
+  const d=matches[0], at=new Date().toISOString(), requestId=randomUUID(), auditId=randomUUID();
+  const update=run(["d1","execute",DB_NAME,"--remote","--json","--command",
+    `UPDATE devices SET status='approved',approved_by=NULL,approved_at=${sql(at)},blocked_by=NULL,blocked_at=NULL WHERE id=${sql(d.device_id)} AND user_id=${sql(d.user_id)} AND status='pending'`],true);
+  const meta=walk(update,x=>x.changes!==undefined && x.changes!==null);
+  if(!meta || Number(meta.changes)!==1) throw new Error("Exactly one device was not approved. Inspect Staging.");
+  const audit=`INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id,created_at)
+    VALUES(${sql(auditId)},NULL,'system','bootstrap.first_ops_device_approved','device',${sql(d.device_id)},'{"status":"pending"}','{"status":"approved","approved_by":null}','One-time first Ops device bootstrap',${sql(requestId)},${sql(at)})`;
+  run(["d1","execute",DB_NAME,"--remote","--command",audit]);
+  console.log("STAGING: exactly one pending device approved for "+username+".");
+}
+main().catch(e=>{ console.error("STOPPED: "+e.message); process.exitCode=1; });
