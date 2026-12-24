@@ -87,6 +87,8 @@ VALUES('hire_test_emp','E-HIRE','Hire Date Test','job','site','2025-12-01');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('sup_user','supervisor','x','x','general_supervisor','supemp',1);
 UPDATE employees SET supervisor_employee_id='supemp' WHERE id IN ('emp','cap_emp');
+INSERT INTO general_supervisor_assignments(id,supervisor_user_id,employee_id,assigned_by_user_id,is_active)
+VALUES('gs-assign-emp','sup_user','emp','ops',1),('gs-assign-cap','sup_user','cap_emp','ops',1);
 INSERT INTO shifts(id,code,name,start_time,end_time,grace_minutes) VALUES('shift-1','DAY','Day shift','09:00','17:00',15);
 INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance)
 VALUES('assign-emp','emp','shift-1','2025-12-01',NULL,'ops','DAY','Day shift','09:00','17:00',15,'site','Africa/Cairo','captured_at_assignment');
@@ -104,6 +106,8 @@ INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_emplo
 VALUES('report_emp','E2','Report','job','site','supemp','2025-12-01');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('report_user','report','x','x','employee','report_emp',1);
+INSERT INTO general_supervisor_assignments(id,supervisor_user_id,employee_id,assigned_by_user_id,is_active)
+VALUES('gs-assign-report','sup_user','report_emp','ops',1);
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('salary-report','report_emp','2025-12-01',10000,'ops','salary-report-create-0001');
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
