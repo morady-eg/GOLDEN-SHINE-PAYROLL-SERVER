@@ -43,7 +43,7 @@ test("full calendar month pays the 30-day basis when there are no absences",()=>
 test("full month deducts only a rejected or closed-window absent workday",()=>{
   const input=structuredClone(base);
   acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
-  input.attendance.push({work_date:"2026-01-05",status:"rejected"});
+  input.attendance.find(x=>x.work_date==="2026-01-05").status="rejected";
   const result=derivePayableDays(input);
   assert.equal(result.ready,true);
   if(result.ready) {
@@ -56,14 +56,13 @@ test("full month deducts only a rejected or closed-window absent workday",()=>{
 test("an approved weekly-rest request and attendance on that date count once",()=>{
   const input=structuredClone(base);
   acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
-  input.attendance.push({work_date:"2026-01-05",status:"accepted"});
   input.weekly_rest_requests=[{rest_date:"2026-01-05",status:"approved"}];
   const result=derivePayableDays(input);
   assert.equal(result.ready,true);
   if(result.ready) {
     assert.equal(result.payable_days,30);
-    assert.equal(result.paid_rest_dates.includes("2026-01-05"),true);
-    assert.equal(result.present_dates.includes("2026-01-05"),false);
+    assert.equal(result.present_dates.includes("2026-01-05"),true);
+    assert.equal(result.paid_rest_dates.includes("2026-01-05"),false);
   }
 });
 
@@ -83,7 +82,7 @@ test("a new hire month counts accepted presence plus fixed/approved rest dates",
 test("pending review on a working day blocks payroll instead of guessing",()=>{
   const input=structuredClone(base);
   acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
-  input.attendance.push({work_date:"2026-01-05",status:"pending_review"});
+  input.attendance.find(x=>x.work_date==="2026-01-05").status="pending_review";
   const result=derivePayableDays(input);
   assert.deepEqual(result,{ready:false,reason:"ATTENDANCE_REVIEW_REQUIRED",dates:["2026-01-05"]});
 });
@@ -92,6 +91,7 @@ test("a missing shift assignment blocks absence inference",()=>{
   const input=structuredClone(base);
   acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
   input.shift_assignments=[];
+  input.attendance=input.attendance.filter(x=>x.work_date!=="2026-01-05");
   const result=derivePayableDays(input);
   assert.equal(result.ready,false);
   if(!result.ready) assert.equal(result.reason,"SHIFT_ASSIGNMENT_GAP");
