@@ -38,8 +38,8 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install pinned repository dependencies
-        run: npm ci --prefix staging-source --ignore-scripts --no-audit --no-fund
+      - name: Install the pinned Wrangler CLI (repository has no lockfile)
+        run: npm install --prefix staging-source --no-save --package-lock=false --ignore-scripts --no-audit --no-fund wrangler@4.177.0
 
       - name: Run the explicitly selected Staging-only bootstrap action
         working-directory: staging-source
