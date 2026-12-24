@@ -71,6 +71,11 @@ CREATE TRIGGER IF NOT EXISTS trg_payroll_calculation_lock_no_delete
 BEFORE DELETE ON payroll_calculation_locks
 BEGIN SELECT RAISE(ABORT,'PAYROLL_CALCULATION_LOCK_IMMUTABLE'); END;
 
+CREATE INDEX IF NOT EXISTS idx_payroll_calculation_locks_employee_period
+ ON payroll_calculation_locks(employee_id,payroll_period_id);
+CREATE INDEX IF NOT EXISTS idx_weekly_rest_requests_employee_rest_date
+ ON weekly_rest_requests(employee_id,rest_date);
+
 CREATE TABLE IF NOT EXISTS payroll_day_calculations (
  id TEXT PRIMARY KEY,
  payroll_period_id TEXT NOT NULL,
@@ -92,6 +97,9 @@ CREATE TABLE IF NOT EXISTS payroll_day_calculations (
  CHECK(json_extract(source_snapshot_json,'$.absence_days')=absence_days),
  CHECK(json_extract(source_snapshot_json,'$.base_pay_piasters')=base_pay_piasters)
 );
+
+CREATE INDEX IF NOT EXISTS idx_payroll_day_calculations_period_employee
+ ON payroll_day_calculations(payroll_period_id,employee_id);
 
 CREATE TRIGGER IF NOT EXISTS trg_payroll_day_calculation_insert_guard
 BEFORE INSERT ON payroll_day_calculations
