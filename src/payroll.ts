@@ -1,10 +1,10 @@
-import type { Env, Session } from "./identity";
-import { loadPermissions } from "./authorization";
-import { derivePayableDays, type AttendanceInput, type RestScheduleInput, type ShiftAssignmentInput, type WeeklyRestRequestInput } from "./payroll-days";
-import { calculateBasePayPiasters } from "./payroll-math";
-import { calculateMonthlyLatenessReservation, deriveChargeableLateMinutes, isLatenessEligibleAttendanceStatus } from "./payroll-lateness";
-import { calculateMonthlyLatenessDeductionPiasters } from "./payroll-lateness-money";
-import { calculateFinalPay, type FinalPayDeductionInput } from "./payroll-final-pay";
+import type { Env, Session } from "./identity.ts";
+import { loadPermissions } from "./authorization.ts";
+import { derivePayableDays, type AttendanceInput, type RestScheduleInput, type ShiftAssignmentInput, type WeeklyRestRequestInput } from "./payroll-days.ts";
+import { calculateBasePayPiasters } from "./payroll-math.ts";
+import { calculateMonthlyLatenessReservation, deriveChargeableLateMinutes, isLatenessEligibleAttendanceStatus } from "./payroll-lateness.ts";
+import { calculateMonthlyLatenessDeductionPiasters } from "./payroll-lateness-money.ts";
+import { calculateFinalPay, type FinalPayDeductionInput } from "./payroll-final-pay.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
