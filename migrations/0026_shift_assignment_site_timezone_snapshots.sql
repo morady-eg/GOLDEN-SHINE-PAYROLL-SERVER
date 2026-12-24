@@ -1,6 +1,8 @@
 -- Preserve the site and IANA timezone used when a shift is assigned.
 ALTER TABLE employee_shift_assignments ADD COLUMN site_id_snapshot TEXT REFERENCES sites(id) ON UPDATE RESTRICT ON DELETE RESTRICT;
 ALTER TABLE employee_shift_assignments ADD COLUMN timezone_snapshot TEXT;
+ALTER TABLE employee_shift_assignments ADD COLUMN snapshot_provenance TEXT NOT NULL DEFAULT 'legacy_backfill'
+ CHECK(snapshot_provenance IN ('legacy_backfill','captured_at_assignment'));
 
 UPDATE employee_shift_assignments
 SET site_id_snapshot=(SELECT e.site_id FROM employees e WHERE e.id=employee_shift_assignments.employee_id),
@@ -21,6 +23,7 @@ OR NOT EXISTS(
   AND NEW.timezone_snapshot=s.timezone
   AND length(trim(NEW.timezone_snapshot)) BETWEEN 1 AND 80
 )
+OR NEW.snapshot_provenance<>'captured_at_assignment'
 OR NOT EXISTS(
  SELECT 1 FROM shifts sh
  WHERE sh.id=NEW.shift_id AND sh.is_active=1
