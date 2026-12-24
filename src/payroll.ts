@@ -527,7 +527,7 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
 
 type FinalPayCalculationRow={id:string;payroll_period_employee_id:string;employee_id:string;base_pay_piasters:number;monthly_salary_piasters:number;source_hash:string;source_snapshot_json:string};
 type FinalPayEarningRow={id:string;earning_type:"extra_shift"|"bonus";source_id:string;amount_piasters:number};
-type FinalPayDeductionRow={id:string;category:"expense"|"penalty"|"lateness";source_type:string;source_id:string;amount_piasters:number;created_at:string;status:string};
+type FinalPayDeductionRow={id:string;payroll_period_employee_id:string;category:"expense"|"penalty"|"lateness";source_type:string;source_id:string;amount_piasters:number;created_at:string;status:string};
 type FinalPayLatenessRow={id:string;status:string;amount_piasters:number|null;source_hash:string};
 
 export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:Session):Promise<Response>{
@@ -549,7 +549,7 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
  const [calcResult,earningResult,deductionResult,latenessResult,existingResult]=await Promise.all([
   env.DB.prepare(`SELECT c.id,c.payroll_period_employee_id,c.employee_id,c.base_pay_piasters,pe.base_salary_piasters AS monthly_salary_piasters,c.source_hash,c.source_snapshot_json FROM payroll_day_calculations c JOIN payroll_period_employees pe ON pe.id=c.payroll_period_employee_id WHERE c.payroll_period_id=? AND c.employee_id IN (${placeholders})`).bind(periodId,...sortedIds).all<FinalPayCalculationRow>(),
   env.DB.prepare(`SELECT id,employee_id,earning_type,source_id,amount_piasters FROM payroll_earnings WHERE payroll_period_id=? AND employee_id IN (${placeholders}) ORDER BY employee_id,id`).bind(periodId,...sortedIds).all<FinalPayEarningRow & {employee_id:string}>(),
-  env.DB.prepare(`SELECT id,employee_id,category,source_type,source_id,amount_piasters,created_at,status FROM deduction_ledger WHERE payroll_period_id=? AND employee_id IN (${placeholders}) ORDER BY employee_id,created_at,id`).bind(periodId,...sortedIds).all<FinalPayDeductionRow & {employee_id:string}>(),
+  env.DB.prepare(`SELECT id,employee_id,payroll_period_employee_id,category,source_type,source_id,amount_piasters,created_at,status FROM deduction_ledger WHERE payroll_period_id=? AND employee_id IN (${placeholders}) ORDER BY employee_id,created_at,id`).bind(periodId,...sortedIds).all<FinalPayDeductionRow & {employee_id:string}>(),
   env.DB.prepare(`SELECT id,employee_id,status,amount_piasters,source_hash FROM payroll_lateness_reservations WHERE payroll_period_id=? AND employee_id IN (${placeholders})`).bind(periodId,...sortedIds).all<FinalPayLatenessRow & {employee_id:string}>(),
   env.DB.prepare(`SELECT employee_id FROM payroll_final_pay_snapshots WHERE payroll_period_id=? AND employee_id IN (${placeholders})`).bind(periodId,...sortedIds).all<{employee_id:string}>()
  ]);
