@@ -66,5 +66,5 @@ BEGIN
   json_object('status',NEW.status,'approved_at',NEW.approved_at,'blocked_at',NEW.blocked_at),
   NEW.id||':'||OLD.status||'>'||NEW.status||':'||COALESCE(NEW.approved_at,NEW.blocked_at)
  FROM users actor
- WHERE actor.id=CASE WHEN NEW.status='blocked' THEN NEW.blocked_by ELSE NEW.approved_by END;
+ WHERE actor.id=COALESCE(NEW.blocked_by,NEW.approved_by);
 END;
