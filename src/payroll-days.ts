@@ -24,10 +24,11 @@ export type PayableDaysResult =
       present_dates: string[];
       paid_rest_dates: string[];
       absence_dates: string[];
+      excluded_calendar_dates: string[];
     }
   | {
       ready: false;
-      reason: "INVALID_INPUT" | "PAYROLL_PERIOD_NOT_COMPLETE" | "WEEKLY_REST_SCHEDULE_GAP" | "SHIFT_ASSIGNMENT_GAP" | "SHIFT_WINDOW_NOT_CLOSED" | "ATTENDANCE_REVIEW_REQUIRED" | "PAYROLL_31_DAY_MONTH_POLICY_REQUIRED";
+      reason: "INVALID_INPUT" | "PAYROLL_PERIOD_NOT_COMPLETE" | "WEEKLY_REST_SCHEDULE_GAP" | "SHIFT_ASSIGNMENT_GAP" | "SHIFT_WINDOW_NOT_CLOSED" | "ATTENDANCE_REVIEW_REQUIRED";
       dates: string[];
     };
 
@@ -142,6 +143,13 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
     }
 
     const fullMonth = input.hired_at <= bounds.first;
+    const daysInMonth = Number(bounds.last.slice(8, 10));
+    // A full monthly salary always represents 30 payroll days. In a 31-day
+    // calendar month, the 31st is outside the 30-day payroll-day ledger.
+    // A mid-month hire has at most 30 actual calendar dates remaining, so
+    // the 31st remains a valid payable date in that partial period.
+    const calculationLastDay = fullMonth && daysInMonth === 31 ? addDays(bounds.last, -1) : bounds.last;
+    const excludedCalendarDates = calculationLastDay < bounds.last ? [bounds.last] : [];
     const startDate = fullMonth ? bounds.first : input.hired_at;
     const present = new Set<string>();
     const paidRest = new Set<string>();
@@ -151,7 +159,7 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
     const openWindows = new Set<string>();
     const reviews = new Set<string>();
 
-    for (let date = startDate; date <= bounds.last; date = addDays(date, 1)) {
+    for (let date = startDate; date <= calculationLastDay; date = addDays(date, 1)) {
       const schedule = latestSchedule(input.rest_schedules, date);
       if (!schedule) {
         restGaps.add(date);
@@ -196,11 +204,6 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
     if (openWindows.size) return { ready: false, reason: "SHIFT_WINDOW_NOT_CLOSED", dates: [...openWindows].sort() };
     if (reviews.size) return { ready: false, reason: "ATTENDANCE_REVIEW_REQUIRED", dates: [...reviews].sort() };
 
-    const daysInMonth = Number(bounds.last.slice(8, 10));
-    if (daysInMonth === 31 && (!fullMonth || absences.size > 0)) {
-      return { ready: false, reason: "PAYROLL_31_DAY_MONTH_POLICY_REQUIRED", dates: [bounds.last] };
-    }
-
     const absenceDates = [...absences].sort();
     const presentDates = [...present].sort();
     const paidRestDates = [...paidRest].sort();
@@ -217,7 +220,8 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
       absence_days: absenceDates.length,
       present_dates: presentDates,
       paid_rest_dates: paidRestDates,
-      absence_dates: absenceDates
+      absence_dates: absenceDates,
+      excluded_calendar_dates: excludedCalendarDates
     };
   } catch {
     return { ready: false, reason: "INVALID_INPUT", dates: [] };
