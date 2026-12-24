@@ -3,6 +3,7 @@ import { loadPermissions } from "./authorization";
 import { derivePayableDays, type AttendanceInput, type RestScheduleInput, type ShiftAssignmentInput, type WeeklyRestRequestInput } from "./payroll-days";
 import { calculateBasePayPiasters } from "./payroll-math";
 import { deriveChargeableLateMinutes } from "./payroll-lateness";
+import { calculateMonthlyLatenessDeductionPiasters } from "./payroll-lateness-money";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -377,12 +378,16 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
  const sumMoney=(rows:ReconciliationMoneyRow[])=>rows.reduce((sum,row)=>sum+BigInt(row.amount_piasters||"0"),0n);
  const salaryTotal=sumMoney(salaryItems);
  let basePayTotal=0n,totalLateMinutes=0n,chargeableLateMinutes=0n,lateAttendanceDays=0;
- let latenessSourceIncomplete=false,latenessSourceAmbiguous=false;
+ let latenessDeductionTotal=0n,latenessSourceIncomplete=false,latenessSourceAmbiguous=false;
+ const latenessByEmployee=new Map<string,{monthlySalaryPiasters:number;chargeableMinutes:bigint}>();
  for(const row of calculationItems){
   try{
-   const source=JSON.parse(row.source_snapshot_json) as {base_pay_piasters?:unknown;attendance?:unknown};
+   const source=JSON.parse(row.source_snapshot_json) as {employee_id?:unknown;monthly_salary_piasters?:unknown;base_pay_piasters?:unknown;attendance?:unknown};
+   if(typeof source.employee_id!=="string"||!idOk(source.employee_id)||!Number.isSafeInteger(source.monthly_salary_piasters)||Number(source.monthly_salary_piasters)<1)throw new Error("invalid salary source");
    if(!Number.isSafeInteger(source.base_pay_piasters)||Number(source.base_pay_piasters)<0)throw new Error("invalid base pay");
    basePayTotal+=BigInt(Number(source.base_pay_piasters));
+   if(latenessByEmployee.has(source.employee_id))throw new Error("duplicate employee calculation");
+   latenessByEmployee.set(source.employee_id,{monthlySalaryPiasters:Number(source.monthly_salary_piasters),chargeableMinutes:0n});
    if(!Array.isArray(source.attendance))throw new Error("missing attendance source");
    for(const item of source.attendance){
     if(!item||typeof item!=="object")throw new Error("invalid attendance source");
@@ -398,9 +403,15 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
     }
     if(lateness.actual_late_minutes!==null)totalLateMinutes+=BigInt(lateness.actual_late_minutes);
     chargeableLateMinutes+=BigInt(lateness.chargeable_late_minutes);
+    const employeeLateness=latenessByEmployee.get(source.employee_id)!;
+    employeeLateness.chargeableMinutes+=BigInt(lateness.chargeable_late_minutes);
     if(lateness.chargeable_late_minutes>0)lateAttendanceDays++;
    }
   }catch{return json({error:"PAYROLL_CALCULATION_SOURCE_SNAPSHOT_INVALID"},409);}
+ }
+ for(const employee of latenessByEmployee.values()){
+  try{latenessDeductionTotal+=calculateMonthlyLatenessDeductionPiasters(employee.monthlySalaryPiasters,employee.chargeableMinutes);}
+  catch{return json({error:"PAYROLL_LATENESS_AMOUNT_INVALID"},409);}
  }
  const byStatus:Record<string,{item_count:number;amount_piasters:string}>={};
  const byCategory:Record<string,{item_count:number;amount_piasters:string}>={};
@@ -428,7 +439,7 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
  const netPayBlockers:string[]=[];
  if(latenessSourceIncomplete)netPayBlockers.push("PAYROLL_LATENESS_SOURCE_SNAPSHOT_INCOMPLETE");
  if(latenessSourceAmbiguous)netPayBlockers.push("PAYROLL_LATENESS_SOURCE_AMBIGUOUS");
- if(chargeableLateMinutes>0n)netPayBlockers.push("PAYROLL_LATENESS_ROUNDING_RULE_NOT_CONFIGURED");
+ if(latenessSourceIncomplete){}
  netPayBlockers.push("PAYROLL_BONUS_SOURCE_NOT_IMPLEMENTED");
  netPayBlockers.push("PAYROLL_EXTRA_SHIFT_SOURCE_NOT_IMPLEMENTED");
  netPayBlockers.push("PAYROLL_CARRYOVER_SOURCE_NOT_IMPLEMENTED");
@@ -442,7 +453,8 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
    approved_unapplied_total_piasters:approved.toString(),applied_total_piasters:applied.toString(),
    rejected_total_piasters:rejected.toString(),cancelled_total_piasters:cancelled.toString()},
   attendance:{late_attendance_days:lateAttendanceDays,total_late_minutes:totalLateMinutes.toString(),
-   chargeable_late_minutes:chargeableLateMinutes.toString(),grace_minutes:15},
+   chargeable_late_minutes:chargeableLateMinutes.toString(),grace_minutes:15,
+   lateness_deduction_total_piasters:latenessDeductionTotal.toString(),lateness_rounding:"monthly_per_employee_nearest_piastre_half_up"},
   structural_reconciliation_ready:blockers.length===0,blockers,
   final_net_pay_ready:false,final_net_pay_blockers:netPayBlockers,
   final_net_pay_available:false
