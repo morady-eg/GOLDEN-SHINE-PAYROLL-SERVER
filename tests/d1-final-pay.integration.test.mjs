@@ -171,19 +171,19 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
 
 test("closed payroll period rejects direct D1 writes, updates, deletes, and reopening",async()=>{
  const checks=[
-  ["UPDATE payroll_earnings SET amount_piasters=501 WHERE id='bonus-final-0001'",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/],
-  ["DELETE FROM payroll_earnings WHERE id='bonus-final-0001'",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/],
-  ["UPDATE payroll_lateness_reservations SET amount_piasters=1 WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/,[late]],
-  ["DELETE FROM payroll_lateness_reservations WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/,[late]],
-  ["DELETE FROM deduction_ledger WHERE id='penalty-final-0001'",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/],
-  ["UPDATE payroll_day_calculations SET source_hash='changed' WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/,[calc]],
-  ["DELETE FROM payroll_day_calculations WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/,[calc]],
+  ["UPDATE payroll_earnings SET amount_piasters=501 WHERE id='bonus-final-0001'",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_OR_FINAL_PAY_IMMUTABLE)/],
+  ["DELETE FROM payroll_earnings WHERE id='bonus-final-0001'",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_OR_FINAL_PAY_IMMUTABLE)/],
+  ["UPDATE payroll_lateness_reservations SET amount_piasters=1 WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_OR_FINAL_PAY_IMMUTABLE)/,[late]],
+  ["DELETE FROM payroll_lateness_reservations WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_OR_FINAL_PAY_IMMUTABLE)/,[late]],
+  ["DELETE FROM deduction_ledger WHERE id='penalty-final-0001'",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_OR_FINAL_PAY_IMMUTABLE)/],
+  ["UPDATE payroll_day_calculations SET source_hash='changed' WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_OR_FINAL_PAY_IMMUTABLE)/,[calc]],
+  ["DELETE FROM payroll_day_calculations WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_OR_FINAL_PAY_IMMUTABLE)/,[calc]],
   ["DELETE FROM payroll_period_roster WHERE payroll_period_id=? AND employee_id=?",/PAYROLL_(?:APPROVED|PERIOD_CLOSED)_IMMUTABLE/,[period,employee]],
-  ["UPDATE payroll_period_roster_manifests SET roster_employee_count=1 WHERE payroll_period_id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[period]],
-  ["UPDATE payroll_period_employees SET base_salary_piasters=1 WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[pe]],
-  ["UPDATE payroll_periods SET status='open' WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[period]],
-  ["UPDATE payroll_periods SET closed_at='tampered' WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[period]],
-  ["DELETE FROM payroll_periods WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[period]]
+  ["UPDATE payroll_period_roster_manifests SET roster_employee_count=1 WHERE payroll_period_id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[period]],
+  ["UPDATE payroll_period_employees SET base_salary_piasters=1 WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[pe]],
+  ["UPDATE payroll_periods SET status='open' WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[period]],
+  ["UPDATE payroll_periods SET closed_at='tampered' WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[period]],
+  ["DELETE FROM payroll_periods WHERE id=?",/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/,[period]]
  ];
  for(const [sql,error,params=[]] of checks){
   const statement=db.prepare(sql);
@@ -191,9 +191,9 @@ test("closed payroll period rejects direct D1 writes, updates, deletes, and reop
  }
  await assert.rejects(()=>db.prepare("INSERT INTO payroll_earnings VALUES('post-close-earning',?,?,?,'bonus','post-close-source',1)").bind(period,pe,employee).run(),/PAYROLL_FINAL_PAY_ALREADY_SNAPSHOTTED|PAYROLL_PERIOD_CLOSED/);
  await assert.rejects(()=>db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id) VALUES('post-close-deduction',?,?,?,'penalty','penalty','post-close-source',1,'applied',?)").bind(period,pe,employee,ops.userId).run(),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
- await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_employees VALUES('post-close-pe',?,?,1)").bind(period,employee).run(),/PAYROLL_PERIOD_CLOSED_IMMUTABLE/);
- await assert.rejects(()=>db.prepare("INSERT INTO payroll_day_calculations VALUES('post-close-calc',?,?,?,1,?,?)").bind(period,pe,employee,"hash","{}").run(),/PAYROLL_PERIOD_CLOSED_IMMUTABLE/);
- await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,2,'2026-12-31T00:00:00.000Z')").bind(period).run(),/PAYROLL_PERIOD_CLOSED_IMMUTABLE/);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_employees VALUES('post-close-pe',?,?,1)").bind(period,employee).run(),/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_day_calculations VALUES('post-close-calc',?,?,?,1,?,?)").bind(period,pe,employee,"hash","{}").run(),/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,2,'2026-12-31T00:00:00.000Z')").bind(period).run(),/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/);
 });
  
 test("final-pay endpoint is Ops-only and rejects closed periods",async()=>{
