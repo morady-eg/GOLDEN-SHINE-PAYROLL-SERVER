@@ -165,7 +165,7 @@ sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d4','p1','pe1','emp','penalty','penalty','pen-4',3000,'pending_ops','ops','test-request-0009');
+) VALUES('d4','p1','pe1','emp','penalty','penalty','pen-4',3000,'pending_ops','employee_user','test-request-0009');
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe1' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "10000" "rejected reservation released; applied and pending remain counted"
 sql "UPDATE deduction_ledger SET status='cancelled',last_actor_user_id='ops',last_request_id='cancel-d4-0001',decision_reason='Duplicate test fixture',updated_at=CURRENT_TIMESTAMP WHERE id='d4';"
