@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS general_supervisor_assignments (
   id TEXT PRIMARY KEY,
   supervisor_user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
   employee_id TEXT NOT NULL REFERENCES employees(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
-  assigned_by_user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
+  assigned_by_user_id TEXT REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -28,7 +28,7 @@ SELECT lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' ||
        substr('89ab',abs(random()) % 4 + 1,1) || substr(lower(hex(randomblob(2))),2) || '-' ||
        lower(hex(randomblob(6))),
        u.id, e.id,
-       COALESCE((SELECT id FROM users WHERE role='ops_manager' AND is_active=1 ORDER BY created_at,id LIMIT 1),u.id),
+       (SELECT id FROM users WHERE role='ops_manager' AND is_active=1 ORDER BY created_at,id LIMIT 1),
        1
 FROM employees e
 JOIN users u ON u.employee_id=e.supervisor_employee_id
