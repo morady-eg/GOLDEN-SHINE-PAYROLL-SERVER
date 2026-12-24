@@ -37,6 +37,7 @@ Apply in numeric order to a disposable local D1 database first:
 20. `0020_payroll_snapshot_salary_source_guard.sql`
 21. `0021_salary_history_closed_period_guard.sql`
 22. `0022_salary_history_first_effective_date_guard.sql`
+23. `0023_employee_hire_date_integrity.sql`
 
 Do not apply migrations to a remote or production database without separate explicit approval.
 
