@@ -54,7 +54,7 @@ export async function listEmployees(request: Request, env: Env, session: Session
   }
 
   const siteId = url.searchParams.get("site_id");
-  if (siteId && session.role !== "general_supervisor") {
+  if (siteId) {
     if (!/^[0-9a-f-]{36}$/i.test(siteId)) return reply({ error: "INVALID_SITE" }, 400);
     conditions.push("e.site_id = ?");
     bindings.push(siteId);
