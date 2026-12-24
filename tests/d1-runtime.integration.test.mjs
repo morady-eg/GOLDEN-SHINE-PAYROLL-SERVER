@@ -33,9 +33,9 @@ before(async () => {
   assert.ok(files.length > 0, "migration files must be present");
   for (const file of files) {
     const source = await readFile(path.join(migrationsDir, file), "utf8");
-    const sql = source.split("\\n")
+    const sql = source.split("\n")
       .filter(line => !line.trimStart().startsWith("--"))
-      .join("\\n");
+      .join("\n");
     await db.exec(sql);
   }
   await db.prepare("CREATE TABLE d1_batch_atomicity_probe (employee_key TEXT PRIMARY KEY, request_key TEXT NOT NULL UNIQUE, marker TEXT NOT NULL)").run();
