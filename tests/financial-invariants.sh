@@ -373,6 +373,12 @@ INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe-cap-may','p-mid','cap_emp',10000,'{\"month_key\":\"2026-05\",\"salary_history_id\":\"salary-cap\",\"monthly_salary_piasters\":10000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-cap','ops','snapshot-cap-may-0001');
 "
+sql "
+INSERT INTO payroll_period_employees(
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
+) VALUES('pe-new-hire','p-mid','new_hire_emp',9000,'{\\"month_key\\":\\"2026-05\\",\\"salary_history_id\\":\\"new-hire-salary\\",\\"monthly_salary_piasters\\":9000,\\"calculation_version\\":\\"salary-snapshot-v1\\",\\"proration\\":\\"none\\"}','new-hire-salary','ops','snapshot-new-hire-0001');
+"
+assert_eq "SELECT COUNT(*) FROM payroll_period_employees WHERE id='pe-new-hire' AND salary_source_version='new-hire-salary';" "1" "new hire may snapshot first salary effective on hire date"
 expect_fail "PENALTY_SOURCE_ACTOR_SCOPE_RULE_OR_PERIOD_INVALID" "
 INSERT INTO penalty_requests(id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,amount_piasters,incident_date,reason,created_by_user_id,request_id)
 VALUES('penalty-old-version','pe-cap-may','cap_emp','rule-1','RULE-1',1,1,'2026-05-05','Superseded rule version','sup_user','penalty-old-version-0001');
