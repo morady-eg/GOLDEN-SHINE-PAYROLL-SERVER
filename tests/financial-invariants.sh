@@ -820,7 +820,7 @@ UPDATE payroll_periods SET status='open',closed_by_user_id=NULL,closed_at=NULL W
 expect_fail "PAYROLL_APPROVED_IMMUTABLE" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
-) VALUES('pe3','p2','report_emp',5000,'{}','salary-v1','ops','snapshot-pe3-closed-0001');
+) VALUES('pe3','p2','hire_test_emp',5000,'{}','salary-v1','ops','snapshot-pe3-closed-0001');
 "
 
 # Weekly rest schedules are append-only, audited and cannot rewrite payroll snapshots.
