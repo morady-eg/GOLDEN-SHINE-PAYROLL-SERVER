@@ -3,6 +3,10 @@
 -- request row ID and its deterministic ":decision" suffix, so this migration is
 -- safe to retry without adding schema columns.
 
+-- Disable the pending-metadata guard during the one-time normalization below;
+-- this migration is intentionally safe to re-run after it has been installed.
+DROP TRIGGER IF EXISTS trg_weekly_rest_pending_metadata_guard;
+
 UPDATE weekly_rest_requests
  SET decision_reason=NULL,updated_at=created_at
  WHERE status='pending_ops';
