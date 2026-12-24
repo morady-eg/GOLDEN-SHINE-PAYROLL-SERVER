@@ -1,0 +1,109 @@
+# Financial API Contract (Design Gate)
+
+Status: design only. No financial route is enabled by this document.
+
+This contract is deliberately stricter than the current database primitives. The Worker must not expose a generic "insert deduction" endpoint until every source type has a server-owned source record and a deterministic amount calculation.
+
+## Current verified foundation
+
+- `payroll_periods` is unique by `month_key`; it can only be closed by an active `ops_manager`, and pending deductions block closure.
+- `payroll_period_employees` stores an immutable base-salary snapshot in integer piastres.
+- `deduction_ledger` stores immutable source identity and integer-piastre amounts. Pending, approved and applied rows reserve the monthly cap.
+- Migration 0012 requires request correlation IDs, rejects self-approval, validates supervisor handoff against the employee's direct supervisor and site, and writes append-only approval/audit events.
+- The current Worker has no financial routes. The current employee table has no salary field, and there are no canonical expense or penalty source tables in migrations 0001–0012. The payroll snapshot producer and payroll calculation engine are not implemented.
+
+## Non-negotiable API rules
+
+1. Actor identity, role, linked employee, site and supervisor scope come only from the authenticated server session and current database rows. Ignore/reject client-supplied actor fields.
+2. Generate a UUID request ID on the server for every mutating request. Never accept a caller-selected actor or request ID as authoritative.
+3. Use integer piastres end-to-end. Reject floats, strings masquerading as amounts, zero, negatives and values outside SQLite safe integer bounds.
+4. Never accept a client-provided amount as the financial source of truth. Derive the amount from a persisted source record and server-side calculation.
+5. Every mutation checks the payroll period is open and the period employee snapshot belongs to the same employee and period.
+6. Enforce the monthly cap across all reserved ledger states: `pending_supervisor`, `pending_ops`, `approved`, `applied`. A rejection/cancellation releases the reservation; an applied item remains counted.
+7. Approval is a compare-and-set transition. Only the database transition trigger decides whether the actor may make it. A creator cannot decide their own item.
+8. State change and audit must be one D1 atomic unit. If the audit insert fails, the state change must fail. A zero-row conditional update is a conflict, not success.
+9. List/read responses must be permission-gated and row/site-scoped in SQL, not filtered after fetching.
+10. GM and deputy_accounts responses must omit approver/requester identity and any actor user IDs. Return role-neutral status and timestamps only. Do not expose raw audit JSON to these roles.
+11. Closed periods are immutable. Corrections after close require a separately designed compensating entry in a later open period; never reopen or rewrite the closed snapshot.
+12. Idempotency is required for create/apply operations. Same key + same request hash returns the stored result; same key + different hash returns 409.
+
+## Proposed route surface (not implemented)
+
+| Method and path | Intended access | Contract |
+|---|---|---|
+| `GET /finance/periods` | `payroll.read` | List period metadata only; bounded month range and pagination. |
+| `GET /finance/periods/:period_id` | `payroll.read` | Period status and counts; no salary or actor identity unless separately authorized. |
+| `GET /finance/periods/:period_id/employees` | `payroll.read` | Immutable period-employee snapshots; response fields are role-filtered. |
+| `GET /finance/deductions` | `expenses.read` / `penalties.read` / `payroll.read` | Filter by period/status/category with mandatory scope and bounded pagination. |
+| `POST /finance/expenses` | employee self-request or supervisor direct-report request | Must reference a persisted expense request; server derives amount and target period. Employee requests start `pending_supervisor`; supervisor-originated requests start `pending_ops`. |
+| `POST /finance/penalties` | permissioned supervisor/ops workflow | Must reference a persisted penalty source; amount and target are server-derived. No free-form amount insertion. |
+| `POST /finance/deductions/:id/decision` | supervisor handoff or ops decision | Supervisor may hand off/reject only own direct report in same active site. Ops may approve/reject/cancel only if not creator. Rejection/cancellation requires reason. |
+| `POST /finance/deductions/:id/apply` | `payroll.calculate` / ops-only finalization | Apply only approved items as part of a period calculation transaction; idempotent and snapshot-versioned. |
+| `POST /admin/payroll-periods/close` | active `ops_manager` | Close only after no pending items and after calculation/reconciliation gates pass. Irreversible. |
+| `GET /finance/audit` | `audit.read` with actor masking | GM/deputy receive masked audit projections; only explicitly authorized roles may see actor identity. |
+
+The route names are a proposed contract, not a claim that the handlers or permissions currently exist.
+
+## Request/response constraints
+
+### Create source-backed deduction
+
+The request identifies a source record, not an amount or actor:
+
+```json
+{
+  "source_type": "expense",
+  "source_id": "UUID",
+  "idempotency_key": "client-generated-opaque-key"
+}
+```
+
+The Worker must:
+- resolve the source row and target employee from D1;
+- validate the source's current workflow state and that it has not already been ledgered;
+- resolve the open payroll period using the server's Cairo business-date rules;
+- resolve the immutable payroll-period employee snapshot;
+- calculate or retrieve the source amount in integer piastres from trusted server data;
+- insert the ledger row with the server-derived actor, initial status, and server-generated request ID;
+- rely on unique source identity and cap triggers as final database guards;
+- write the idempotency result atomically with the ledger creation.
+
+If the source record or amount cannot be resolved, fail closed. Never accept `amount_piasters`, `employee_id`, `payroll_period_id`, `created_by_user_id`, `role`, `site_id` or `supervisor_id` from the caller as authoritative.
+
+### Decide a deduction
+
+```json
+{
+  "decision": "handoff | approve | reject | cancel",
+  "reason": "required for reject/cancel"
+}
+```
+
+The target deduction ID is in the URL. Actor identity and role are session-derived. The Worker reads the current row, validates the requested transition and role, then executes a conditional update that includes the expected old status. The database triggers remain the final authority. Return 409 on stale state or a concurrent decision.
+
+### Apply
+
+Apply must not be an independent arbitrary status flip. It must be coupled to a deterministic payroll calculation/snapshot write, with the calculation version and source IDs recorded. Until that engine and its atomicity tests exist, keep this route disabled.
+
+## Required implementation prerequisites
+
+These are blockers, not optional polish:
+
+- Canonical expense request table and lifecycle, including amount, employee, requester, status and source identity.
+- Canonical penalty table/lifecycle and explicit authority for who can create/decide penalties.
+- Salary source/history and deterministic 30-day snapshot producer. The current `employees` table contains no salary field.
+- Attendance-to-lateness deduction rule and integer-piastre rounding specification.
+- Carryover rules and proof that carryover reservations count against the destination month's cap.
+- Payroll calculation engine with immutable result snapshot, source/version references and parity tests.
+- Actual D1 (not generic SQLite only) migration, trigger, batch atomicity and concurrency tests.
+- Response schemas proving GM/deputy actor masking on every financial and audit read.
+- Permission catalog additions and route-level permission + row/site-scope tests.
+
+## Explicitly prohibited shortcuts
+
+- Do not expose the ledger as a client-writable generic table.
+- Do not trust a client-supplied amount, employee, period, status, actor, role or site.
+- Do not treat `ops_manager` as permission to bypass caps, period closure, source validation, audit or self-approval.
+- Do not let employee-created requests skip supervisor review by choosing `pending_ops`.
+- Do not expose raw approval events or actor IDs to GM/deputy_accounts.
+- Do not deploy or apply migrations to remote/production D1 as part of this work.
