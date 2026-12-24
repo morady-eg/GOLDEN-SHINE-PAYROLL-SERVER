@@ -356,11 +356,12 @@ export async function listPayrollDayCalculations(url:URL,env:Env,actor:Session):
 type ReconciliationPeriodRow={
  id:string;month_key:string;status:string;roster_frozen_at:string|null;roster_employee_count:number|null;
  roster_count:number;snapshot_count:number;calculation_count:number;
- missing_snapshots:number;missing_calculations:number;extra_snapshots:number;
+ missing_snapshots:number;missing_calculations:number;extra_snapshots:number;missing_lateness_reservations:number;
 };
 type ReconciliationMoneyRow={amount_piasters:string};
 type ReconciliationLedgerRow={status:string;category:string;amount_piasters:string};
 type ReconciliationCalculationRow={source_snapshot_json:string;source_hash:string};
+type ReconciliationLatenessReservationRow={employee_id:string;payroll_period_employee_id:string;status:string;chargeable_late_minutes:number|null;amount_piasters:number|null;blocker_code:string|null;source_hash:string};
 export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Promise<Response>{
  if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
  const periodId=url.searchParams.get("period_id")||"";
@@ -378,25 +379,31 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
     WHERE r.payroll_period_id=p.id AND pe.id IS NOT NULL AND c.id IS NULL) AS missing_calculations,
   (SELECT COUNT(*) FROM payroll_period_employees pe LEFT JOIN payroll_period_roster r
     ON r.payroll_period_id=pe.payroll_period_id AND r.employee_id=pe.employee_id
-    WHERE pe.payroll_period_id=p.id AND r.employee_id IS NULL) AS extra_snapshots
+    WHERE pe.payroll_period_id=p.id AND r.employee_id IS NULL) AS extra_snapshots,
+  (SELECT COUNT(*) FROM payroll_period_roster r
+   JOIN payroll_period_employees pe ON pe.payroll_period_id=r.payroll_period_id AND pe.employee_id=r.employee_id
+   LEFT JOIN payroll_lateness_reservations lr ON lr.payroll_period_employee_id=pe.id
+   WHERE r.payroll_period_id=p.id AND lr.id IS NULL) AS missing_lateness_reservations
  FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id
  WHERE p.id=?`).bind(periodId).first<ReconciliationPeriodRow>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
- const [salaryRows,calculationRows,ledgerRows]=await Promise.all([
+ const [salaryRows,calculationRows,ledgerRows,reservationRows]=await Promise.all([
   env.DB.prepare("SELECT CAST(base_salary_piasters AS TEXT) AS amount_piasters FROM payroll_period_employees WHERE payroll_period_id=?")
    .bind(periodId).all<ReconciliationMoneyRow>(),
   env.DB.prepare("SELECT source_snapshot_json,source_hash FROM payroll_day_calculations WHERE payroll_period_id=?")
    .bind(periodId).all<ReconciliationCalculationRow>(),
   env.DB.prepare("SELECT status,category,CAST(amount_piasters AS TEXT) AS amount_piasters FROM deduction_ledger WHERE payroll_period_id=?")
-   .bind(periodId).all<ReconciliationLedgerRow>()
+   .bind(periodId).all<ReconciliationLedgerRow>(),
+  env.DB.prepare("SELECT employee_id,payroll_period_employee_id,status,chargeable_late_minutes,amount_piasters,blocker_code,source_hash FROM payroll_lateness_reservations WHERE payroll_period_id=?")
+   .bind(periodId).all<ReconciliationLatenessReservationRow>()
  ]);
- const salaryItems=salaryRows.results||[],calculationItems=calculationRows.results||[],ledgerItems=ledgerRows.results||[];
+ const salaryItems=salaryRows.results||[],calculationItems=calculationRows.results||[],ledgerItems=ledgerRows.results||[],reservationItems=reservationRows.results||[];
  // Never aggregate money through SQLite SUM/REAL: aggregate exact integer-piastre strings with BigInt.
  const sumMoney=(rows:ReconciliationMoneyRow[])=>rows.reduce((sum,row)=>sum+BigInt(row.amount_piasters||"0"),0n);
  const salaryTotal=sumMoney(salaryItems);
  let basePayTotal=0n,totalLateMinutes=0n,chargeableLateMinutes=0n,lateAttendanceDays=0;
  let latenessDeductionTotal=0n,latenessSourceIncomplete=false,latenessSourceAmbiguous=false;
- const latenessByEmployee=new Map<string,{monthlySalaryPiasters:number;chargeableMinutes:bigint}>();
+ const latenessByEmployee=new Map<string,{monthlySalaryPiasters:number;chargeableMinutes:bigint;sourceHash:string}>();
  for(const row of calculationItems){
   try{
    if(await sha256(row.source_snapshot_json)!==row.source_hash)throw new Error("source hash mismatch");
@@ -405,7 +412,7 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
    if(!Number.isSafeInteger(source.base_pay_piasters)||Number(source.base_pay_piasters)<0)throw new Error("invalid base pay");
    basePayTotal+=BigInt(Number(source.base_pay_piasters));
    if(latenessByEmployee.has(source.employee_id))throw new Error("duplicate employee calculation");
-   latenessByEmployee.set(source.employee_id,{monthlySalaryPiasters:Number(source.monthly_salary_piasters),chargeableMinutes:0n});
+   latenessByEmployee.set(source.employee_id,{monthlySalaryPiasters:Number(source.monthly_salary_piasters),chargeableMinutes:0n,sourceHash:row.source_hash});
    if(!Array.isArray(source.attendance))throw new Error("missing attendance source");
    for(const item of source.attendance){
     if(!item||typeof item!=="object")throw new Error("invalid attendance source");
@@ -427,10 +434,29 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
    }
   }catch{return json({error:"PAYROLL_CALCULATION_SOURCE_SNAPSHOT_INVALID"},409);}
  }
- for(const employee of latenessByEmployee.values()){
-  try{latenessDeductionTotal+=calculateMonthlyLatenessDeductionPiasters(employee.monthlySalaryPiasters,employee.chargeableMinutes);}
-  catch{return json({error:"PAYROLL_LATENESS_AMOUNT_INVALID"},409);}
+ const computedLatenessByEmployee=new Map<string,{chargeableMinutes:bigint;deductionPiasters:bigint;sourceHash:string}>();
+ for(const [employeeId,employee] of latenessByEmployee.entries()){
+  try{
+   const amount=calculateMonthlyLatenessDeductionPiasters(employee.monthlySalaryPiasters,employee.chargeableMinutes);
+   latenessDeductionTotal+=amount;
+   computedLatenessByEmployee.set(employeeId,{chargeableMinutes:employee.chargeableMinutes,deductionPiasters:amount,sourceHash:employee.sourceHash});
+  }catch{return json({error:"PAYROLL_LATENESS_AMOUNT_INVALID"},409);}
  }
+ let reservedLatenessTotal=0n,reservationBlocked=false,reservationMismatch=false;
+ const reservationsByEmployee=new Map<string,ReconciliationLatenessReservationRow>();
+ for(const reservation of reservationItems){
+  if(reservationsByEmployee.has(reservation.employee_id)){reservationMismatch=true;continue;}
+  reservationsByEmployee.set(reservation.employee_id,reservation);
+ }
+ for(const [employeeId,computed] of computedLatenessByEmployee.entries()){
+  const reservation=reservationsByEmployee.get(employeeId);
+  if(!reservation)continue;
+  if(reservation.status!=="ready"){reservationBlocked=true;continue;}
+  if(reservation.source_hash!==computed.sourceHash || reservation.chargeable_late_minutes!==Number(computed.chargeableMinutes) ||
+     reservation.amount_piasters===null || BigInt(reservation.amount_piasters)!==computed.deductionPiasters){reservationMismatch=true;continue;}
+  reservedLatenessTotal+=BigInt(reservation.amount_piasters);
+ }
+ if(reservationItems.length!==calculationItems.length)reservationMismatch=true;
  const byStatus:Record<string,{item_count:number;amount_piasters:string}>={};
  const byCategory:Record<string,{item_count:number;amount_piasters:string}>={};
  let pending=0n,approved=0n,applied=0n,rejected=0n,cancelled=0n;
@@ -452,11 +478,17 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
  if(period.missing_snapshots>0)blockers.push("PAYROLL_SNAPSHOTS_MISSING");
  if(period.missing_calculations>0)blockers.push("PAYROLL_DAY_CALCULATIONS_MISSING");
  if(period.extra_snapshots>0)blockers.push("PAYROLL_SNAPSHOTS_OUTSIDE_ROSTER");
+ if(period.missing_lateness_reservations>0)blockers.push("PAYROLL_LATENESS_RESERVATIONS_MISSING");
+ if(reservationBlocked)blockers.push("PAYROLL_LATENESS_RESERVATION_BLOCKED");
+ if(reservationMismatch)blockers.push("PAYROLL_LATENESS_RESERVATION_MISMATCH");
  if(pending>0n)blockers.push("PAYROLL_DEDUCTIONS_PENDING");
  if(approved>0n)blockers.push("PAYROLL_DEDUCTIONS_APPROVED_NOT_APPLIED");
  const netPayBlockers:string[]=[];
  if(latenessSourceIncomplete)netPayBlockers.push("PAYROLL_LATENESS_SOURCE_SNAPSHOT_INCOMPLETE");
  if(latenessSourceAmbiguous)netPayBlockers.push("PAYROLL_LATENESS_SOURCE_AMBIGUOUS");
+ if(period.missing_lateness_reservations>0)netPayBlockers.push("PAYROLL_LATENESS_RESERVATIONS_MISSING");
+ if(reservationBlocked)netPayBlockers.push("PAYROLL_LATENESS_RESERVATION_BLOCKED");
+ if(reservationMismatch)netPayBlockers.push("PAYROLL_LATENESS_RESERVATION_MISMATCH");
 
  netPayBlockers.push("PAYROLL_BONUS_SOURCE_NOT_IMPLEMENTED");
  netPayBlockers.push("PAYROLL_EXTRA_SHIFT_SOURCE_NOT_IMPLEMENTED");
@@ -472,7 +504,9 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
    rejected_total_piasters:rejected.toString(),cancelled_total_piasters:cancelled.toString()},
   attendance:{late_attendance_days:lateAttendanceDays,total_late_minutes:totalLateMinutes.toString(),
    chargeable_late_minutes:chargeableLateMinutes.toString(),grace_minutes:15,
-   lateness_deduction_total_piasters:(latenessSourceIncomplete||latenessSourceAmbiguous)?null:latenessDeductionTotal.toString(),lateness_rounding:"monthly_per_employee_nearest_piastre_half_up"},
+   lateness_deduction_total_piasters:(latenessSourceIncomplete||latenessSourceAmbiguous||period.missing_lateness_reservations>0||reservationBlocked||reservationMismatch)?null:latenessDeductionTotal.toString(),
+   reserved_lateness_deduction_total_piasters:(period.missing_lateness_reservations>0||reservationBlocked||reservationMismatch)?null:reservedLatenessTotal.toString(),
+   lateness_rounding:"monthly_per_employee_nearest_piastre_half_up"},
   structural_reconciliation_ready:blockers.length===0,blockers,
   final_net_pay_ready:false,final_net_pay_blockers:netPayBlockers,
   final_net_pay_available:false
