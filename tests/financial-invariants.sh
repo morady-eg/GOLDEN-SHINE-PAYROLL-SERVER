@@ -560,6 +560,8 @@ VALUES('expense-late-cap-ledger','p2','pe2','emp','expense','expense','expense-l
 assert_eq "SELECT amount_piasters FROM deduction_ledger WHERE id='expense-late-cap-ledger';" "11987" "expense request may exceed base pay before final allocation"
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='forward-late-cap-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
 sql "UPDATE users SET role='ops_manager' WHERE id='cap_employee_user';"
+sql "INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,status,late_minutes) VALUES('self-review-att','cap_emp','2098-01-01','shift-1','09:00','17:00',15,'site','pending_review',0);"
+expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE attendance_days SET status='accepted',reviewed_by='cap_employee_user',reviewed_at=CURRENT_TIMESTAMP WHERE id='self-review-att';"
 expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='cap_employee_user',last_request_id='self-beneficiary-deduction-0001',decision_reason='Ops self beneficiary test',updated_at=CURRENT_TIMESTAMP WHERE id='penalty-v2-ledger';"
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-late-cap-0002',decision_reason='Ops rejected test request',updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
 sql "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status) VALUES('self-rest','cap_emp','2026-12-28','2026-12-28','sup_user','general_supervisor','pending_ops');"
