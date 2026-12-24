@@ -83,9 +83,12 @@ The following commits were pushed only to `review/identity-authorization-hardeni
 - `f1b8df2`, `391de54`: remove employee self-service/punch permissions from GS and add regression assertions.
 - `4236cd7`, `69e11bb`, `b806cb3`, `2461fb0`: enforce no employee/site identity for GS in DB and user APIs; correct password salt base64url encoding and constrain employee-link removal to GS conversion.
 - `5cfadae`, `a34ff5e`: test user creation, role conversion, and DB rejection of any GS employee/site link.
+- `690446c`: correct base64url encoder implementation used when creating new user passwords.
+- `e01b640`: remove legacy employee-bound supervisor data from financial fixtures; use only user-to-employee assignments.
 - `e6f0d9b`: use an explicit TypeScript import extension so the user-creation API can be imported in the D1 integration test.
 
 ## CI observations
 - Earlier CI attempts exposed and corrected a TypeScript brace error, a Miniflare test-lifecycle issue, and a financial fixture that had not been seeded with explicit assignments.
 - The financial invariant test now uses assignment rows for the supervisor's employee scope.
-- Latest validation must be taken from the newest GitHub Actions run after the final commit; earlier failed runs are historical and are not treated as passing evidence.
+- Full CI passed on commit `09ed642` (run `51682653225`): typecheck, payroll/authorization tests, D1 integration, migrations, financial invariants, and session invariants.
+- Later changes tightened GS account identity, updated test fixtures, and expanded user-creation coverage; CI was rerun after those commits. Use the newest run after the final commit as the release gate; earlier failed runs are historical and are not treated as passing evidence.
