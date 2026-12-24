@@ -316,3 +316,16 @@ test("termination date before hire date is invalid",()=>{
   input.end_of_service_at="2025-11-30";
   assert.deepEqual(derivePayableDays(input),{ready:false,reason:"INVALID_INPUT",dates:[]});
 });
+
+
+test("termination-only partial month starts at month day one for an employee hired earlier",()=>{
+  const input=structuredClone(base);
+  input.month_key="2026-04";
+  input.now_iso="2026-05-03T12:00:00Z";
+  input.end_of_service_at="2026-04-15";
+  input.rest_schedules=[{effective_from:"2026-04-01",day_of_week:5}];
+  acceptedForWorkingDays(input,"2026-04-01","2026-04-15");
+  const result=derivePayableDays(input);
+  assert.equal(result.ready,true);
+  if(result.ready) assert.equal(result.payable_days,15);
+});
