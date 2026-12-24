@@ -51,6 +51,9 @@ AND NOT EXISTS(
   AND p.status='open'
   AND actor.role='ops_manager'
   AND actor.is_active=1
+  AND e.hired_at IS NOT NULL
+  AND date(substr(e.hired_at,1,10)) IS NOT NULL
+  AND h.effective_from>=date(substr(e.hired_at,1,10))
   AND h.id=NEW.salary_source_version
   AND h.monthly_salary_piasters=NEW.base_salary_piasters
   AND h.effective_from=(
