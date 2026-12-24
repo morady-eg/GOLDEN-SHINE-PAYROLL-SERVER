@@ -115,6 +115,19 @@ add_expense_source 'x' 'pe1' 'emp' 100 'ops' 'test-request-0001'
 add_expense_source 'sup-exp' 'pe-report' 'report_emp' 100 'report_user' 'supervisor-create-0001'
 add_expense_source 'skip-supervisor' 'pe1' 'emp' 100 'employee_user' 'test-skip-supervisor-0001'
 add_expense_source 'exp-1' 'pe-cap' 'cap_emp' 7000 'cap_employee_user' 'test-request-0004'
+sql "
+INSERT INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,created_by_user_id,request_id)
+VALUES
+ ('rule-1','RULE-1',1,'Test one piastre rule',1,'2026-01-01','ops','rule-create-0001'),
+ ('rule-100','RULE-100',1,'Test 100 piastre rule',100,'2026-01-01','ops','rule-create-0002'),
+ ('rule-2999','RULE-2999',1,'Test 2999 piastre rule',2999,'2026-01-01','ops','rule-create-0003'),
+ ('rule-3001','RULE-3001',1,'Test 3001 piastre rule',3001,'2026-01-01','ops','rule-create-0004');
+"
+add_penalty_source 'pen-1' 'pe-cap' 'cap_emp' 'rule-3001' 3001 '2026-04-05' 'Test cap penalty' 'sup_user' 'penalty-source-pen-1'
+add_penalty_source 'unique-penalty-source' 'pe-cap' 'cap_emp' 'rule-1' 1 '2026-04-06' 'Test unique penalty' 'sup_user' 'penalty-source-unique'
+add_penalty_source 'pen-2' 'pe-cap' 'cap_emp' 'rule-2999' 2999 '2026-04-07' 'Test penalty two' 'sup_user' 'penalty-source-pen-2'
+add_penalty_source 'pen-3' 'pe-cap' 'cap_emp' 'rule-1' 1 '2026-04-08' 'Test penalty three' 'sup_user' 'penalty-source-pen-3'
+add_penalty_source 'pen-4' 'pe-cap' 'cap_emp' 'rule-2999' 2999 '2026-04-09' 'Test penalty four' 'sup_user' 'penalty-source-pen-4'
 expect_fail "EXPENSE_SOURCE_ACTOR_SCOPE_OR_OPEN_PERIOD_INVALID" "
 INSERT INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id)
 VALUES('gm-expense','pe1','emp',100,'Unauthorized source','gm_user','gm-expense-request-01');
