@@ -265,15 +265,15 @@ VALUES('p2','2026-02','ops','period-create-p2-0001');
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe2','p2','emp',5000,'{}','salary-v1','ops','snapshot-pe2-0001');
-INSERT INTO deduction_ledger(
- id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id,last_request_id
-) add_expense_source 'exp-5' 'pe2' 'emp' 100 'employee_user' 'test-request-0010'
+"
+add_expense_source 'exp-5' 'pe2' 'emp' 100 'employee_user' 'test-request-0010'
 sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) undefinedexpect_fail "PAYROLL_PERIOD_CLOSE_REQUEST_REQUIRED" "
+) VALUES('d5','p2','pe2','emp','expense','expense','exp-5',100,'pending_supervisor','employee_user','test-request-0010');
+"
+expect_fail "PAYROLL_PERIOD_CLOSE_REQUEST_REQUIRED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='employee_user',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-bad-0001' WHERE id='p2';
 "
 expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
