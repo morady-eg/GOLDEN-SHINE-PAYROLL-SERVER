@@ -157,8 +157,7 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
       const status = attendance.get(date);
 
       if (status === "accepted") {
-        if (isRest) paidRest.add(date);
-        else present.add(date);
+        present.add(date);
         continue;
       }
       if (isRest) {
