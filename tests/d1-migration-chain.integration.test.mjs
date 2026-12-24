@@ -43,7 +43,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
       await applyMigration(new URL("../migrations/" + name, import.meta.url));
     }
     // All manually applied Staging migrations must be repeatable; verify the full current tail twice.
-    const stagingTail = ["0057_supervisor_reporting_line_scope.sql","0058_supervisor_account_reporting_guard.sql","0059_final_pay_base_deduction_cap.sql","0060_supervisor_cross_site_workflow_guards.sql","0061_payroll_approval_no_replace.sql"];
+    const stagingTail = ["0057_supervisor_reporting_line_scope.sql","0058_supervisor_account_reporting_guard.sql","0059_final_pay_base_deduction_cap.sql","0060_supervisor_cross_site_workflow_guards.sql","0061_payroll_approval_no_replace.sql","0062_preserve_ops_finalization_actor.sql"];
     for (const name of stagingTail) await applyMigration(new URL("../migrations/" + name, import.meta.url));
     for (const name of stagingTail) await applyMigration(new URL("../migrations/" + name, import.meta.url));
     const fk = await db.prepare("PRAGMA foreign_key_check").all();
@@ -73,6 +73,8 @@ test("all repository migrations apply in order to a clean local D1 database", as
     assert.ok(expenseCapGuard.sql.includes("OLD.status='pending_ops'") && expenseCapGuard.sql.includes("NEW.status='approved'"), "Expense cap must run at Ops approval, not request creation");
     assert.ok(expenseCapGuard.sql.includes("d.status IN ('approved','applied')") && expenseCapGuard.sql.includes("created_by_role='employee'"), "Expense cap must count only approved/applied employee-originated expenses");
     assert.ok(expenseCapGuard.sql.includes("base_salary_piasters"), "Expense cap must use the immutable monthly base-salary snapshot");
+    const deductionDecisionGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_deduction_decision_actor'").first();
+    assert.ok(deductionDecisionGuard && deductionDecisionGuard.sql.includes("NEW.status<>'applied'"), "final-pay application by the original Ops creator must remain allowed after separate approval");
     const deputyApprovalGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_payroll_period_approval_insert_guard'").first();
     assert.ok(deputyApprovalGuard, "Missing Deputy approval insert guard");
     assert.ok(deputyApprovalGuard.sql.includes("extra_shift_requests") && deputyApprovalGuard.sql.includes("pending_gs") && deputyApprovalGuard.sql.includes("pending_ops"), "Deputy approval must be blocked while extra-shift requests are pending");
