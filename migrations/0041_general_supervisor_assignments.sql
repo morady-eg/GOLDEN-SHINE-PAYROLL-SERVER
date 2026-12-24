@@ -299,3 +299,24 @@ CREATE TRIGGER IF NOT EXISTS trg_general_supervisor_no_employee_update
 BEFORE UPDATE OF role,employee_id ON users
 WHEN NEW.role='general_supervisor' AND NEW.employee_id IS NOT NULL
 BEGIN SELECT RAISE(ABORT,'GENERAL_SUPERVISOR_MUST_NOT_HAVE_EMPLOYEE_LINK'); END;
+
+-- Weekly-rest request ownership is checked against the explicit GS assignment table.
+DROP TRIGGER IF EXISTS trg_weekly_rest_requester_role;
+CREATE TRIGGER trg_weekly_rest_requester_role
+BEFORE INSERT ON weekly_rest_requests
+WHEN NEW.status<>'pending_ops'
+ OR NEW.decided_by_user_id IS NOT NULL
+ OR NEW.decided_at IS NOT NULL
+ OR NOT EXISTS (
+  SELECT 1 FROM users u
+  WHERE u.id=NEW.requested_by_user_id AND u.role=NEW.requested_by_role AND u.is_active=1
+   AND (
+    (u.role='employee' AND u.employee_id=NEW.employee_id)
+    OR
+    (u.role='general_supervisor' AND EXISTS (
+      SELECT 1 FROM general_supervisor_assignments gsa
+      WHERE gsa.supervisor_user_id=u.id AND gsa.employee_id=NEW.employee_id AND gsa.is_active=1
+    ))
+   )
+ )
+BEGIN SELECT RAISE(ABORT,'INVALID_WEEKLY_REST_REQUESTER'); END;
