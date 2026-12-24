@@ -488,7 +488,7 @@ INSERT INTO payroll_day_calculations(
  source_hash,source_snapshot_json,calculation_version,created_by_user_id,request_id
 ) VALUES(
  'calc-pe2','p2','pe2','emp',30,0,12000,lower(printf('%064d',0)),
- '{"payable_days":30,"absence_days":0,"base_pay_piasters":12000,"monthly_salary_piasters":12000}',
+ json_object('payable_days',30,'absence_days',0,'base_pay_piasters',12000,'monthly_salary_piasters',12000),
  'payable-days-v1','ops','payroll-calc-pe2-0001'
 );
 UPDATE payroll_calculation_locks SET status='completed',lease_until_ms=0,updated_at=CURRENT_TIMESTAMP
