@@ -64,12 +64,14 @@ export function calculateFinalPay(input: {
     (a.created_at || "").localeCompare(b.created_at || "") ||
     a.id.localeCompare(b.id)
   );
-  let remaining = gross;
+  // The total deduction ceiling is the frozen monthly base salary.
+  // Bonuses and extra shifts increase net pay, never the deduction ceiling.
+  let remainingDeductionCapacity = base;
   let withheld = 0n;
   const allocations = deductions.map(item => {
-    const deducted = item.amount < remaining ? item.amount : remaining;
+    const deducted = item.amount < remainingDeductionCapacity ? item.amount : remainingDeductionCapacity;
     const uncollected = item.amount - deducted;
-    remaining -= deducted;
+    remainingDeductionCapacity -= deducted;
     withheld += deducted;
     return {
       id: item.id,
@@ -89,7 +91,7 @@ export function calculateFinalPay(input: {
     deductions_requested_piasters: deductions.reduce((sum, item) => sum + item.amount, 0n).toString(),
     deductions_withheld_piasters: withheld.toString(),
     deductions_uncollected_piasters: uncollectedTotal.toString(),
-    net_pay_piasters: remaining.toString(),
+    net_pay_piasters: (gross - withheld).toString(),
     earnings: earnings.map(item => ({
       id: item.id, earning_type: item.earning_type, source_id: item.source_id,
       amount_piasters: item.amount.toString(),
