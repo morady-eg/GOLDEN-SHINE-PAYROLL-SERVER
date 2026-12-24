@@ -26,14 +26,14 @@ const request = (key) => new Request("https://local.test/admin/payroll-periods/r
 async function applyMigration(path) {
   const source = await readFile(path, "utf8");
   const lines = source.split("\n").filter(line =>
-    !line.trimStart().startsWith("--") && !/^\\s*PRAGMA\\s+/i.test(line)
+    !line.trimStart().startsWith("--") && !/^\s*PRAGMA\s+/i.test(line)
   );
   let statement = "";
   for (const line of lines) {
     if (!line.trim()) continue;
     statement += line + "\n";
-    const isTrigger = /^\\s*CREATE\\s+TRIGGER\\b/i.test(statement.trim());
-    if (isTrigger ? /\\bEND;\\s*$/.test(line.trim()) : /;\\s*$/.test(line.trim())) {
+    const isTrigger = /^\s*CREATE\s+TRIGGER\b/i.test(statement.trim());
+    if (isTrigger ? /\bEND;\s*$/.test(line.trim()) : /;\s*$/.test(line.trim())) {
       await db.prepare(statement.trim()).run();
       statement = "";
     }
@@ -44,7 +44,7 @@ async function applyMigration(path) {
 test("payroll roster freeze is atomic, immutable, idempotent and audited on local D1", async () => {
   try {
     const names = (await readdir(new URL("../migrations/", import.meta.url)))
-      .filter(name => /^\\d+_.+\\.sql$/.test(name)).sort();
+      .filter(name => /^\d+_.+\.sql$/.test(name)).sort();
     for (const name of names) await applyMigration(new URL("../migrations/" + name, import.meta.url));
 
     await db.batch([
