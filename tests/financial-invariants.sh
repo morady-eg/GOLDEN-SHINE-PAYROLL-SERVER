@@ -561,8 +561,8 @@ sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last
 expect_fail "PAYROLL_LATENESS_RESERVATION_IMMUTABLE" "UPDATE payroll_lateness_reservations SET amount_piasters=0 WHERE id='late-res-pe2';"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_lateness_reservations' AND target_id='late-res-pe2';" "1" "lateness reservation is audited"
 expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "
-INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status)
-VALUES('rest-after-calc','emp','2026-02-11','2026-02-09','employee_user','employee','pending_ops');
+INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,request_id)
+VALUES('rest-after-calc','emp','2026-02-11','2026-02-09','employee_user','employee','pending_ops','rest-after-calc-0001');
 "
 expect_fail "SHIFT_ASSIGNMENT_CLOSURE_INVALID_OR_FROZEN" "
 INSERT INTO employee_shift_assignment_closures(assignment_id,employee_id,effective_to,created_by_user_id,request_id)
