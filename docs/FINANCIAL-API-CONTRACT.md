@@ -72,7 +72,7 @@ This contract is deliberately stricter than the current database primitives. The
 | `GET /finance/penalties` | `penalties.read` or supervisor proposal scope | **Implemented.** Ops sees all proposals; GS is limited to own direct reports/site; GM/deputy responses omit actor identity fields. |
 | `POST /finance/penalties/decision` | active `ops_manager` with `penalties.decide` | **Implemented.** Approve/reject/cancel only from `pending_ops`; DB trigger enforces active actor, no self-approval, and required rejection/cancellation reason. |
 | `POST /finance/deductions/decision` | GS handoff or Ops decision | **Implemented.** GS may only hand off an expense from `pending_supervisor` to `pending_ops` for own direct report in the same active site. Ops may approve/reject/cancel only after `pending_ops` (or cancel an approved item), never before handoff, and never their own item. Rejection/cancellation requires a reason. |
-| `POST /finance/deductions/:id/apply` | `payroll.calculate` / ops-only finalization | Apply only approved items as part of a period calculation transaction; idempotent and snapshot-versioned. |
+| `POST /admin/payroll-periods/final-pay` | active `ops_manager` with `payroll.calculate` | **Implemented.** In one idempotent D1 batch, transitions all included `approved` deductions to `applied`, records the Ops actor/request ID through immutable audit triggers, and inserts the immutable final-pay snapshots. Any failed transition, audit insert, or snapshot validation rolls back the batch. There is no standalone apply endpoint. |
 | `POST /admin/payroll-periods/close` | active `ops_manager` | Close only after no pending items and after calculation/reconciliation gates pass. Irreversible. |
 | `GET /finance/audit` | `audit.read` with actor masking | GM/deputy receive masked audit projections; only explicitly authorized roles may see actor identity. |
 
@@ -115,9 +115,9 @@ If the source record or amount cannot be resolved, fail closed. Never accept `am
 
 The target deduction ID is in the URL. Actor identity and role are session-derived. The Worker reads the current row, validates the requested transition and role, then executes a conditional update that includes the expected old status. The database triggers remain the final authority. Return 409 on stale state or a concurrent decision.
 
-### Apply
+### Apply approved deductions
 
-Apply must not be an independent arbitrary status flip. It must be coupled to a deterministic payroll calculation/snapshot write, with the calculation version and source IDs recorded. Until that engine and its atomicity tests exist, keep this route disabled.
+There is no standalone `/finance/deductions/:id/apply` route. The final-pay endpoint performs the `approved` → `applied` transition for each included employee inside the same D1 batch that writes the immutable final-pay snapshot. The transition uses the Ops session actor and the final-pay request ID; database audit triggers record the before/after state. If any transition or snapshot fails, D1 rolls back the whole batch. Replays return the stored idempotent response and cannot apply a deduction twice.
 
 ## Required implementation prerequisites
 
