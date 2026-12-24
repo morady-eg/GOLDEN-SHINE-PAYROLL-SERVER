@@ -10,7 +10,7 @@ The existing production backend remains untouched and authoritative during devel
 - User administration: create/update accounts and revoke sessions.
 - Organization directory: sites, jobs, employees, direct supervisor assignment.
 - Weekly rest requests and ops-only decisions; no payroll effect yet.
-- Financial control schema: monthly salary snapshots, integer-piastre deduction reservations, cap enforcement, approval workflow and append-only audit; no financial API is enabled yet.
+- Financial foundation: immutable effective-dated salary source history, monthly salary snapshots, integer-piastre deduction reservations, cap enforcement, approval workflow and append-only audit; no financial API is enabled yet.
 - Employee directory: permission-gated reads with general-supervisor site isolation.
 
 ## Migrations
@@ -25,7 +25,7 @@ Apply in numeric order to a disposable local D1 database first:
 8. `0008_attendance_foundation.sql`
 9. `0009_weekly_rest_workflow.sql`
 10. `0010_weekly_rest_invariants.sql`
-11. `0011_financial_controls_foundation.sql`\n12. `0012_financial_approval_audit.sql`\n13. `0013_employee_supervisor_review_required.sql`
+11. `0011_financial_controls_foundation.sql`\n12. `0012_financial_approval_audit.sql`\n13. `0013_employee_supervisor_review_required.sql`\n14. `0014_employee_salary_history.sql`
 
 Do not apply migrations to a remote or production database without separate explicit approval.
 
