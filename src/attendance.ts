@@ -32,7 +32,7 @@ async function assignmentForDate(env:Env,employeeId:string,workDate:string){
  a.shift_code_snapshot AS code,a.shift_name_snapshot AS name,
  a.start_time_snapshot AS start_time,a.end_time_snapshot AS end_time,
  a.grace_minutes_snapshot AS grace_minutes,
- e.site_id,s.latitude,s.longitude,s.geofence_radius_m,s.timezone
+ s.latitude,s.longitude,s.geofence_radius_m
  FROM employee_shift_assignments a
  JOIN sites s ON s.id=a.site_id_snapshot
  WHERE a.employee_id=? AND a.effective_from<=? AND (a.effective_to IS NULL OR a.effective_to>=?)
