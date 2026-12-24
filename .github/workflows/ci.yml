@@ -17,6 +17,8 @@ jobs:
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run test:payroll-days
+      - name: Test Cloudflare D1 runtime transactions and concurrency (local only)
+        run: npm run test:d1
       - name: Validate migrations and financial database invariants
         shell: bash
         run: |
