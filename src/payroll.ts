@@ -58,7 +58,7 @@ export async function listPayrollPeriods(url:URL,env:Env,actor:Session):Promise<
  return json({periods:rows.results||[]});
 }
 
-type SalarySourceRow={employee_id:string;salary_history_id:string|null;monthly_salary_piasters:number|null;has_midmonth_change:number;has_snapshot:number};
+type SalarySourceRow={employee_id:string;hired_at:string|null;salary_history_id:string|null;monthly_salary_piasters:number|null;has_midmonth_change:number;has_snapshot:number};
 export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):Promise<Response>{
  if(actor.role!=="ops_manager"||!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
@@ -72,7 +72,7 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
  const firstDay=period.month_key+"-01",lastDay=monthEnd(period.month_key);
  const placeholders=sortedIds.map(()=>"?").join(",");
- const rows=await env.DB.prepare(`SELECT e.id AS employee_id,
+ const rows=await env.DB.prepare(`SELECT e.id AS employee_id,e.hired_at AS hired_at,
   (SELECT h.id FROM employee_salary_history h WHERE h.employee_id=e.id AND h.effective_from<=? ORDER BY h.effective_from DESC LIMIT 1) AS salary_history_id,
   (SELECT h.monthly_salary_piasters FROM employee_salary_history h WHERE h.employee_id=e.id AND h.effective_from<=? ORDER BY h.effective_from DESC LIMIT 1) AS monthly_salary_piasters,
   EXISTS(SELECT 1 FROM employee_salary_history mid WHERE mid.employee_id=e.id AND mid.effective_from>? AND mid.effective_from<=?) AS has_midmonth_change,
@@ -80,6 +80,7 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
   FROM employees e WHERE e.id IN (${placeholders})`).bind(firstDay,firstDay,firstDay,lastDay,periodId,...sortedIds).all<SalarySourceRow>();
  if((rows.results||[]).length!==sortedIds.length)return json({error:"EMPLOYEE_NOT_FOUND"},404);
  const sources=rows.results||[];
+ if(sources.some(x=>x.hired_at!==null&&x.hired_at>lastDay))return json({error:"EMPLOYEE_NOT_ELIGIBLE_FOR_PERIOD"},409);
  if(sources.some(x=>x.has_midmonth_change===1))return json({error:"PAYROLL_SALARY_PRORATION_RULE_REQUIRED"},409);
  if(sources.some(x=>!x.salary_history_id||!Number.isSafeInteger(x.monthly_salary_piasters)||Number(x.monthly_salary_piasters)<1))return json({error:"SALARY_HISTORY_NOT_FOUND"},409);
  if(sources.some(x=>x.has_snapshot===1))return json({error:"PAYROLL_SNAPSHOT_ALREADY_EXISTS"},409);
