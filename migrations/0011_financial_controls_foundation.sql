@@ -53,6 +53,17 @@ CREATE INDEX IF NOT EXISTS idx_deduction_cap
 CREATE INDEX IF NOT EXISTS idx_deduction_employee_period
  ON deduction_ledger(employee_id,payroll_period_id,category,status);
 
+-- Ledger rows must enter through a pending workflow state. Approval/application
+-- are transitions, never caller-selected initial states.
+CREATE TRIGGER IF NOT EXISTS trg_deduction_initial_state_actor
+BEFORE INSERT ON deduction_ledger
+WHEN NEW.status NOT IN ('pending_supervisor','pending_ops')
+ OR NOT EXISTS (
+  SELECT 1 FROM users u
+  WHERE u.id=NEW.created_by_user_id AND u.is_active=1
+ )
+BEGIN SELECT RAISE(ABORT,'DEDUCTION_MUST_START_PENDING_ACTIVE_ACTOR'); END;
+
 -- All financially reserved states consume the cap, including requests awaiting approval.
 -- Rejected/cancelled records release their reservation. Applied records remain counted.
 CREATE TRIGGER IF NOT EXISTS trg_deduction_period_open_insert
