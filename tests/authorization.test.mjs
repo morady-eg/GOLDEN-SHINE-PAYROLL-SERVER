@@ -48,3 +48,11 @@ test("Deputy Accounts receives payroll review, close-report, and approval only",
  assert.equal(deputy.has("payroll.calculate"),false);
  assert.equal(deputy.has("expenses.decide"),false);
 });
+
+test("Ops permission overrides are enforced for users, permissions, and devices administration",()=>{
+ const ops=(overrides=[])=>new Set(effectivePermissions("ops_manager",overrides));
+ for(const key of ["users.read","users.manage","permissions.read","devices.manage"]){
+  assert.equal(ops().has(key),true,`Ops default includes ${key}`);
+  assert.equal(ops([{permission_key:key,effect:"revoke"}]).has(key),false,`Ops revoke removes ${key}`);
+ }
+});
