@@ -136,14 +136,28 @@ export async function createPenaltyRule(req:Request,env:Env,actor:Session):Promi
  const label=typeof d.label==="string"?d.label.trim():"";
  const amount=d.amount_piasters,from=d.effective_from;
  const to=d.effective_to===undefined||d.effective_to===null||d.effective_to===""?null:d.effective_to;
+ const key=typeof d.idempotency_key==="string"?d.idempotency_key.trim():"";
  if(!/^[A-Z0-9_-]{2,64}$/.test(code)||label.length<2||label.length>160||
   !Number.isSafeInteger(amount)||Number(amount)<1||Number(amount)>9000000000000000||
-  !dateOnly(from)||(to!==null&&(!dateOnly(to)||to<=String(from))))return json({error:"INVALID_REQUEST"},400);
+  !dateOnly(from)||(to!==null&&(!dateOnly(to)||to<=String(from)))||
+  !/^[A-Za-z0-9._:-]{8,128}$/.test(key))return json({error:"INVALID_REQUEST"},400);
+ const requestHash=await sha256(JSON.stringify({rule_code:code,label,amount_piasters:amount,effective_from:from,effective_to:to}));
+ const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
  const latest=await env.DB.prepare("SELECT COALESCE(MAX(version),0) AS version FROM penalty_rules WHERE rule_code=?").bind(code).first<{version:number}>();
- const version=(latest?.version||0)+1,id=uuid(),requestId=uuid();
+ const version=(latest?.version||0)+1,id=uuid(),requestId=uuid(),at=now();
+ const response={ok:true,rule:{id,rule_code:code,version,label,amount_piasters:amount,effective_from:from,effective_to:to},request_id:requestId};
  try{
-  await env.DB.prepare("INSERT INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,effective_to,created_by_user_id,request_id) VALUES(?,?,?,?,?,?,?,?,?)")
-   .bind(id,code,version,label,amount,from,to,actor.userId,requestId).run();
-  return json({ok:true,rule:{id,rule_code:code,version,label,amount_piasters:amount,effective_from:from,effective_to:to},request_id:requestId},201);
- }catch{return json({error:"PENALTY_RULE_CONFLICT"},409);}
+  const result=await env.DB.batch([
+   env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
+   env.DB.prepare("INSERT INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,effective_to,created_by_user_id,request_id) VALUES(?,?,?,?,?,?,?,?,?)")
+    .bind(id,code,version,label,amount,from,to,actor.userId,requestId),
+   env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
+    .bind(JSON.stringify(response),at,actor.userId,key,requestHash)
+  ]);
+  if(result.some(x=>x.meta.changes!==1))return json({error:"PENALTY_RULE_CREATE_CONFLICT"},409);
+  return json(response,201);
+ }catch{
+  const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
+  return json({error:"PENALTY_RULE_CREATE_CONFLICT"},409);
+ }
 }
