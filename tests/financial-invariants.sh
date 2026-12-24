@@ -186,12 +186,12 @@ assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='penalty_requests
 expect_fail "SALARY_HISTORY_OPS_ONLY_OR_NON_MONOTONIC" "
 INSERT INTO employee_salary_history(
  id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id
-) VALUES('salary-employee','report_emp','2025-12-01',9000,'report_user','salary-employee-0001');
+) VALUES('salary-employee','mid_emp','2026-02-01',9000,'report_user','salary-employee-0001');
 "
 expect_fail "SALARY_HISTORY_OPS_ONLY_OR_NON_MONOTONIC" "
 INSERT INTO employee_salary_history(
  id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id
-) VALUES('salary-backdated','emp','2026-01-01',11000,'ops','salary-backdated-0001');
+) VALUES('salary-backdated','mid_emp','2026-04-01',11000,'ops','salary-backdated-0001');
 "
 expect_fail "SALARY_HISTORY_IMMUTABLE" "
 UPDATE employee_salary_history SET monthly_salary_piasters=1 WHERE id='salary-1';
