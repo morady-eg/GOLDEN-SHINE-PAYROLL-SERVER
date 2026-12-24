@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! command -v sqlite3 >/dev/null 2>&1; then
+  echo "sqlite3 is required" >&2
+  exit 1
+fi
+
+db="\${1:-$(mktemp "\${RUNNER_TEMP:-/tmp}/golden-shine-financial.XXXXXX.sqlite")}"
+cleanup=0
+if [ "$#" -eq 0 ]; then cleanup=1; fi
+trap 'if [ "$cleanup" -eq 1 ]; then rm -f "$db"; fi' EXIT
+rm -f "$db"
+
+{
+  echo "PRAGMA foreign_keys = ON;"
+  for migration in migrations/*.sql; do
+    echo "-- Applying $migration"
+    cat "$migration"
+  done
+} | sqlite3 -batch -bail "$db"
+
+sql() {
+  {
+    echo "PRAGMA foreign_keys = ON;"
+    printf '%s\n' "$1"
+  } | sqlite3 -batch -bail "$db"
+}
+
+assert_eq() {
+  local actual expected label
+  actual="$(sql "$1")"
+  expected="$2"
+  label="$3"
+  if [ "$actual" != "$expected" ]; then
+    echo "FAIL: $label (expected '$expected', got '$actual')" >&2
+    exit 1
+  fi
+  echo "PASS: $label"
+}
+
+expect_fail() {
+  local expected_error statement output
+  expected_error="$1"
+  statement="$2"
+  if output="$(sql "$statement" 2>&1)"; then
+    echo "FAIL: statement unexpectedly succeeded: $statement" >&2
+    exit 1
+  fi
+  if ! grep -Fq "$expected_error" <<<"$output"; then
+    echo "FAIL: expected error '$expected_error', got: $output" >&2
+    exit 1
+  fi
+  echo "PASS: rejected with $expected_error"
+}
+
+sql "
+INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
+VALUES('ops','ops','x','x','ops_manager',1);
+INSERT INTO sites(id,code,name) VALUES('site','S1','Site');
+INSERT INTO jobs(id,code,title) VALUES('job','J1','Worker');
+INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
+VALUES('emp','E1','Employee','job','site');
+INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
+VALUES('employee_user','employee','x','x','employee','emp',1);
+
+INSERT INTO payroll_periods(id,month_key,created_by_user_id)
+VALUES('p1','2026-01','ops');
+INSERT INTO payroll_period_employees(
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
+) VALUES('pe1','p1','emp',10000,'{}','salary-v1');
+"
+
+expect_fail "DEDUCTION_MUST_START_PENDING_ACTIVE_ACTOR" "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id
+) VALUES('bad-approved','p1','pe1','emp','expense','expense','x',100,'approved','ops');
+"
+
+expect_fail "CHECK constraint failed" "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id
+) VALUES('zero','p1','pe1','emp','expense','expense','zero',0,'pending_ops','employee_user');
+"
+expect_fail "CHECK constraint failed" "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id
+) VALUES('fraction','p1','pe1','emp','expense','expense','fraction',1.5,'pending_ops','employee_user');
+"
+
+sql "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id
+) VALUES('d1','p1','pe1','emp','expense','expense','exp-1',7000,'pending_ops','employee_user');
+"
+assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe1' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "7000" "pending reservation consumes cap"
+
+expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id
+) VALUES('over-cap','p1','pe1','emp','penalty','penalty','pen-1',3001,'pending_ops','ops');
+"
+expect_fail "UNIQUE constraint failed" "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id
+) VALUES('duplicate','p1','pe1','emp','expense','expense','exp-1',1,'pending_ops','ops');
+"
+
+sql "UPDATE deduction_ledger SET status='approved',updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
+sql "UPDATE deduction_ledger SET status='applied',updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
+expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
+UPDATE deduction_ledger SET status='approved' WHERE id='d1';
+"
+expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
+UPDATE deduction_ledger SET amount_piasters=1 WHERE id='d1';
+"
+expect_fail "DEDUCTION_LEDGER_IMMUTABLE" "DELETE FROM deduction_ledger WHERE id='d1';"
+
+sql "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id
+) VALUES('d2','p1','pe1','emp','penalty','penalty','pen-2',3000,'pending_supervisor','employee_user');
+"
+expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id
+) VALUES('d3','p1','pe1','emp','penalty','penalty','pen-3',1,'pending_ops','ops');
+"
+sql "UPDATE deduction_ledger SET status='rejected',updated_at=CURRENT_TIMESTAMP WHERE id='d2';"
+sql "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id
+) VALUES('d4','p1','pe1','emp','penalty','penalty','pen-4',3000,'pending_ops','ops');
+"
+assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe1' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "10000" "rejected reservation released; applied and pending remain counted"
+
+expect_fail "PAYROLL_SALARY_SNAPSHOT_IMMUTABLE" "UPDATE payroll_period_employees SET base_salary_piasters=1 WHERE id='pe1';"
+expect_fail "PAYROLL_SALARY_SNAPSHOT_IMMUTABLE" "DELETE FROM payroll_period_employees WHERE id='pe1';"
+expect_fail "PAYROLL_PERIOD_IMMUTABLE" "DELETE FROM payroll_periods WHERE id='p1';"
+
+sql "
+INSERT INTO payroll_periods(id,month_key,created_by_user_id)
+VALUES('p2','2026-02','ops');
+INSERT INTO payroll_period_employees(
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
+) VALUES('pe2','p2','emp',5000,'{}','salary-v1');
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id
+) VALUES('d5','p2','pe2','emp','expense','expense','exp-5',100,'pending_ops','employee_user');
+"
+expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
+UPDATE payroll_periods SET status='closed',closed_by_user_id='employee_user',closed_at=CURRENT_TIMESTAMP WHERE id='p2';
+"
+expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
+UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP WHERE id='p2';
+"
+sql "UPDATE deduction_ledger SET status='rejected',updated_at=CURRENT_TIMESTAMP WHERE id='d5';"
+sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP WHERE id='p2';"
+expect_fail "PAYROLL_PERIOD_CLOSED" "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id
+) VALUES('d6','p2','pe2','emp','expense','expense','exp-6',1,'pending_ops','ops');
+"
+expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
+UPDATE deduction_ledger SET status='cancelled' WHERE id='d5';
+"
+expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
+UPDATE payroll_periods SET status='open',closed_by_user_id=NULL,closed_at=NULL WHERE id='p2';
+"
+expect_fail "PAYROLL_PERIOD_CLOSED" "
+INSERT INTO payroll_period_employees(
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
+) VALUES('pe3','p2','emp',5000,'{}','salary-v1');
+"
+
+if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
+  echo "FAIL: foreign-key violations after financial behavior tests" >&2
+  exit 1
+fi
+echo "PASS: foreign_key_check"
+echo "All financial database invariant tests passed."
