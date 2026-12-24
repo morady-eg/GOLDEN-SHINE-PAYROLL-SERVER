@@ -314,8 +314,10 @@ WHEN NEW.status<>'pending_ops'
     (u.role='employee' AND u.employee_id=NEW.employee_id)
     OR
     (u.role='general_supervisor' AND EXISTS (
-      SELECT 1 FROM general_supervisor_assignments gsa
-      WHERE gsa.supervisor_user_id=u.id AND gsa.employee_id=NEW.employee_id AND gsa.is_active=1
+      SELECT 1 FROM employees target
+      JOIN general_supervisor_assignments gsa ON gsa.employee_id=target.id
+      WHERE target.id=NEW.employee_id AND target.employment_status='active'
+       AND gsa.supervisor_user_id=u.id AND gsa.is_active=1
     ))
    )
  )
