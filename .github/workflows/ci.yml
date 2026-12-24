@@ -16,6 +16,7 @@ jobs:
           node-version: 22
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm run typecheck
+      - run: npm run test:payroll-days
       - name: Validate migrations and financial database invariants
         shell: bash
         run: |
