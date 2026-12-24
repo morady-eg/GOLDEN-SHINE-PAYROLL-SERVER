@@ -44,8 +44,8 @@ export async function listEmployees(request: Request, env: Env, session: Session
   const conditions: string[] = [];
   const bindings: (string | number)[] = [];
 
-  // General supervisors can only see themselves and their directly assigned
-  // employees. A client-supplied site or supervisor ID is never trusted.
+  // General supervisors see only explicitly assigned employees. A client-supplied
+  // site or supervisor ID can narrow results but never expands the assignment scope.
   if (session.role === "general_supervisor") {
     conditions.push("EXISTS (SELECT 1 FROM general_supervisor_assignments gsa WHERE gsa.supervisor_user_id = ? AND gsa.employee_id = e.id AND gsa.is_active = 1)");
     bindings.push(session.userId);
