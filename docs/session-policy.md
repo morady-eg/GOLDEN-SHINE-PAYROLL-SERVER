@@ -8,7 +8,7 @@ A partial unique index, `idx_sessions_one_active_per_device`, independently enfo
 
 ## Migration preflight
 
-Migration `0012_one_active_session_per_device.sql` deliberately fails if existing data already contains multiple active sessions for one device; it does not silently revoke sessions. Before applying it to an existing database, run:
+Migration `0013_one_active_session_per_device.sql` deliberately fails if existing data already contains multiple active sessions for one device; it does not silently revoke sessions. Before applying it to an existing database, run:
 
 ```sql
 SELECT device_id, COUNT(*) AS active_sessions
