@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, financial-api-contract]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -36,3 +36,9 @@ jobs:
             sudo apt-get install -y sqlite3
           fi
           bash tests/financial-invariants.sh
+      - name: Deploy isolated staging Worker after all checks pass
+        if: github.event_name == 'push' && github.ref == 'refs/heads/financial-api-contract' && contains(github.event.head_commit.message, '[deploy-staging]')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "6f2a11d2706611a79a1af1d63f9de34e"
+        run: npx wrangler deploy dist/index.js --no-bundle --config wrangler.toml
