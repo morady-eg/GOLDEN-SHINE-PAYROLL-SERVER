@@ -33,6 +33,7 @@ BEGIN SELECT RAISE(ABORT,'INVALID_SUPERVISOR'); END;
 -- Moving a supervisor's own employee record between sites must not affect
 -- reporting relationships. Deactivation remains blocked while active reports exist.
 DROP TRIGGER IF EXISTS trg_supervisor_site_change_guard;
+DROP TRIGGER IF EXISTS trg_supervisor_deactivation_guard;
 CREATE TRIGGER trg_supervisor_deactivation_guard
 BEFORE UPDATE OF employment_status ON employees
 WHEN NEW.employment_status<>'active'
