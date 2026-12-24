@@ -36,7 +36,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
     assert.ok(names.length >= 40, `Expected complete migration chain, found ${names.length}`);
     for (const name of names) await applyMigration(new URL("../migrations/" + name, import.meta.url));
     // The three migrations executed by the manual Staging workflow must be safe to retry.
-    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql","0044_block_deputy_self_approval.sql","0045_beneficiary_self_approval_guards.sql"]) {
+    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql","0044_block_deputy_self_approval.sql","0045_beneficiary_self_approval_guards.sql","0046_attendance_beneficiary_self_review_guard.sql"]) {
       await applyMigration(new URL("../migrations/" + name, import.meta.url));
     }
     const fk = await db.prepare("PRAGMA foreign_key_check").all();
@@ -91,7 +91,8 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_approved_bonus_no_delete",
       "trg_deduction_beneficiary_self_decision",
       "trg_weekly_rest_beneficiary_self_decision",
-      "trg_device_beneficiary_self_decision"
+      "trg_device_beneficiary_self_decision",
+      "trg_attendance_beneficiary_self_review"
     ];
     for (const name of requiredTriggers) {
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();
