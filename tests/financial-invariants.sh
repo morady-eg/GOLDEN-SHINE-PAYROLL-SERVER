@@ -102,11 +102,6 @@ INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_ac
 VALUES('employee_user','employee','x','x','employee','emp',1);
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('gm_user','gm','x','x','gm',1);
-expect_fail "EMPLOYEE_LINK_NOT_FOUND" "
-INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
-VALUES('bad-linked-user','bad-linked','x','x','employee','missing-employee',1);
-"
-expect_fail "EMPLOYEE_LINK_NOT_FOUND" "UPDATE users SET employee_id='missing-employee' WHERE id='gm_user';"
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
 VALUES('supemp','S1','Supervisor','job','site');
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
@@ -160,6 +155,11 @@ INSERT INTO payroll_period_employees(
 INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id) VALUES('p-cap','2026-04','ops','period-create-cap-0001');
 INSERT INTO payroll_period_employees(id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id) VALUES('pe-cap','p-cap','cap_emp',10000,'{\"month_key\":\"2026-04\",\"salary_history_id\":\"salary-cap\",\"monthly_salary_piasters\":10000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-cap','ops','snapshot-cap-0001');
 "
+expect_fail "EMPLOYEE_LINK_NOT_FOUND" "
+INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
+VALUES('bad-linked-user','bad-linked','x','x','employee','missing-employee',1);
+"
+expect_fail "EMPLOYEE_LINK_NOT_FOUND" "UPDATE users SET employee_id='missing-employee' WHERE id='gm_user';"
 sql "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
