@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deriveChargeableLateMinutes } from "../src/payroll-lateness.ts";
+import { deriveChargeableLateMinutes, isLatenessEligibleAttendanceStatus } from "../src/payroll-lateness.ts";
 
 test("15 minutes late is fully covered by the grace period", () => {
   assert.deepEqual(deriveChargeableLateMinutes(0, 15), {
@@ -39,4 +39,10 @@ test("invalid counters fail closed", () => {
   assert.deepEqual(deriveChargeableLateMinutes(1.5, 15), {
     ready: false, reason: "INVALID_INPUT"
   });
+});
+
+test("lateness is charged only for accepted attendance", () => {
+  assert.equal(isLatenessEligibleAttendanceStatus("accepted"), true);
+  assert.equal(isLatenessEligibleAttendanceStatus("rejected"), false);
+  assert.throws(() => isLatenessEligibleAttendanceStatus("pending_review"), /INVALID_ATTENDANCE_STATUS/);
 });
