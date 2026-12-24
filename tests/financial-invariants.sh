@@ -92,6 +92,10 @@ INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe-report','p1','report_emp',10000,'{}','salary-v1','ops','snapshot-report-0001');
 "
+add_expense_source 'x' 'pe1' 'emp' 100 'ops' 'test-request-0001'
+add_expense_source 'sup-exp' 'pe-report' 'report_emp' 100 'report_user' 'supervisor-create-0001'
+add_expense_source 'skip-supervisor' 'pe1' 'emp' 100 'employee_user' 'test-skip-supervisor-0001'
+add_expense_source 'exp-1' 'pe1' 'emp' 7000 'employee_user' 'test-request-0004'
 
 expect_fail "SALARY_HISTORY_OPS_ONLY_OR_NON_MONOTONIC" "
 INSERT INTO employee_salary_history(
@@ -108,6 +112,7 @@ UPDATE employee_salary_history SET monthly_salary_piasters=1 WHERE id='salary-1'
 "
 expect_fail "SALARY_HISTORY_IMMUTABLE" "DELETE FROM employee_salary_history WHERE id='salary-1';"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='employee_salary_history' AND target_id IN ('salary-1','salary-2');" "2" "salary changes are audited atomically"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='expense_requests';" "4" "expense source creation is audited"
 
 
 expect_fail "DEDUCTION_MUST_START_PENDING_ACTIVE_ACTOR" "
@@ -196,7 +201,8 @@ INSERT INTO payroll_period_employees(
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('self-approval','p3','pe3','emp','expense','expense','self-exp',100,'pending_ops','ops','self-create-0001');
+) add_expense_source 'self-exp' 'pe3' 'emp' 100 'ops' 'self-create-0001'
+VALUES('self-approval','p3','pe3','emp','expense','expense','self-exp',100,'pending_ops','ops','self-create-0001');
 "
 expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger
@@ -254,9 +260,12 @@ INSERT INTO payroll_period_employees(
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d5','p2','pe2','emp','expense','expense','exp-5',100,'pending_supervisor','employee_user','test-request-0010');
-"
-expect_fail "PAYROLL_PERIOD_CLOSE_REQUEST_REQUIRED" "
+) add_expense_source 'exp-5' 'pe2' 'emp' 100 'employee_user' 'test-request-0010'
+sql "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id,last_request_id
+) undefinedexpect_fail "PAYROLL_PERIOD_CLOSE_REQUEST_REQUIRED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='employee_user',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-bad-0001' WHERE id='p2';
 "
 expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
