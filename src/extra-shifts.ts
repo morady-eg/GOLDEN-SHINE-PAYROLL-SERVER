@@ -100,9 +100,9 @@ export async function decideExtraShiftRequest(req:Request,env:Env,actor:Session)
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.request_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["approve","reject"].includes(String(decision))||reason.length>500||(decision==="reject"&&reason.length<3))return json({error:"INVALID_REQUEST"},400);
- const row=await env.DB.prepare("SELECT id,status,created_by_user_id,catalog_id FROM extra_shift_requests WHERE id=?").bind(id).first<{id:string;status:string;created_by_user_id:string;catalog_id:string}>();
+ const row=await env.DB.prepare("SELECT id,status,created_by_user_id,catalog_id,employee_id FROM extra_shift_requests WHERE id=?").bind(id).first<{id:string;status:string;created_by_user_id:string;catalog_id:string;employee_id:string}>();
  if(!row)return json({error:"NOT_FOUND"},404);if(row.status!=="pending_ops")return json({error:"INVALID_STATE"},409);
- if(row.created_by_user_id===actor.userId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
+ if(row.created_by_user_id===actor.userId||actor.employeeId===row.employee_id)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  const at=cairoTimestamp();let price:{id:string;price_piasters:number}|null=null;
  if(decision==="approve")price=await env.DB.prepare("SELECT id,price_piasters FROM extra_shift_prices WHERE catalog_id=? AND effective_from<=? ORDER BY effective_from DESC LIMIT 1").bind(row.catalog_id,cairoToday()).first<{id:string;price_piasters:number}>();
  if(decision==="approve"&&!price)return json({error:"EXTRA_SHIFT_PRICE_NOT_CONFIGURED"},409);
@@ -160,7 +160,7 @@ export async function createBonusAward(req:Request,env:Env,actor:Session):Promis
  if(actor.role!=="ops_manager"||!(await permitted(env,actor,"bonuses.manage")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const employeeId=d.employee_id,month=d.month_key,amount=d.amount_piasters,reason=typeof d.reason==="string"?d.reason.trim():"",key=d.idempotency_key;
- if(!idOk(employeeId)||typeof month!=="string"||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||!Number.isSafeInteger(amount)||Number(amount)<1||reason.length<3||reason.length>500||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
+ if(!idOk(employeeId)||actor.employeeId===employeeId||typeof month!=="string"||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||!Number.isSafeInteger(amount)||Number(amount)<1||reason.length<3||reason.length>500||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
  const requestHash=await hash(JSON.stringify({employee_id:employeeId,month_key:month,amount_piasters:amount,reason}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
  const target=await env.DB.prepare("SELECT p.id AS period_id,pe.id AS period_employee_id FROM payroll_periods p JOIN payroll_period_employees pe ON pe.payroll_period_id=p.id WHERE p.month_key=? AND p.status='open' AND pe.employee_id=?").bind(month,employeeId).first<{period_id:string;period_employee_id:string}>();
