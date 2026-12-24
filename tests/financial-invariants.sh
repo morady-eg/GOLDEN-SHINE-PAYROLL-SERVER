@@ -109,6 +109,10 @@ UPDATE employees SET hired_at='2025-12-02' WHERE id='emp';
 expect_fail "EMPLOYEE_HIRE_DATE_INVALID" "
 UPDATE employees SET hired_at='2025-02-30' WHERE id='hire_test_emp';
 "
+expect_fail "EMPLOYEE_HIRE_DATE_INVALID" "
+INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
+VALUES('bad-hire','E-BAD','Invalid Hire Date','job','site','2025-02-30');
+"
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
 VALUES('mid_emp','E-MID','Midmonth Salary Test','job','site','2026-01-01');
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
