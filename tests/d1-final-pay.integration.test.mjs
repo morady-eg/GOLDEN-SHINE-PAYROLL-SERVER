@@ -156,7 +156,8 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
   ["UPDATE bonus_awards SET id='tampered' WHERE payroll_period_id=?",period],
   ["DELETE FROM bonus_awards WHERE payroll_period_id=?",period],
   ["UPDATE payroll_period_roster_manifests SET roster_employee_count=1 WHERE payroll_period_id=?",period],
-  ["DELETE FROM payroll_period_roster_manifests WHERE payroll_period_id=?",period]
+  ["DELETE FROM payroll_period_roster_manifests WHERE payroll_period_id=?",period],
+  ["INSERT OR REPLACE INTO payroll_period_roster_manifests(payroll_period_id,roster_frozen_at,roster_employee_count,roster_request_id,created_by_user_id) VALUES(?,'2026-12-31T00:00:00.000Z',2,'manifest-replacement-request',?)",period,ops.userId]
  ];
  for(const [sql,...params] of approvedFreezeChecks){
   await assert.rejects(()=>db.prepare(sql).bind(...params).run(),/PAYROLL_APPROVED_IMMUTABLE/,sql);
