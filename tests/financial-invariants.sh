@@ -80,6 +80,7 @@ INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at) VALUES
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active) VALUES('cap_employee_user','cap_employee','x','x','employee','cap_emp',1);
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('employee_user','employee','x','x','employee','emp',1);
+INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active) VALUES('ops_self','ops_self','x','x','ops_manager','emp',1);
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('gm_user','gm','x','x','gm',1);
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
@@ -559,7 +560,12 @@ VALUES('expense-late-cap-ledger','p2','pe2','emp','expense','expense','expense-l
 "
 assert_eq "SELECT amount_piasters FROM deduction_ledger WHERE id='expense-late-cap-ledger';" "11987" "expense request may exceed base pay before final allocation"
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='forward-late-cap-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
+expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops_self',last_request_id='self-beneficiary-deduction-0001',decision_reason='Ops self beneficiary test',updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-late-cap-0002',decision_reason='Ops rejected test request',updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
+sql "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status) VALUES('self-rest','emp','2026-12-28','2026-12-28','employee_user','employee','pending_ops');"
+expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE weekly_rest_requests SET status='approved',decided_by_user_id='ops_self',decided_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id='self-rest';"
+sql "INSERT INTO devices(id,user_id,device_fingerprint_hash,status) VALUES('self-device','employee_user',lower(hex(randomblob(32))),'pending');"
+expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE devices SET status='approved',approved_by='ops_self',approved_at=CURRENT_TIMESTAMP WHERE id='self-device';"
 expect_fail "PAYROLL_LATENESS_RESERVATION_IMMUTABLE" "UPDATE payroll_lateness_reservations SET amount_piasters=0 WHERE id='late-res-pe2';"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_lateness_reservations' AND target_id='late-res-pe2';" "1" "lateness reservation is audited"
 expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "
