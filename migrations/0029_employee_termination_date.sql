@@ -29,6 +29,7 @@ WHEN (NEW.employment_status='terminated' AND NEW.terminated_at IS NULL)
   OR strftime('%Y-%m-%d',julianday(NEW.terminated_at))<>NEW.terminated_at
  ))
  OR (NEW.terminated_at IS NOT NULL AND NEW.hired_at IS NOT NULL AND NEW.terminated_at<NEW.hired_at)
+ OR (NEW.terminated_at IS NOT NULL AND EXISTS(SELECT 1 FROM attendance_days a WHERE a.employee_id=OLD.id AND a.work_date>NEW.terminated_at))
 BEGIN SELECT RAISE(ABORT,'EMPLOYEE_TERMINATION_DATE_INVALID'); END;
 
 -- Once any payroll snapshot exists, its employment window is frozen as well.
@@ -80,6 +81,7 @@ AND NOT EXISTS(
   AND actor.role='ops_manager' AND actor.is_active=1
   AND e.hired_at IS NOT NULL AND date(substr(e.hired_at,1,10)) IS NOT NULL
   AND (e.employment_status<>'terminated' OR e.terminated_at IS NOT NULL)
+  AND (e.terminated_at IS NULL OR e.terminated_at>=p.month_key||'-01')
   AND h.effective_from>=date(substr(e.hired_at,1,10))
   AND h.id=NEW.salary_source_version
   AND h.monthly_salary_piasters=NEW.base_salary_piasters
