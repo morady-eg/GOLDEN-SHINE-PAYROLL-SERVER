@@ -9,6 +9,8 @@ The existing production backend remains untouched and authoritative during devel
 - Authorization: role ceilings and subtractive user permission overrides.
 - User administration: create/update accounts and revoke sessions.
 - Organization directory: sites, jobs, employees, direct supervisor assignment.
+- Weekly rest requests and ops-only decisions; no payroll effect yet.
+- Financial control schema: monthly salary snapshots, integer-piastre deduction reservations, cap enforcement and irreversible period closure; no financial API is enabled yet.
 - Employee directory: permission-gated reads with general-supervisor site isolation.
 
 ## Migrations
@@ -20,8 +22,10 @@ Apply in numeric order to a disposable local D1 database first:
 5. `0005_organization_invariants.sql`
 6. `0006_supervisor_site_scope.sql`
 7. `0007_supervisor_employee_link.sql`
-8. `0008_attendance_foundation.sql`\n9. `0009_weekly_rest_workflow.sql`
+8. `0008_attendance_foundation.sql`
+9. `0009_weekly_rest_workflow.sql`
 10. `0010_weekly_rest_invariants.sql`
+11. `0011_financial_controls_foundation.sql`
 
 Do not apply migrations to a remote or production database without separate explicit approval.
 
@@ -39,7 +43,8 @@ The typecheck command has been configured but has not yet been executed in this 
 - `GET/POST /admin/users`, `POST /admin/users/update`
 - `GET /shifts`, `POST /admin/shifts`, `POST /admin/shifts/update`, `POST /admin/shift-assignments`
 - `POST /admin/sites/geofence`
-- `POST /attendance/punch`, `GET /attendance/me`, `GET /attendance/team`, `POST /attendance/review`\n- `POST /leave/weekly-rest`, `GET /leave/mine`, `GET /leave/team`, `POST /leave/weekly-rest/review`
+- `POST /attendance/punch`, `GET /attendance/me`, `GET /attendance/team`, `POST /attendance/review`
+- `POST /leave/weekly-rest`, `GET /leave/mine`, `GET /leave/team`, `POST /leave/weekly-rest/review`
 
 All business routes must continue to enforce both permission and row/site scope on the server.
 

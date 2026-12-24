@@ -98,3 +98,17 @@
 - [ ] Request and decision audit rows commit atomically with their state changes.
 - [ ] Weekly-rest approval has no payroll effect until the payroll engine explicitly consumes approved requests.
 - [ ] Cancellation/replacement semantics are defined and tested before exposing cancellation.
+
+## Financial foundation gates
+- [ ] Run all migrations 0001–0011 in order against a disposable local D1/SQLite database.
+- [ ] Reject deduction amount 0, negative, fractional-piastre, or non-integer values.
+- [ ] A deduction reservation is counted while pending_supervisor, pending_ops, approved, or applied.
+- [ ] A one-piastre-over-cap insert and update are rejected.
+- [ ] Rejected/cancelled entries release the reservation; applied entries remain counted.
+- [ ] Concurrent reservations cannot exceed the employee's monthly base salary cap.
+- [ ] Deductions cannot be moved to another employee/month or have source identity rewritten.
+- [ ] Deleting ledger entries is rejected; corrections use explicit compensating entries in a later reviewed design.
+- [ ] Closed payroll periods reject new deductions and all deduction updates.
+- [ ] Only an active ops_manager can close a period; a closed period cannot reopen.
+- [ ] Salary snapshot rows are immutable after creation.
+- [ ] Validate D1 batch atomicity and trigger behavior on actual local D1, not only generic SQLite.
