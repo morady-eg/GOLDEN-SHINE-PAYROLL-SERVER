@@ -16,13 +16,13 @@ const uid = n => "41000000-0000-4000-8000-" + String(n).padStart(12, "0");
 
 async function applyMigration(path) {
  const source=await readFile(path,"utf8");
- const lines=source.split("\n").filter(line=>!line.trimStart().startsWith("--")&&!/^\\s*PRAGMA\\s+/i.test(line));
+ const lines=source.split("\n").filter(line=>!line.trimStart().startsWith("--")&&!/^\s*PRAGMA\s+/i.test(line));
  let statement="";
  for(const line of lines){
   if(!line.trim())continue;
   statement+=line+"\n";
-  const trigger=/^\\s*CREATE\\s+TRIGGER\\b/i.test(statement.trim());
-  if(trigger?/\\bEND;\\s*$/.test(line.trim()):/;\\s*$/.test(line.trim())){
+  const trigger=/^\s*CREATE\s+TRIGGER\b/i.test(statement.trim());
+  if(trigger?/\bEND;\s*$/.test(line.trim()):/;\s*$/.test(line.trim())){
    await db.prepare(statement.trim()).run();statement="";
   }
  }
@@ -30,7 +30,7 @@ async function applyMigration(path) {
 }
 
 before(async()=>{
- const names=(await readdir(new URL("../migrations/",import.meta.url))).filter(n=>/^\\d+_.+\\.sql$/.test(n)).sort();
+ const names=(await readdir(new URL("../migrations/",import.meta.url))).filter(n=>/^\d+_.+\.sql$/.test(n)).sort();
  for(const name of names)await applyMigration(new URL("../migrations/"+name,import.meta.url));
 });
 after(async()=>{await mf.dispose();});
