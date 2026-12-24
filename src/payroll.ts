@@ -622,8 +622,8 @@ export async function recordManualPayrollDisbursement(req:Request,env:Env,actor:
   return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const snapshotId=d.final_pay_snapshot_id,key=d.idempotency_key;
- if(!idOk(snapshotId)||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
- const requestHash=await sha256(JSON.stringify({final_pay_snapshot_id:snapshotId,kind:"manual_full_payroll_disbursement_v1"}));
+ if(!idOk(snapshotId)||!keyOk(key)||d.confirm_received!==true)return json({error:"EXPLICIT_RECEIPT_CONFIRMATION_REQUIRED"},400);
+ const requestHash=await sha256(JSON.stringify({final_pay_snapshot_id:snapshotId,confirm_received:true,kind:"manual_full_payroll_disbursement_v1"}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
  const snapshot=await env.DB.prepare(`SELECT id,payroll_period_id,payroll_period_employee_id,employee_id,net_pay_piasters
   FROM payroll_final_pay_snapshots WHERE id=?`).bind(snapshotId).first<ManualDisbursementSnapshot>();
@@ -663,4 +663,17 @@ export async function recordManualPayrollDisbursement(req:Request,env:Env,actor:
   if(raced)return json({error:"PAYROLL_ALREADY_RECORDED_AS_PAID"},409);
   return json({error:"PAYROLL_DISBURSEMENT_COMMIT_CONFLICT"},409);
  }
+}
+
+
+export async function listManualPayrollDisbursements(url:URL,env:Env,actor:Session):Promise<Response>{
+ if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))
+  return json({error:"FORBIDDEN"},403);
+ const periodId=url.searchParams.get("period_id")||"";
+ if(!idOk(periodId))return json({error:"INVALID_FILTER"},400);
+ const rows=await env.DB.prepare(`SELECT id,final_pay_snapshot_id,payroll_period_id,payroll_period_employee_id,
+  employee_id,amount_piasters,paid_at,recorded_at
+  FROM payroll_manual_disbursements WHERE payroll_period_id=? ORDER BY employee_id`)
+  .bind(periodId).all();
+ return json({disbursements:rows.results||[]});
 }
