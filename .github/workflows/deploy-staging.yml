@@ -13,7 +13,7 @@ concurrency:
 jobs:
   deploy-staging:
     # Manual dispatch is limited to main and the explicitly allowlisted reviewed Staging branches.
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/payroll-security-invariants-20261224' || github.ref == 'refs/heads/fix/deputy-payroll-self-approval-20261224' || github.ref == 'refs/heads/fix/employee-monthly-approved-expense-cap-20261224'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/payroll-security-invariants-20261224' || github.ref == 'refs/heads/fix/deputy-payroll-self-approval-20261224' || github.ref == 'refs/heads/fix/employee-monthly-approved-expense-cap-20261224' || github.ref == 'refs/heads/fix/expense-origin-role-snapshot-20261224'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -66,6 +66,7 @@ jobs:
           npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0053_attendance_review_audit.sql
           npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0054_device_decision_audit.sql
           npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0055_employee_monthly_approved_expense_cap.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0056_expense_creator_role_snapshot.sql
 
       - name: Deploy Worker to the fixed Staging target
         env:
