@@ -40,6 +40,15 @@ WHERE e.supervisor_employee_id IS NOT NULL
 DROP TRIGGER IF EXISTS trg_general_supervisor_requires_employee_insert;
 DROP TRIGGER IF EXISTS trg_general_supervisor_requires_employee_update;
 
+-- Detach legacy GS logins from employee/site identity after preserving their report scope.
+UPDATE employees
+SET supervisor_employee_id=NULL
+WHERE supervisor_employee_id IN (
+ SELECT employee_id FROM users WHERE role='general_supervisor' AND employee_id IS NOT NULL
+);
+UPDATE users SET employee_id=NULL
+WHERE role='general_supervisor' AND employee_id IS NOT NULL;
+
 -- Remove site-equality constraints from legacy employee supervisor references.
 DROP TRIGGER IF EXISTS trg_employee_supervisor_valid_insert;
 DROP TRIGGER IF EXISTS trg_employee_supervisor_valid_update;
