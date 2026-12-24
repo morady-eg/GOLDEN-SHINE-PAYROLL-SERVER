@@ -27,7 +27,7 @@ Cloudflare Workers + D1 + TypeScript implementation of the Golden Shine payroll 
 - `GET /admin/payroll-periods/reconciliation` — read reconciliation and blockers.
 - `POST /admin/payroll-periods/close` — close a month only if all database close guards pass.
 
-Actual cash/bank handover occurs outside the Worker. The system records Ops confirmation; it cannot independently verify that the employee physically received the money.
+Cash/bank handover and employee receipt are entirely outside this system. After Ops closes the payroll period, the system performs no payment, disbursement, receipt, or post-close follow-up recording.
 
 ## Migrations
 
@@ -38,8 +38,9 @@ Apply migrations `0001` through `0040` in numeric order to a disposable local D1
 - `npm run typecheck`
 - `npm run test:payroll-days`
 - `bash tests/financial-invariants.sh`
+- `npm run test:d1` (local Miniflare D1 runtime tests; no remote database)
 
-CI runs TypeScript checks, Node unit tests, and SQLite migration/financial-invariant tests. These tests are not a substitute for actual D1 integration/concurrency tests. D1 batch rollback, real concurrent duplicate requests, Worker-to-D1 behavior and end-to-end payroll parity remain release blockers.
+CI runs TypeScript checks, Node unit tests, local Miniflare D1 runtime tests, and SQLite migration/financial-invariant tests. The D1 runtime tests currently use focused test schemas and selected migrations; they do not prove that the entire production migration chain and deployed Worker operate correctly against a separately provisioned Cloudflare D1 database. Remote staging validation, full-schema D1 migration execution, D1 batch rollback under failure, real concurrent duplicate requests, Worker-to-D1 binding verification and end-to-end payroll parity remain release blockers.
 
 ## Repository layout
 
