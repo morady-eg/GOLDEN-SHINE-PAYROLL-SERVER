@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { closePayrollPeriod } from "../src/payroll-close.ts";
 
-function makeEnv({batchFails=false,periodStatus="open",batchChanges=null}={}) {
+function makeEnv({batchFails=false,periodStatus="open",batchChanges=null,hasApproval=true,approvedBy="deputy-user"}={}) {
  const calls=[];
  let currentStatus=periodStatus;
  const DB={
@@ -12,6 +12,7 @@ function makeEnv({batchFails=false,periodStatus="open",batchChanges=null}={}) {
      sql,params,
      async first(){
       if(sql.startsWith("SELECT request_hash,status,response_json FROM idempotency_keys"))return null;
+      if(sql.startsWith("SELECT approved_by_user_id FROM payroll_period_approvals"))return hasApproval?{approved_by_user_id:approvedBy}:null;
       if(sql.startsWith("SELECT id,month_key,status FROM payroll_periods"))
        return {id:"123e4567-e89b-42d3-a456-426614174000",month_key:"2026-11",status:currentStatus};
       if(sql.startsWith("SELECT status FROM payroll_periods"))return {status:currentStatus};
@@ -51,9 +52,9 @@ test("closes an open period through one guarded D1 batch and records the Ops act
  assert.ok(update);
  assert.match(update.sql,/status='closed'[\s\S]*WHERE id=\? AND status='open'[\s\S]*EXISTS\(SELECT 1 FROM idempotency_keys/);
  assert.match(update.sql,/request_hash=\? AND status='processing'/);
- assert.deepEqual(update.params.slice(0,6),["ops-user",update.params[1],update.params[2],"123e4567-e89b-42d3-a456-426614174000","ops-user","close-november-2026-01"]);
- assert.match(update.params[6],/^[0-9a-f]{64}$/);
- assert.equal(update.params[6].length,64);
+ assert.deepEqual(update.params.slice(0,6),["ops-user",update.params[1],update.params[2],"123e4567-e89b-42d3-a456-426614174000","123e4567-e89b-42d3-a456-426614174000","ops-user"]);
+ assert.deepEqual(update.params.slice(6),["ops-user","close-november-2026-01",update.params[8]]);
+ assert.match(update.params[8],/^[0-9a-f]{64}$/);
 });
 
 test("does not persist a successful idempotency response when a competing close wins",async()=>{
@@ -85,5 +86,20 @@ test("rejects deputy_accounts from closing before touching the database",async()
  const response=await closePayrollPeriod(request(),env,{...actor,role:"deputy_accounts"});
  assert.equal(response.status,403);
  assert.deepEqual(await response.json(),{error:"FORBIDDEN"});
+ assert.equal(calls.length,0);
+});
+
+test("does not close a payroll period without Deputy Accounts approval",async()=>{
+ const {env,calls}=makeEnv({hasApproval:false});
+ const response=await closePayrollPeriod(request(),env,actor);
+ assert.equal(response.status,409);
+ assert.deepEqual(await response.json(),{error:"PAYROLL_DEPUTY_APPROVAL_REQUIRED"});
+ assert.equal(calls.length,0);
+});
+test("prevents the approver from closing the same payroll period",async()=>{
+ const {env,calls}=makeEnv({approvedBy:"ops-user"});
+ const response=await closePayrollPeriod(request(),env,actor);
+ assert.equal(response.status,403);
+ assert.deepEqual(await response.json(),{error:"PAYROLL_SELF_APPROVAL_FORBIDDEN"});
  assert.equal(calls.length,0);
 });

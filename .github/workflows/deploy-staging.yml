@@ -12,11 +12,12 @@ concurrency:
 
 jobs:
   deploy-staging:
-    if: github.ref == 'refs/heads/main'
+    # Manual dispatch is allowed only from reviewed main or this exact payroll-security PR branch.
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/payroll-security-invariants-20261224'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Check out reviewed main
+      - name: Check out selected deployment ref
         uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -29,6 +30,12 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Run payroll and authorization unit tests
+        run: npm run test:payroll-days
+
+      - name: Run local D1 integration and migration-chain tests
+        run: npm run test:d1
+
       - name: Install SQLite for invariant tests
         run: |
           sudo apt-get update
@@ -39,17 +46,20 @@ jobs:
           bash tests/financial-invariants.sh
           bash tests/session-invariants.sh
 
+      - name: Apply idempotent Staging migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "6f2a11d2706611a79a1af1d63f9de34e"
+        run: |
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0041_one_active_session_per_device.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0042_cap_deductions_at_base_salary.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0043_deputy_payroll_approval.sql
+
       - name: Deploy Worker to the fixed Staging target
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "6f2a11d2706611a79a1af1d63f9de34e"
         run: npx --yes wrangler@4.177.0 deploy --config wrangler.toml
-
-      - name: Apply only migration 0013 to the fixed Staging D1
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: "6f2a11d2706611a79a1af1d63f9de34e"
-        run: npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0013_one_active_session_per_device.sql
 
       - name: Verify Staging health
         run: |

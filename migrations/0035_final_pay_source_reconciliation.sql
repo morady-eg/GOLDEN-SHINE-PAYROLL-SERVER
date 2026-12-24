@@ -39,6 +39,7 @@ WHEN
     WHERE r.payroll_period_employee_id=NEW.payroll_period_employee_id AND r.status='ready'),0)
  )
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.base_pay_piasters') AS INTEGER),-1)<>NEW.base_pay_piasters
+ OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.deduction_limit_piasters') AS INTEGER),-1)<>COALESCE((SELECT base_salary_piasters FROM payroll_period_employees WHERE id=NEW.payroll_period_employee_id),-2)
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.earnings_total_piasters') AS INTEGER),-1)<>NEW.earnings_total_piasters
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.gross_entitlement_piasters') AS INTEGER),-1)<>NEW.gross_entitlement_piasters
  OR COALESCE(CAST(json_extract(NEW.calculation_json,'$.deductions_requested_piasters') AS INTEGER),-1)<>NEW.deductions_requested_piasters
@@ -107,7 +108,7 @@ WHEN
    FROM allocations
   )
   SELECT 1 FROM ranked
-  WHERE requested<0 OR deducted<>MIN(requested,MAX(NEW.gross_entitlement_piasters-prior_requested,0))
+  WHERE requested<0 OR deducted<>MIN(requested,MAX(MIN(NEW.gross_entitlement_piasters,(SELECT base_salary_piasters FROM payroll_period_employees WHERE id=NEW.payroll_period_employee_id))-prior_requested,0))
    OR uncollected<>requested-deducted
  )
  OR lower(NEW.source_hash)<>NEW.source_hash

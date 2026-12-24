@@ -30,10 +30,12 @@ function piastres(value: string | number | bigint): bigint {
  */
 export function calculateFinalPay(input: {
   base_pay_piasters: string | number | bigint;
+  deduction_limit_piasters: string | number | bigint;
   earnings: FinalPayEarningInput[];
   deductions: FinalPayDeductionInput[];
 }) {
   const base = piastres(input.base_pay_piasters);
+  const deductionLimit = piastres(input.deduction_limit_piasters);
   const earnings = input.earnings.map(item => ({
     ...item,
     amount: piastres(item.amount_piasters),
@@ -64,12 +66,12 @@ export function calculateFinalPay(input: {
     (a.created_at || "").localeCompare(b.created_at || "") ||
     a.id.localeCompare(b.id)
   );
-  let remaining = gross;
+  let remainingDeductionCapacity = deductionLimit < gross ? deductionLimit : gross;
   let withheld = 0n;
   const allocations = deductions.map(item => {
-    const deducted = item.amount < remaining ? item.amount : remaining;
+    const deducted = item.amount < remainingDeductionCapacity ? item.amount : remainingDeductionCapacity;
     const uncollected = item.amount - deducted;
-    remaining -= deducted;
+    remainingDeductionCapacity -= deducted;
     withheld += deducted;
     return {
       id: item.id,
@@ -84,12 +86,13 @@ export function calculateFinalPay(input: {
   const uncollectedTotal = allocations.reduce((sum, item) => sum + BigInt(item.uncollected_piasters), 0n);
   return {
     base_pay_piasters: base.toString(),
+    deduction_limit_piasters: deductionLimit.toString(),
     earnings_total_piasters: earningTotal.toString(),
     gross_entitlement_piasters: gross.toString(),
     deductions_requested_piasters: deductions.reduce((sum, item) => sum + item.amount, 0n).toString(),
     deductions_withheld_piasters: withheld.toString(),
     deductions_uncollected_piasters: uncollectedTotal.toString(),
-    net_pay_piasters: remaining.toString(),
+    net_pay_piasters: (gross - withheld).toString(),
     earnings: earnings.map(item => ({
       id: item.id, earning_type: item.earning_type, source_id: item.source_id,
       amount_piasters: item.amount.toString(),

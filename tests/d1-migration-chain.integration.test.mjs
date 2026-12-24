@@ -35,17 +35,30 @@ test("all repository migrations apply in order to a clean local D1 database", as
       .filter(name => /^\d+_.+\.sql$/.test(name)).sort();
     assert.ok(names.length >= 40, `Expected complete migration chain, found ${names.length}`);
     for (const name of names) await applyMigration(new URL("../migrations/" + name, import.meta.url));
+    // The three migrations executed by the manual Staging workflow must be safe to retry.
+    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql"]) {
+      await applyMigration(new URL("../migrations/" + name, import.meta.url));
+    }
     const fk = await db.prepare("PRAGMA foreign_key_check").all();
     assert.deepEqual(fk.results, []);
     const requiredTables = [
       "payroll_periods", "payroll_period_roster", "payroll_period_roster_manifests",
       "payroll_day_calculations", "payroll_lateness_reservations",
-      "payroll_final_pay_snapshots"
+      "payroll_final_pay_snapshots","payroll_period_approvals"
     ];
     for (const name of requiredTables) {
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").bind(name).first();
       assert.ok(row, "Missing table after migrations: " + name);
     }
+    const sessionIndex = await db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_sessions_one_active_per_device'").first();
+    assert.ok(sessionIndex, "Missing one-active-session-per-device index");
+    assert.match(sessionIndex.sql, /UNIQUE INDEX/i);
+    const finalPayGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_final_pay_insert_guard'").first();
+    assert.ok(finalPayGuard, "Missing final-pay source guard");
+    assert.ok(finalPayGuard.sql.includes("deduction_limit_piasters") && finalPayGuard.sql.includes("base_salary_piasters"), "Final-pay guard must cap allocations at base monthly salary");
+    const deputyApprovalGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_payroll_period_approval_insert_guard'").first();
+    assert.ok(deputyApprovalGuard, "Missing Deputy approval insert guard");
+    assert.ok(deputyApprovalGuard.sql.includes("extra_shift_requests") && deputyApprovalGuard.sql.includes("pending_gs") && deputyApprovalGuard.sql.includes("pending_ops"), "Deputy approval must be blocked while extra-shift requests are pending");
     const removedDisbursementTable = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='payroll_manual_disbursements'").first();
     assert.equal(removedDisbursementTable, null, "Payroll must not track post-close employee payment/receipt");
     const requiredTriggers = [
@@ -61,7 +74,19 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_payroll_day_calc_closed_insert",
       "trg_payroll_earnings_closed_insert",
       "trg_payroll_period_closed_row_immutable",
-      "trg_payroll_period_closed_no_delete"
+      "trg_payroll_period_closed_no_delete",
+      "trg_payroll_period_close_requires_deputy_approval",
+      "trg_payroll_period_approval_no_update",
+      "trg_approved_deduction_no_insert",
+      "trg_approved_roster_manifest_no_update",
+      "trg_approved_roster_manifest_no_delete",
+      "trg_payroll_roster_manifest_no_reinsert",
+      "trg_approved_earning_no_update",
+      "trg_approved_earning_no_delete",
+      "trg_approved_final_pay_no_update",
+      "trg_approved_final_pay_no_delete",
+      "trg_approved_bonus_no_update",
+      "trg_approved_bonus_no_delete"
     ];
     for (const name of requiredTriggers) {
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();
