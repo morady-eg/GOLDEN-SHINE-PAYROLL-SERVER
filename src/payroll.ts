@@ -111,8 +111,8 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
    env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
    ...snapshots.map(x=>{
     const snapshot=JSON.stringify({month_key:period.month_key,salary_history_id:x.salary_history_id,monthly_salary_piasters:x.base_salary_piasters,weekly_rest_schedule:weeklyRestByEmployee.get(x.employee_id),calculation_version:"salary-snapshot-v1",proration:"none",terminated_at:x.terminated_at});
-    return env.DB.prepare("INSERT INTO payroll_period_employees(id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id) VALUES(?,?,?,?,?,?,?,?)")
-     .bind(x.id,periodId,x.employee_id,x.base_salary_piasters,snapshot,x.salary_history_id,actor.userId,requestId);
+    return env.DB.prepare("INSERT INTO payroll_period_employees(id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,termination_date_snapshot,salary_source_version,created_by_user_id,request_id) VALUES(?,?,?,?,?,?,?,?,?)")
+     .bind(x.id,periodId,x.employee_id,x.base_salary_piasters,snapshot,x.terminated_at,x.salary_history_id,actor.userId,requestId);
    }),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ];
