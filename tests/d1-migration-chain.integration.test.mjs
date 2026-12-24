@@ -46,6 +46,12 @@ test("all repository migrations apply in order to a clean local D1 database", as
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").bind(name).first();
       assert.ok(row, "Missing table after migrations: " + name);
     }
+    const sessionIndex = await db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_sessions_one_active_per_device'").first();
+    assert.ok(sessionIndex, "Missing one-active-session-per-device index");
+    assert.match(sessionIndex.sql, /UNIQUE INDEX/i);
+    const finalPayGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_final_pay_insert_guard'").first();
+    assert.ok(finalPayGuard, "Missing final-pay source guard");
+    assert.match(finalPayGuard.sql, /NEW\\.base_pay_piasters-prior_requested/);
     const removedDisbursementTable = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='payroll_manual_disbursements'").first();
     assert.equal(removedDisbursementTable, null, "Payroll must not track post-close employee payment/receipt");
     const requiredTriggers = [
