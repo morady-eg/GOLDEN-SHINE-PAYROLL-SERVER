@@ -27,7 +27,7 @@ export type PayableDaysResult =
     }
   | {
       ready: false;
-      reason: "INVALID_INPUT" | "PAYROLL_PERIOD_NOT_COMPLETE" | "WEEKLY_REST_SCHEDULE_GAP" | "SHIFT_ASSIGNMENT_GAP" | "SHIFT_WINDOW_NOT_CLOSED" | "ATTENDANCE_REVIEW_REQUIRED";
+      reason: "INVALID_INPUT" | "PAYROLL_PERIOD_NOT_COMPLETE" | "WEEKLY_REST_SCHEDULE_GAP" | "SHIFT_ASSIGNMENT_GAP" | "SHIFT_WINDOW_NOT_CLOSED" | "ATTENDANCE_REVIEW_REQUIRED" | "PAYROLL_31_DAY_MONTH_POLICY_REQUIRED";
       dates: string[];
     };
 
@@ -195,6 +195,11 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
     if (shiftGaps.size) return { ready: false, reason: "SHIFT_ASSIGNMENT_GAP", dates: [...shiftGaps].sort() };
     if (openWindows.size) return { ready: false, reason: "SHIFT_WINDOW_NOT_CLOSED", dates: [...openWindows].sort() };
     if (reviews.size) return { ready: false, reason: "ATTENDANCE_REVIEW_REQUIRED", dates: [...reviews].sort() };
+
+    const daysInMonth = Number(bounds.last.slice(8, 10));
+    if (daysInMonth === 31 && (!fullMonth || absences.size > 0)) {
+      return { ready: false, reason: "PAYROLL_31_DAY_MONTH_POLICY_REQUIRED", dates: [bounds.last] };
+    }
 
     const absenceDates = [...absences].sort();
     const presentDates = [...present].sort();
