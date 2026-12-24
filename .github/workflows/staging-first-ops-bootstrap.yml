@@ -1,0 +1,52 @@
+name: One-time Staging Ops bootstrap
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Create the first Ops account, or approve its first pending device"
+        required: true
+        type: choice
+        options:
+          - create
+          - approve
+      username:
+        description: "Ops username (lowercase letters, numbers, . _ @ -)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-first-ops-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the reviewed Staging bootstrap source
+        uses: actions/checkout@v4
+        with:
+          repository: morady-eg/GOLDEN-SHINE-PAYROLL-SERVER
+          ref: 23df2f3137b3f6f7565eca9eb83160b86c0a4b31
+          path: staging-source
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install pinned repository dependencies
+        run: npm ci --prefix staging-source --ignore-scripts --no-audit --no-fund
+
+      - name: Run the explicitly selected Staging-only bootstrap action
+        working-directory: staging-source
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "6f2a11d2706611a79a1af1d63f9de34e"
+          STAGING_FIRST_OPS_PASSWORD: ${{ secrets.STAGING_FIRST_OPS_PASSWORD }}
+          BOOTSTRAP_MODE: ${{ inputs.mode }}
+          BOOTSTRAP_USERNAME: ${{ inputs.username }}
+        run: node scripts/bootstrap-first-staging-ops-actions.mjs
