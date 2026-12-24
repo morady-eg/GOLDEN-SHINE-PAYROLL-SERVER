@@ -77,6 +77,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_approved_deduction_no_insert",
       "trg_approved_roster_manifest_no_update",
       "trg_approved_roster_manifest_no_delete",
+      "trg_approved_roster_manifest_no_insert",
       "trg_approved_earning_no_update",
       "trg_approved_earning_no_delete",
       "trg_approved_final_pay_no_update",
