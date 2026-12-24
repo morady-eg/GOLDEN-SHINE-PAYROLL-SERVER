@@ -606,7 +606,7 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
   const statements=[
    env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
    ...(deductionResult.results||[]).filter(x=>x.status==="approved").map(x=>env.DB.prepare(`UPDATE deduction_ledger
-    SET status='applied',last_actor_user_id=?,last_request_id=?,decision_reason=NULL,updated_at=?
+    SET status='applied',last_actor_user_id=?,last_request_id=?,updated_at=?
     WHERE id=? AND payroll_period_id=? AND payroll_period_employee_id=? AND status='approved'`)
     .bind(actor.userId,requestId,createdAt,x.id,periodId,x.payroll_period_employee_id)),
    ...snapshots.map(x=>env.DB.prepare(`INSERT INTO payroll_final_pay_snapshots(
