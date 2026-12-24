@@ -77,7 +77,7 @@ INSERT INTO employees(id,employee_code,full_name,job_id,site_id)
 VALUES('supemp','S1','Supervisor','job','site');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('sup_user','supervisor','x','x','general_supervisor','supemp',1);
-UPDATE employees SET supervisor_employee_id='supemp' WHERE id='emp';
+UPDATE employees SET supervisor_employee_id='supemp' WHERE id IN ('emp','cap_emp');
 
 -- Salary source history is ops-only, append-only and strictly chronological.
 INSERT INTO employee_salary_history(
@@ -189,7 +189,7 @@ sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d1','p-cap','pe-cap','cap_emp,'expense','expense','exp-1',7000,'pending_supervisor','employee_user','test-request-0004');
+) VALUES('d1','p-cap','pe-cap','cap_emp,'expense','expense','exp-1',7000,'pending_supervisor','cap_employee_user','test-request-0004');
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "7000" "pending reservation consumes cap"
 expect_fail "EXPENSE_LEDGER_SOURCE_MISMATCH" "
@@ -209,13 +209,13 @@ sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('unique-penalty','p-cap','pe-cap','cap_emp,'penalty','penalty','unique-penalty-source',1,'pending_supervisor','employee_user','unique-penalty-create-0001');
+) VALUES('unique-penalty','p-cap','pe-cap','cap_emp,'penalty','penalty','unique-penalty-source',1,'pending_supervisor','cap_employee_user','unique-penalty-create-0001');
 "
 expect_fail "UNIQUE constraint failed" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('duplicate','p-cap','pe-cap','cap_emp,'penalty','penalty','unique-penalty-source',1,'pending_supervisor','employee_user','unique-penalty-create-0002');
+) VALUES('duplicate','p-cap','pe-cap','cap_emp,'penalty','penalty','unique-penalty-source',1,'pending_supervisor','cap_employee_user','unique-penalty-create-0002');
 "
 
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d1-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
@@ -266,7 +266,7 @@ sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d2','p-cap','pe-cap','cap_emp,'penalty','penalty','pen-2',2999,'pending_supervisor','employee_user','test-request-0007');
+) VALUES('d2','p-cap','pe-cap','cap_emp,'penalty','penalty','pen-2',2999,'pending_supervisor','cap_employee_user','test-request-0007');
 "
 expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
 INSERT INTO deduction_ledger(
@@ -280,7 +280,7 @@ sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d4','p-cap','pe-cap','cap_emp,'penalty','penalty','pen-4',2999,'pending_supervisor','employee_user','test-request-0009');
+) VALUES('d4','p-cap','pe-cap','cap_emp,'penalty','penalty','pen-4',2999,'pending_supervisor','cap_employee_user','test-request-0009');
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "10000" "rejected reservation released; applied and pending remain counted"
 
