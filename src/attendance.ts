@@ -31,7 +31,7 @@ async function assignmentForDate(env:Env,employeeId:string,workDate:string){
  return env.DB.prepare(`SELECT a.shift_id,a.site_id_snapshot AS site_id,a.timezone_snapshot AS timezone,a.effective_from,COALESCE(cl.effective_to,a.effective_to) AS effective_to,
  a.shift_code_snapshot AS code,a.shift_name_snapshot AS name,
  a.start_time_snapshot AS start_time,a.end_time_snapshot AS end_time,
- a.grace_minutes_snapshot AS grace_minutes,
+ 15 AS grace_minutes, -- Company-wide payroll grace period; shift-specific values do not override it.
  s.latitude,s.longitude,s.geofence_radius_m
  FROM employee_shift_assignments a
  JOIN sites s ON s.id=a.site_id_snapshot
