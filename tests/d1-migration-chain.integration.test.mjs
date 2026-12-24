@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Miniflare } from "miniflare";
+import { listGeneralSupervisorAssignments, mutateGeneralSupervisorAssignment } from "../src/supervisor-assignments.ts";
 
 const mf = new Miniflare({ workers: [{ config: {
   name: "migration-chain-d1-integration",
@@ -105,4 +106,30 @@ test("general supervisors are site-independent and see only explicit cross-site 
   const revoked = await db.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1")
     .bind(uid(2), uid(30)).first();
   assert.equal(revoked, null, "removing an assignment must revoke scope immediately");
+
+  const opsSession = { userId: uid(1), role: "ops_manager", employeeId: null, mustChangePassword: false, tokenVersion: 1 };
+  const gsSession = { userId: uid(2), role: "general_supervisor", employeeId: null, mustChangePassword: false, tokenVersion: 1 };
+  const denied = await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "assign", supervisor_user_id: uid(2), employee_id: uid(32) })
+  }), env, gsSession);
+  assert.equal(denied.status, 403, "GS cannot assign or remove employees");
+
+  const created = await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "assign", supervisor_user_id: uid(2), employee_id: uid(32) })
+  }), env, opsSession);
+  assert.equal(created.status, 201);
+  const auditCreated = await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='general_supervisor.assignment.created' AND actor_user_id=?").bind(uid(1)).first();
+  assert.equal(auditCreated.n, 1, "Ops assignment creation must be audited");
+
+  const removed = await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "remove", supervisor_user_id: uid(2), employee_id: uid(32) })
+  }), env, opsSession);
+  assert.equal(removed.status, 200);
+  const auditRemoved = await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='general_supervisor.assignment.removed' AND actor_user_id=?").bind(uid(1)).first();
+  assert.equal(auditRemoved.n, 1, "Ops assignment removal must be audited");
+  const listed = await listGeneralSupervisorAssignments(env, opsSession);
+  assert.equal(listed.status, 200);
 });
