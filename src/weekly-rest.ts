@@ -30,8 +30,7 @@ export async function requestWeeklyRest(req:Request,env:Env,actor:Session){
  const week=mondayOf(day),id=uuid(),at=now(),requestId=uuid();
  try{
   const result=await env.DB.batch([
-   env.DB.prepare("INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,created_at,updated_at) SELECT ?,?,?,?,?,?,'pending_ops',?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=? AND employment_status='active')").bind(id,employeeId,day,week,actor.userId,actor.role,at,at,employeeId),
-   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"weekly_rest.requested","weekly_rest",id,JSON.stringify({employee_id:employeeId,rest_date:day,week_start:week}),requestId)
+   env.DB.prepare("INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,created_at,updated_at,request_id) SELECT ?,?,?,?,?,?,'pending_ops',?,?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=? AND employment_status='active')").bind(id,employeeId,day,week,actor.userId,actor.role,at,at,requestId,employeeId)
   ]);
   if(!result[0].meta.changes)return json({error:"EMPLOYEE_INACTIVE"},409);
   return json({ok:true,request_id:id,status:"pending_ops",rest_date:day,week_start:week});
@@ -70,8 +69,7 @@ export async function decideWeeklyRest(req:Request,env:Env,actor:Session){
  if(row.rest_date<cairoToday())return json({error:"REST_DATE_PASSED"},409);
  const status=decision==="approve"?"approved":"rejected",at=now(),requestId=uuid();
  const result=await env.DB.batch([
-  env.DB.prepare("UPDATE weekly_rest_requests SET status=?,decision_reason=?,decided_by_user_id=?,decided_at=?,updated_at=? WHERE id=? AND status='pending_ops'").bind(status,reason||null,actor.userId,at,at,id),
-  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"weekly_rest."+decision,"weekly_rest",id,JSON.stringify({status:"pending_ops"}),JSON.stringify({status,reason:reason||null}),requestId)
+  env.DB.prepare("UPDATE weekly_rest_requests SET status=?,decision_reason=?,decided_by_user_id=?,decided_at=?,updated_at=?,decision_request_id=? WHERE id=? AND status='pending_ops'").bind(status,reason||null,actor.userId,at,at,requestId,id)
  ]);
  if(!result[0].meta.changes)return json({error:"CONCURRENT_DECISION"},409);
  return json({ok:true,request_id:id,status});
