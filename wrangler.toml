@@ -1,0 +1,9 @@
+name = "golden-shine-payroll-staging-20261224"
+main = "src/index.ts"
+compatibility_date = "2026-12-24"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "golden-shine-payroll-staging-20261224"
+database_id = "fe5e84a2-9fbf-443c-959b-b69dfabe63e6"
