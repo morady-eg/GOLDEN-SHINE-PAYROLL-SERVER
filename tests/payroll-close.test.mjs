@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { closePayrollPeriod } from "../src/payroll.ts";
+import { closePayrollPeriod } from "../src/payroll-close.ts";
 
 function makeEnv({batchFails=false,periodStatus="open"}={}) {
  const calls=[];
