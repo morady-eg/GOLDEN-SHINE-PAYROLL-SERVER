@@ -69,6 +69,7 @@ test("an approved weekly-rest request and attendance on that date count once",()
 test("a new hire month counts accepted presence plus fixed/approved rest dates",()=>{
   const input=structuredClone(base);
   input.hired_at="2026-01-15";
+  input.rest_schedules=[{effective_from:"2026-01-15",day_of_week:5}];
   input.attendance=[];
   acceptedForWorkingDays(input,"2026-01-15","2026-01-31");
   const result=derivePayableDays(input);
@@ -99,9 +100,32 @@ test("a missing shift assignment blocks absence inference",()=>{
 
 test("an incomplete payroll month cannot be calculated",()=>{
   const input=structuredClone(base);
-  input.now_iso="2026-01-31T23:59:00Z";
+  input.now_iso="2026-01-31T20:00:00Z";
   const result=derivePayableDays(input);
   assert.deepEqual(result,{ready:false,reason:"PAYROLL_PERIOD_NOT_COMPLETE",dates:[]});
+});
+
+
+test("a missing punch becomes an absence only after the shift window closes",()=>{
+  const input=structuredClone(base);
+  acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
+  input.attendance=input.attendance.filter(x=>x.work_date!=="2026-01-05");
+  const result=derivePayableDays(input);
+  assert.equal(result.ready,true);
+  if(result.ready) {
+    assert.equal(result.payable_days,29);
+    assert.deepEqual(result.absence_dates,["2026-01-05"]);
+  }
+});
+
+test("an overnight shift remains open until six hours after its next-day end",()=>{
+  const input=structuredClone(base);
+  input.shift_assignments=[{effective_from:"2025-01-01",effective_to:null,start_time:"22:00",end_time:"06:00"}];
+  input.now_iso="2026-02-01T03:00:00Z";
+  acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
+  input.attendance=input.attendance.filter(x=>x.work_date!=="2026-01-31");
+  const result=derivePayableDays(input);
+  assert.deepEqual(result,{ready:false,reason:"SHIFT_WINDOW_NOT_CLOSED",dates:["2026-01-31"]});
 });
 
 test("an approved rest day overlapping fixed rest is paid once",()=>{
