@@ -75,12 +75,14 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
  const rows=await env.DB.prepare(`SELECT e.id AS employee_id,e.hired_at AS hired_at,
   (SELECT h.id FROM employee_salary_history h WHERE h.employee_id=e.id AND h.effective_from<=? ORDER BY h.effective_from DESC LIMIT 1) AS salary_history_id,
   (SELECT h.monthly_salary_piasters FROM employee_salary_history h WHERE h.employee_id=e.id AND h.effective_from<=? ORDER BY h.effective_from DESC LIMIT 1) AS monthly_salary_piasters,
-  EXISTS(SELECT 1 FROM employee_salary_history mid WHERE mid.employee_id=e.id AND mid.effective_from>? AND mid.effective_from<=?) AS has_midmonth_change,
+  EXISTS(SELECT 1 FROM employee_salary_history mid WHERE mid.employee_id=e.id AND mid.effective_from>? AND mid.effective_from<=?
+   AND NOT(mid.effective_from=substr(e.hired_at,1,10)
+    AND NOT EXISTS(SELECT 1 FROM employee_salary_history earlier WHERE earlier.employee_id=e.id AND earlier.effective_from<mid.effective_from))) AS has_midmonth_change,
   EXISTS(SELECT 1 FROM payroll_period_employees pe WHERE pe.payroll_period_id=? AND pe.employee_id=e.id) AS has_snapshot
-  FROM employees e WHERE e.id IN (${placeholders})`).bind(firstDay,firstDay,firstDay,lastDay,periodId,...sortedIds).all<SalarySourceRow>();
+  FROM employees e WHERE e.id IN (${placeholders})`).bind(lastDay,lastDay,firstDay,lastDay,periodId,...sortedIds).all<SalarySourceRow>();
  if((rows.results||[]).length!==sortedIds.length)return json({error:"EMPLOYEE_NOT_FOUND"},404);
  const sources=rows.results||[];
- if(sources.some(x=>x.hired_at!==null&&x.hired_at>lastDay))return json({error:"EMPLOYEE_NOT_ELIGIBLE_FOR_PERIOD"},409);
+ if(sources.some(x=>x.hired_at!==null&&x.hired_at.slice(0,10)>lastDay))return json({error:"EMPLOYEE_NOT_ELIGIBLE_FOR_PERIOD"},409);
  if(sources.some(x=>x.has_midmonth_change===1))return json({error:"PAYROLL_SALARY_PRORATION_RULE_REQUIRED"},409);
  if(sources.some(x=>!x.salary_history_id||!Number.isSafeInteger(x.monthly_salary_piasters)||Number(x.monthly_salary_piasters)<1))return json({error:"SALARY_HISTORY_NOT_FOUND"},409);
  if(sources.some(x=>x.has_snapshot===1))return json({error:"PAYROLL_SNAPSHOT_ALREADY_EXISTS"},409);
