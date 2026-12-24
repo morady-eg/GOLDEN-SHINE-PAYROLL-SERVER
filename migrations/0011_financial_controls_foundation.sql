@@ -37,7 +37,6 @@ CREATE TABLE IF NOT EXISTS deduction_ledger (
  employee_id TEXT NOT NULL,
  category TEXT NOT NULL CHECK(category IN ('expense','penalty','lateness')),
  source_type TEXT NOT NULL CHECK(source_type IN ('expense','penalty','attendance')),
- CHECK((category='expense' AND source_type='expense') OR (category='penalty' AND source_type='penalty') OR (category='lateness' AND source_type='attendance')),
  source_id TEXT NOT NULL,
  amount_piasters INTEGER NOT NULL CHECK(typeof(amount_piasters)='integer' AND amount_piasters>0),
  status TEXT NOT NULL CHECK(status IN ('pending_supervisor','pending_ops','approved','applied','rejected','cancelled')),
@@ -46,7 +45,8 @@ CREATE TABLE IF NOT EXISTS deduction_ledger (
  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  FOREIGN KEY(payroll_period_employee_id,employee_id,payroll_period_id)
   REFERENCES payroll_period_employees(id,employee_id,payroll_period_id) ON UPDATE RESTRICT ON DELETE RESTRICT,
- UNIQUE(source_type,source_id,category)
+ UNIQUE(source_type,source_id,category),
+ CHECK((category='expense' AND source_type='expense') OR (category='penalty' AND source_type='penalty') OR (category='lateness' AND source_type='attendance'))
 );
 CREATE INDEX IF NOT EXISTS idx_deduction_cap
  ON deduction_ledger(payroll_period_employee_id,status);
