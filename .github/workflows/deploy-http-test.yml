@@ -1,0 +1,75 @@
+name: Deploy Isolated HTTP Test Worker
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/deploy-http-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: golden-shine-payroll-http-test-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-http-test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run payroll and authorization tests
+        run: npm run test:payroll-days
+
+      - name: Run local D1 integration tests
+        run: npm run test:d1
+
+      - name: Create isolated Wrangler config
+        shell: bash
+        run: |
+          cat > wrangler.http-test.toml <<'EOF'
+          name = "golden-shine-payroll-http-test-20261224"
+          main = "src/index.ts"
+          compatibility_date = "2026-12-24"
+          workers_dev = true
+
+          [[d1_databases]]
+          binding = "DB"
+          database_name = "golden-shine-payroll-test-20261224-2"
+          database_id = "8c826ac1-5fe6-4e30-85e4-c194c61e79d1"
+          EOF
+          cat wrangler.http-test.toml
+
+      - name: Deploy isolated HTTP test Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "6f2a11d2706611a79a1af1d63f9de34e"
+        run: npx --yes wrangler@4.177.0 deploy --config wrangler.http-test.toml
+
+      - name: Verify test Worker health
+        run: |
+          URL="https://golden-shine-payroll-http-test-20261224.morady-eg.workers.dev/health"
+          for attempt in 1 2 3 4 5; do
+            if curl --fail --silent --show-error "$URL"; then
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1
