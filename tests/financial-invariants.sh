@@ -525,8 +525,8 @@ VALUES('assign-gm','cap_emp','shift-1','2099-01-01',NULL,'gm_user','DAY','Day sh
 
 # Persist an immutable, source-linked day calculation before closing this test period.
 sql "
-INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,status)
-VALUES('calc-att','emp','2026-02-10','shift-1','10:00','18:00',30,'site','accepted');
+INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,status,late_minutes)
+VALUES('calc-att','emp','2026-02-10','shift-1','10:00','18:00',15,'site','accepted',1);
 INSERT INTO payroll_calculation_locks(payroll_period_employee_id,payroll_period_id,employee_id,status,lease_until_ms,actor_user_id,request_id)
 VALUES('pe2','p2','emp','processing',CAST(strftime('%s','now') AS INTEGER)*1000+60000,'ops','payroll-calc-pe2-0001');
 INSERT INTO payroll_day_calculations(
@@ -534,13 +534,27 @@ INSERT INTO payroll_day_calculations(
  source_hash,source_snapshot_json,calculation_version,created_by_user_id,request_id
 ) VALUES(
  'calc-pe2','p2','pe2','emp',30,0,12000,lower(printf('%064d',0)),
- json_object('employee_id','emp','month_key','2026-02','salary_history_id','salary-2','payable_days',30,'absence_days',0,'base_pay_piasters',12000,'monthly_salary_piasters',12000,'derivation',json_object('absence_dates',json_array(),'excluded_calendar_dates',json_array())),
+ json_object('employee_id','emp','month_key','2026-02','salary_history_id','salary-2','payable_days',30,'absence_days',0,'base_pay_piasters',12000,'monthly_salary_piasters',12000,
+  'attendance',json_array(json_object('id','calc-att','status','accepted','late_minutes',1,'grace_minutes_snapshot',15)),
+  'lateness_reservation',json_object('status','ready','chargeable_late_minutes',16,'deduction_piasters','13'),
+  'derivation',json_object('absence_dates',json_array(),'excluded_calendar_dates',json_array())),
  'payable-days-v3','ops','payroll-calc-pe2-0001'
 );
+INSERT INTO payroll_lateness_reservations(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,payroll_day_calculation_id,status,
+ chargeable_late_minutes,amount_piasters,blocker_code,source_hash,created_by_user_id,request_id
+) VALUES('late-res-pe2','p2','pe2','emp','calc-pe2','ready',16,13,NULL,lower(printf('%064d',0)),'ops','late-reserve-pe2-0001');
 UPDATE payroll_calculation_locks SET status='completed',lease_until_ms=0,updated_at=CURRENT_TIMESTAMP
 WHERE payroll_period_employee_id='pe2' AND request_id='payroll-calc-pe2-0001';
 "
 expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "UPDATE attendance_days SET status='rejected' WHERE id='calc-att';"
+add_expense_source 'expense-late-cap' 'pe2' 'emp' 11987 'employee_user' 'expense-late-cap-0001'
+expect_fail "DEDUCTION_CAP_OR_LATENESS_RESERVATION_OR_PERIOD_CLOSED" "
+INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id)
+VALUES('expense-late-cap-ledger','p2','pe2','emp','expense','expense','expense-late-cap',11987,'pending_supervisor','employee_user','expense-late-cap-0001');
+"
+expect_fail "PAYROLL_LATENESS_RESERVATION_IMMUTABLE" "UPDATE payroll_lateness_reservations SET amount_piasters=0 WHERE id='late-res-pe2';"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_lateness_reservations' AND target_id='late-res-pe2';" "1" "lateness reservation is audited"
 expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "
 INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status)
 VALUES('rest-after-calc','emp','2026-02-11','2026-02-09','employee_user','employee','pending_ops');
@@ -552,7 +566,10 @@ VALUES('assign-emp-feb','emp','2026-02-15','ops','close-after-calc-0001');
 expect_fail "PAYROLL_ROSTER_COVERAGE_INCOMPLETE" "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p1-0002' WHERE id='p1';"
 expect_fail "PAYROLL_APPROVED_DEDUCTIONS_NOT_APPLIED" "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-approved-0001' WHERE id='p2';"
 sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='apply-d7-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d7';"
-sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0002' WHERE id='p2';"
+expect_fail "PAYROLL_FINAL_PAY_ENGINE_NOT_IMPLEMENTED" "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0002' WHERE id='p2';"
+# Simulate the later final-pay result gate being satisfied only for the legacy
+# closed-period immutability test below; production keeps this fail-closed trigger.
+sql "DROP TRIGGER trg_payroll_period_close_requires_final_pay_engine; UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-test-0001' WHERE id='p2';"
 expect_fail "SALARY_HISTORY_PERIOD_IMMUTABLE" "
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('salary-rewrite-closed','emp','2026-02-15',13000,'ops','salary-rewrite-closed-0001');
