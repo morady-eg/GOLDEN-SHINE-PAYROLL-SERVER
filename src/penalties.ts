@@ -1,5 +1,5 @@
 import type { Env, Session } from "./identity";
-import { loadPermissions } from "./authorization";
+import { loadPermissions, isSelfApproval } from "./authorization";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -48,7 +48,7 @@ export async function createPenalty(req:Request,env:Env,actor:Session):Promise<R
  WHERE p.month_key=? AND p.status='open'
   AND e.id=? AND e.employment_status='active' AND e.hired_at IS NOT NULL
   AND ? >= substr(e.hired_at,1,10)
-  AND supervisor.employment_status='active' AND e.site_id=supervisor.site_id
+  AND supervisor.employment_status='active'
   AND r.effective_from<=? AND (r.effective_to IS NULL OR r.effective_to>?)
   AND NOT EXISTS(SELECT 1 FROM penalty_rules newer WHERE newer.rule_code=r.rule_code AND newer.effective_from>r.effective_from AND newer.effective_from<=?)
  LIMIT 1`).bind(actor.userId,ruleId,monthKey,employeeId,incidentDate,incidentDate,incidentDate,incidentDate).first<ProposalTarget>();
@@ -91,8 +91,8 @@ export async function listPenalties(url:URL,env:Env,actor:Session):Promise<Respo
  const binds:(string|number)[]=[actor.role,month,month,status,status];
  if(actor.role==="general_supervisor"){
   if(!actor.employeeId)return json({penalties:[]});
-  sql+=" AND e.supervisor_employee_id=? AND e.site_id=(SELECT site_id FROM employees WHERE id=? AND employment_status='active')";
-  binds.push(actor.employeeId,actor.employeeId);
+  sql+=" AND e.supervisor_employee_id=?";
+  binds.push(actor.employeeId);
  }
  sql+=" ORDER BY d.created_at DESC,d.id DESC LIMIT ?";
  binds.push(limitRaw);
@@ -105,10 +105,10 @@ export async function decidePenalty(req:Request,env:Env,actor:Session):Promise<R
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.deduction_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["approve","reject","cancel"].includes(String(decision))||reason.length>500||(decision!=="approve"&&reason.length<3))return json({error:"INVALID_REQUEST"},400);
- const row=await env.DB.prepare("SELECT id,status,created_by_user_id FROM deduction_ledger WHERE id=? AND category='penalty'").bind(id).first<{id:string;status:string;created_by_user_id:string}>();
+ const row=await env.DB.prepare("SELECT id,employee_id,status,created_by_user_id FROM deduction_ledger WHERE id=? AND category='penalty'").bind(id).first<{id:string;employee_id:string;status:string;created_by_user_id:string}>();
  if(!row)return json({error:"NOT_FOUND"},404);
  if(row.status!=="pending_ops")return json({error:"INVALID_STATE"},409);
- if(row.created_by_user_id===actor.userId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
+ if(isSelfApproval(actor,row.employee_id,row.created_by_user_id))return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  const next=decision==="approve"?"approved":decision==="reject"?"rejected":"cancelled";
  const requestId=uuid(),at=now();
  try{

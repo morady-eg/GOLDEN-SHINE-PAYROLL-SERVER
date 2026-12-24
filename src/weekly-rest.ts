@@ -1,5 +1,5 @@
 import type { Env, Session } from "./identity";
-import { loadPermissions } from "./authorization";
+import { loadPermissions, isSelfApproval } from "./authorization";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -23,7 +23,7 @@ export async function requestWeeklyRest(req:Request,env:Env,actor:Session){
   employeeId=actor.employeeId;
  }else if(actor.role==="general_supervisor"){
   if(!actor.employeeId||!idOk(target))return json({error:"INVALID_EMPLOYEE"},400);
-  const direct=await env.DB.prepare("SELECT 1 FROM employees e JOIN employees s ON s.id=e.supervisor_employee_id WHERE e.id=? AND e.employment_status='active' AND s.id=? AND s.employment_status='active' AND e.site_id=s.site_id").bind(target,actor.employeeId).first();
+  const direct=await env.DB.prepare("SELECT 1 FROM employees e JOIN employees s ON s.id=e.supervisor_employee_id WHERE e.id=? AND e.employment_status='active' AND s.id=? AND s.employment_status='active'").bind(target,actor.employeeId).first();
   if(!direct)return json({error:"FORBIDDEN"},403);
   employeeId=target;
  }else return json({error:"FORBIDDEN"},403);
@@ -51,8 +51,8 @@ export async function listWeeklyRest(url:URL,env:Env,actor:Session){
  let scope="",binds:(string|number)[]=[from,to];
  if(actor.role==="general_supervisor"){
   if(!actor.employeeId)return json({requests:[]});
-  scope=" AND e.site_id=(SELECT site_id FROM employees WHERE id=? AND employment_status='active') AND (e.id=? OR e.supervisor_employee_id=?)";
-  binds.push(actor.employeeId,actor.employeeId,actor.employeeId);
+  scope=" AND (e.id=? OR e.supervisor_employee_id=?)";
+  binds.push(actor.employeeId,actor.employeeId);
  }else if(!["ops_manager","gm","deputy_accounts"].includes(actor.role))return json({error:"FORBIDDEN"},403);
  const r=await env.DB.prepare("SELECT w.id,w.employee_id,e.employee_code,e.full_name,w.rest_date,w.week_start,w.status,w.decision_reason,w.created_at,w.decided_at FROM weekly_rest_requests w JOIN employees e ON e.id=w.employee_id WHERE w.rest_date BETWEEN ? AND ?"+scope+" ORDER BY w.rest_date DESC,e.employee_code LIMIT 1000").bind(...binds).all();
  return json({requests:r.results||[]});
@@ -66,7 +66,7 @@ export async function decideWeeklyRest(req:Request,env:Env,actor:Session){
  const row=await env.DB.prepare("SELECT id,employee_id,requested_by_user_id,status,rest_date,week_start FROM weekly_rest_requests WHERE id=?").bind(id).first<{id:string;employee_id:string;requested_by_user_id:string;status:string;rest_date:string;week_start:string}>();
  if(!row)return json({error:"NOT_FOUND"},404);
  if(row.status!=="pending_ops")return json({error:"INVALID_STATE"},409);
- if(row.requested_by_user_id===actor.userId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
+ if(isSelfApproval(actor,row.employee_id,row.requested_by_user_id))return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  if(row.rest_date<cairoToday())return json({error:"REST_DATE_PASSED"},409);
  const status=decision==="approve"?"approved":"rejected",at=now(),requestId=uuid();
  const result=await env.DB.batch([

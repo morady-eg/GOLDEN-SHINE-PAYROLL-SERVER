@@ -8,6 +8,7 @@
     "check": "npm run typecheck",
     "worker:dry-run": "wrangler deploy --dry-run --outdir=dist",
     "test:payroll-days": "node --experimental-strip-types --test tests/payroll-days.test.mjs tests/payroll-lateness.test.mjs tests/payroll-lateness-money.test.mjs tests/authorization.test.mjs tests/payroll-final-pay.test.mjs tests/payroll-close.test.mjs",
+    "test:supervisor-scope": "node --experimental-strip-types --test tests/attendance-review-site-scope.test.mjs tests/d1-supervisor-reporting-scope.integration.test.mjs",
     "test:d1": "node --experimental-strip-types --test tests/d1-runtime.integration.test.mjs tests/d1-final-pay.integration.test.mjs tests/d1-migration-chain.integration.test.mjs"
   },
   "devDependencies": {
