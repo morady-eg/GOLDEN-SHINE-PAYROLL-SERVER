@@ -111,6 +111,7 @@ DROP TRIGGER IF EXISTS trg_payroll_period_close_requires_final_pay_engine;
 CREATE TRIGGER trg_payroll_period_close_requires_final_pay_engine
 BEFORE UPDATE OF status ON payroll_periods
 WHEN NEW.status='closed'
+ AND NEW.close_request_id IS NOT NULL
  AND EXISTS(SELECT 1 FROM payroll_period_roster r
   LEFT JOIN payroll_period_employees pe ON pe.payroll_period_id=r.payroll_period_id AND pe.employee_id=r.employee_id
   LEFT JOIN payroll_final_pay_snapshots f ON f.payroll_period_employee_id=pe.id
