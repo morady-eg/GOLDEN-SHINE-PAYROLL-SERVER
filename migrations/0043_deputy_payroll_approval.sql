@@ -27,6 +27,7 @@ WHEN NOT EXISTS(SELECT 1 FROM payroll_periods p WHERE p.id=NEW.payroll_period_id
     <>(SELECT roster_employee_count FROM payroll_period_roster_manifests WHERE payroll_period_id=NEW.payroll_period_id)
  OR EXISTS(SELECT 1 FROM deduction_ledger d WHERE d.payroll_period_id=NEW.payroll_period_id AND d.status IN ('pending_supervisor','pending_ops','approved'))
  OR EXISTS(SELECT 1 FROM extra_shift_requests x WHERE x.payroll_period_id=NEW.payroll_period_id AND x.status IN ('pending_gs','pending_ops'))
+ OR EXISTS(SELECT 1 FROM extra_shift_requests x WHERE x.payroll_period_id=NEW.payroll_period_id AND x.status IN ('pending_gs','pending_ops'))
  OR EXISTS(
    SELECT 1 FROM payroll_period_roster r
    LEFT JOIN payroll_period_employees pe ON pe.payroll_period_id=r.payroll_period_id AND pe.employee_id=r.employee_id
