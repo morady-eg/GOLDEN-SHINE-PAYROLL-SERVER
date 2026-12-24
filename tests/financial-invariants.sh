@@ -720,7 +720,7 @@ VALUES('bonus-gm','p1','pe1','emp',2500,'Unauthorized bonus','gm_user','bonus-gm
 expect_fail "BONUS_AWARD_IMMUTABLE" "UPDATE bonus_awards SET amount_piasters=1 WHERE id='bonus-1';"
 expect_fail "PAYROLL_EARNINGS_IMMUTABLE" "UPDATE payroll_earnings SET amount_piasters=1 WHERE earning_type='bonus' AND source_id='bonus-1';"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_earnings' AND target_id IN (SELECT id FROM payroll_earnings WHERE source_id IN ('app-req-employee','app-req-gs','bonus-1'));" "3" "application and bonus earnings are audited"
-assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='extra_shift_requests' AND target_id IN ('app-req-employee','app-req-gs');" "4" "application creation, GS confirmation and Ops decisions are audited"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='extra_shift_requests' AND target_id IN ('app-req-employee','app-req-gs');" "5" "application creation, GS confirmation and Ops decisions are audited"
 
 
 if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
