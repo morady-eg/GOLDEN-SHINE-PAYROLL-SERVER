@@ -42,8 +42,16 @@ export function calculateFinalPay(input: {
     ...item,
     amount: piastres(item.amount_piasters),
   }));
+  if (earnings.some(x => !["extra_shift", "bonus"].includes(x.earning_type)) ||
+      deductions.some(x => !["penalty", "lateness", "expense"].includes(x.category))) {
+    throw new Error("INVALID_FINAL_PAY_SOURCE_TYPE");
+  }
+  const earningKeys = earnings.map(x => `${x.earning_type}:${x.source_id}`);
+  const deductionKeys = deductions.map(x => `${x.source_type}:${x.source_id}`);
   if (new Set(earnings.map(x => x.id)).size !== earnings.length ||
-      new Set(deductions.map(x => x.id)).size !== deductions.length) {
+      new Set(deductions.map(x => x.id)).size !== deductions.length ||
+      new Set(earningKeys).size !== earningKeys.length ||
+      new Set(deductionKeys).size !== deductionKeys.length) {
     throw new Error("DUPLICATE_FINAL_PAY_SOURCE");
   }
   const earningTotal = earnings.reduce((sum, item) => sum + item.amount, 0n);
