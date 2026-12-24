@@ -114,6 +114,14 @@ VALUES('new_hire_emp','E-NEW','New Hire Snapshot Test','job','site','2026-05-15'
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('new-hire-salary','new_hire_emp','2026-05-15',9000,'ops','new-hire-salary-create-0001');
 
+-- Weekly rest schedule history for employees with payroll snapshots.
+INSERT INTO employee_weekly_rest_schedules(id,employee_id,day_of_week,effective_from,created_by_user_id,request_id) VALUES
+ ('rest-emp','emp',5,'2025-12-01','ops','rest-emp-create-0001'),
+ ('rest-cap','cap_emp',5,'2026-03-01','ops','rest-cap-create-0001'),
+ ('rest-report','report_emp',5,'2025-12-01','ops','rest-report-create-0001'),
+ ('rest-mid','mid_emp',5,'2026-01-01','ops','rest-mid-create-0001'),
+ ('rest-new-hire','new_hire_emp',5,'2026-05-15','ops','rest-new-hire-create-0001');
+
 INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
 VALUES('p1','2026-01','ops','period-create-p1-0001');
 INSERT INTO payroll_period_employees(
@@ -492,6 +500,31 @@ expect_fail "PAYROLL_SNAPSHOT_OPS_REQUEST_OR_OPEN_PERIOD_REQUIRED" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe3','p2','emp',5000,'{}','salary-v1','ops','snapshot-pe3-closed-0001');
+"
+
+# Weekly rest schedules are append-only, audited and cannot rewrite payroll snapshots.
+assert_eq "SELECT COUNT(*) FROM employee_weekly_rest_schedules;" "5" "weekly rest schedules seeded for payroll employees"
+expect_fail "WEEKLY_REST_SCHEDULE_IMMUTABLE" "UPDATE employee_weekly_rest_schedules SET day_of_week=1 WHERE id='rest-emp';"
+expect_fail "WEEKLY_REST_SCHEDULE_IMMUTABLE" "DELETE FROM employee_weekly_rest_schedules WHERE id='rest-emp';"
+expect_fail "WEEKLY_REST_SCHEDULE_ACTOR_DATE_OR_HISTORY_INVALID" "
+INSERT INTO employee_weekly_rest_schedules(id,employee_id,day_of_week,effective_from,created_by_user_id,request_id)
+VALUES('rest-rewrite','emp',1,'2026-01-15','ops','rest-rewrite-0001');
+"
+sql "INSERT INTO employee_weekly_rest_schedules(id,employee_id,day_of_week,effective_from,created_by_user_id,request_id) VALUES('rest-future','emp',0,'2099-01-01','ops','rest-future-0001');"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='employee_weekly_rest_schedule';" "6" "weekly rest schedule changes are audited"
+expect_fail "WEEKLY_REST_SCHEDULE_IMMUTABLE" "UPDATE employee_weekly_rest_schedules SET effective_from='2099-01-02' WHERE id='rest-future';"
+
+# Payroll snapshots fail closed when no weekly rest schedule covers the first eligible day.
+sql "
+INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
+VALUES('salary-hire-test','hire_test_emp','2025-12-01',10000,'ops','salary-hire-test-0001');
+INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
+VALUES('p-no-rest','2026-07','ops','period-create-no-rest-0001');
+"
+expect_fail "PAYROLL_WEEKLY_REST_SCHEDULE_REQUIRED" "
+INSERT INTO payroll_period_employees(
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
+) VALUES('pe-no-rest','p-no-rest','hire_test_emp',10000,'{\\\"month_key\\\":\\\"2026-07\\\",\\\"salary_history_id\\\":\\\"salary-hire-test\\\",\\\"monthly_salary_piasters\\\":10000,\\\"calculation_version\\\":\\\"salary-snapshot-v1\\\",\\\"proration\\\":\\\"none\\\"}','salary-hire-test','ops','snapshot-no-rest-0001');
 "
 
 # Exercise the exact TypeScript base-pay implementation (integer piastres, 30-day month, half-up once).
