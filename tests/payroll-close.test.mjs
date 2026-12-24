@@ -78,7 +78,7 @@ test("does not attempt to close an already closed period",async()=>{
  assert.equal(calls.length,0);
 });
 
-test("rejects non-Ops actors before touching the database",async()=>{
+test("rejects deputy_accounts from closing before touching the database",async()=>{
  const {env,calls}=makeEnv();
  const response=await closePayrollPeriod(request(),env,{...actor,role:"deputy_accounts"});
  assert.equal(response.status,403);
