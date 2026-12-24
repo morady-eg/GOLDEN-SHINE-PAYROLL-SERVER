@@ -80,6 +80,8 @@ The following commits were pushed only to `review/identity-authorization-hardeni
 - `ff4def2`, `12b88dd`, `ba5611d`: add legacy-assignment backfill test, include it in D1 CI, and make its assertions runtime-portable.
 - `21c4266`: test that the actual user-creation API accepts a GS account with a null employee link and audits its creation.
 - `2a50122`, `09ed642`: correct financial invariant expectations for the stricter transition guard and allow normal employee termination.
+- `f1b8df2`, `391de54`: remove employee self-service/punch permissions from GS and add regression assertions.
+- `e6f0d9b`: use an explicit TypeScript import extension so the user-creation API can be imported in the D1 integration test.
 
 ## CI observations
 - Earlier CI attempts exposed and corrected a TypeScript brace error, a Miniflare test-lifecycle issue, and a financial fixture that had not been seeded with explicit assignments.
