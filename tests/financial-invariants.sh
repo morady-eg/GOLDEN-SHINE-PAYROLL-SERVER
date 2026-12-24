@@ -84,13 +84,13 @@ VALUES('report_user','report','x','x','employee','report_emp',1);
 INSERT INTO payroll_periods(id,month_key,created_by_user_id)
 VALUES('p1','2026-01','ops');
 INSERT INTO payroll_period_employees(
- id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
-) VALUES('pe1','p1','emp',10000,'{}','salary-v1');
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
+) VALUES('pe1','p1','emp',10000,'{}','salary-v1','ops','snapshot-pe1-0001');
 "
 sql "
 INSERT INTO payroll_period_employees(
- id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
-) VALUES('pe-report','p1','report_emp',10000,'{}','salary-v1');
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
+) VALUES('pe-report','p1','report_emp',10000,'{}','salary-v1','ops','snapshot-report-0001');
 "
 
 expect_fail "SALARY_HISTORY_OPS_ONLY_OR_NON_MONOTONIC" "
@@ -191,8 +191,8 @@ expect_fail "DEDUCTION_LEDGER_IMMUTABLE" "DELETE FROM deduction_ledger WHERE id=
 sql "
 INSERT INTO payroll_periods(id,month_key,created_by_user_id) VALUES('p3','2026-03','ops');
 INSERT INTO payroll_period_employees(
- id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
-) VALUES('pe3','p3','emp',10000,'{}','salary-v1');
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
+) VALUES('pe3','p3','emp',10000,'{}','salary-v1','ops','snapshot-pe3-0001');
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
@@ -235,6 +235,12 @@ INSERT INTO deduction_ledger(
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe1' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "10000" "rejected reservation released; applied and pending remain counted"
 
 
+expect_fail "PAYROLL_SNAPSHOT_OPS_REQUEST_OR_OPEN_PERIOD_REQUIRED" "
+INSERT INTO payroll_period_employees(
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
+) VALUES('bad-snapshot','p1','emp',999999,'{}','forged','employee_user','snapshot-bad-0001');
+"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_period_employees' AND target_id IN ('pe1','pe-report');" "2" "payroll snapshots are audited with their creating ops actor"
 expect_fail "PAYROLL_SALARY_SNAPSHOT_IMMUTABLE" "UPDATE payroll_period_employees SET base_salary_piasters=1 WHERE id='pe1';"
 expect_fail "PAYROLL_SALARY_SNAPSHOT_IMMUTABLE" "DELETE FROM payroll_period_employees WHERE id='pe1';"
 expect_fail "PAYROLL_PERIOD_IMMUTABLE" "DELETE FROM payroll_periods WHERE id='p1';"
@@ -243,8 +249,8 @@ sql "
 INSERT INTO payroll_periods(id,month_key,created_by_user_id)
 VALUES('p2','2026-02','ops');
 INSERT INTO payroll_period_employees(
- id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
-) VALUES('pe2','p2','emp',5000,'{}','salary-v1');
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
+) VALUES('pe2','p2','emp',5000,'{}','salary-v1','ops','snapshot-pe2-0001');
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
@@ -273,8 +279,8 @@ UPDATE payroll_periods SET status='open',closed_by_user_id=NULL,closed_at=NULL W
 "
 expect_fail "PAYROLL_PERIOD_CLOSED" "
 INSERT INTO payroll_period_employees(
- id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
-) VALUES('pe3','p2','emp',5000,'{}','salary-v1');
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
+) VALUES('pe3','p2','emp',5000,'{}','salary-v1','ops','snapshot-pe3-closed-0001');
 "
 
 if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
