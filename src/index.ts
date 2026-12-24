@@ -1,4 +1,4 @@
-import { login, logout, requireSession, changePassword, listDevices, decideDevice, type Env } from "./identity";
+import { login, logout, requireSession, changePassword, listDevices, decideDevice, bootstrapFirstOps, type Env } from "./identity";
 import { loadPermissions, PERMISSIONS } from "./authorization";
 import { listUsers, createUser, updateUser } from "./users";
 import { listEmployees } from "./employees";
@@ -18,6 +18,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
  try{
   if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"golden-shine-payroll"});
+  if(request.method==="POST"&&url.pathname==="/__staging/bootstrap-ops")return await bootstrapFirstOps(request,env);
   if(request.method==="POST"&&url.pathname==="/auth/login")return await login(request,env);
   if(request.method==="POST"&&url.pathname==="/auth/logout")return await logout(request,env);
   const session=await requireSession(request,env);
