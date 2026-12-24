@@ -27,26 +27,25 @@ before(async () => {
   await db.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT NOT NULL,is_active INTEGER NOT NULL,employee_id TEXT); CREATE TABLE employees(id TEXT PRIMARY KEY); CREATE TABLE payroll_periods(id TEXT PRIMARY KEY,month_key TEXT,status TEXT DEFAULT 'open',created_by_user_id TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,closed_by_user_id TEXT,closed_at TEXT,request_id TEXT,close_request_id TEXT); CREATE TABLE payroll_period_employees(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,payroll_period_id TEXT NOT NULL,UNIQUE(id,employee_id,payroll_period_id)); CREATE TABLE payroll_final_pay_snapshots(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,net_pay_piasters INTEGER NOT NULL); CREATE TABLE idempotency_keys(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,request_hash TEXT NOT NULL,status TEXT NOT NULL,response_json TEXT,completed_at TEXT,UNIQUE(actor_user_id,idempotency_key)); CREATE TABLE user_permission_overrides(user_id TEXT NOT NULL,permission_key TEXT NOT NULL,effect TEXT NOT NULL); CREATE TABLE audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,actor_role TEXT NOT NULL,action TEXT NOT NULL,target_type TEXT NOT NULL,target_id TEXT NOT NULL,before_json TEXT,after_json TEXT,reason TEXT,request_id TEXT NOT NULL);
 `);
 
-  await db.exec(`
-   ALTER TABLE employees ADD COLUMN hired_at TEXT;
-   ALTER TABLE employees ADD COLUMN terminated_at TEXT;
-   ALTER TABLE employees ADD COLUMN employment_status TEXT NOT NULL DEFAULT 'active';
-   CREATE TABLE payroll_period_roster (
+  await db.prepare("ALTER TABLE employees ADD COLUMN hired_at TEXT").run();
+  await db.prepare("ALTER TABLE employees ADD COLUMN terminated_at TEXT").run();
+  await db.prepare("ALTER TABLE employees ADD COLUMN employment_status TEXT NOT NULL DEFAULT 'active'").run();
+  await db.prepare(`CREATE TABLE payroll_period_roster (
     payroll_period_id TEXT NOT NULL REFERENCES payroll_periods(id),
     employee_id TEXT NOT NULL REFERENCES employees(id),
     hired_at_snapshot TEXT NOT NULL,
     terminated_at_snapshot TEXT,
     employment_status_snapshot TEXT NOT NULL,
     PRIMARY KEY(payroll_period_id,employee_id)
-   );
-   CREATE TABLE payroll_period_roster_manifests (
+   )`).run();
+  await db.prepare(`CREATE TABLE payroll_period_roster_manifests (
     payroll_period_id TEXT PRIMARY KEY REFERENCES payroll_periods(id),
     roster_frozen_at TEXT NOT NULL,
     roster_employee_count INTEGER NOT NULL CHECK(roster_employee_count>0),
     roster_request_id TEXT NOT NULL UNIQUE,
     created_by_user_id TEXT NOT NULL REFERENCES users(id)
-   );
-   CREATE TRIGGER trg_test_roster_insert_guard BEFORE INSERT ON payroll_period_roster
+   )`).run();
+  await db.prepare(`CREATE TRIGGER trg_test_roster_insert_guard BEFORE INSERT ON payroll_period_roster
    WHEN NOT EXISTS(
     SELECT 1 FROM payroll_periods p JOIN employees e ON e.id=NEW.employee_id
     WHERE p.id=NEW.payroll_period_id AND p.status='open'
@@ -56,24 +55,23 @@ before(async () => {
      AND e.employment_status=NEW.employment_status_snapshot
      AND e.hired_at<=date(p.month_key||'-01','+1 month','-1 day')
      AND (e.employment_status<>'terminated' OR e.terminated_at>=p.month_key||'-01')
-   ) BEGIN SELECT RAISE(ABORT,'PAYROLL_ROSTER_SOURCE_INVALID'); END;
-   CREATE TRIGGER trg_test_roster_manifest_guard BEFORE INSERT ON payroll_period_roster_manifests
+   ) BEGIN SELECT RAISE(ABORT,'PAYROLL_ROSTER_SOURCE_INVALID'); END;`).run();
+  await db.prepare(`CREATE TRIGGER trg_test_roster_manifest_guard BEFORE INSERT ON payroll_period_roster_manifests
    WHEN NOT EXISTS(
     SELECT 1 FROM payroll_periods p JOIN users u ON u.id=NEW.created_by_user_id
     WHERE p.id=NEW.payroll_period_id AND p.status='open'
      AND u.role='ops_manager' AND u.is_active=1
      AND NEW.roster_employee_count=(SELECT COUNT(*) FROM payroll_period_roster r WHERE r.payroll_period_id=p.id)
      AND NEW.roster_employee_count>0
-   ) BEGIN SELECT RAISE(ABORT,'PAYROLL_ROSTER_FREEZE_INVALID'); END;
-   CREATE TRIGGER trg_test_roster_manifest_audit AFTER INSERT ON payroll_period_roster_manifests
+   ) BEGIN SELECT RAISE(ABORT,'PAYROLL_ROSTER_FREEZE_INVALID'); END;`).run();
+  await db.prepare(`CREATE TRIGGER trg_test_roster_manifest_audit AFTER INSERT ON payroll_period_roster_manifests
    BEGIN
     INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id)
     SELECT lower(hex(randomblob(16))),NEW.created_by_user_id,u.role,'payroll_roster.frozen',
      'payroll_period_roster_manifests',NEW.payroll_period_id,
      json_object('roster_employee_count',NEW.roster_employee_count,'roster_frozen_at',NEW.roster_frozen_at),NEW.roster_request_id
     FROM users u WHERE u.id=NEW.created_by_user_id;
-   END;
-  `);
+   END;`).run();
   await db.prepare(`CREATE TRIGGER trg_test_payroll_period_audit AFTER INSERT ON payroll_periods BEGIN
    INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id)
    SELECT lower(hex(randomblob(16))),NEW.created_by_user_id,u.role,'payroll_period.created','payroll_periods',NEW.id,NULL,
