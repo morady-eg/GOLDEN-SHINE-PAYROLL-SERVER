@@ -23,7 +23,7 @@ export async function requestWeeklyRest(req:Request,env:Env,actor:Session){
   employeeId=actor.employeeId;
  }else if(actor.role==="general_supervisor"){
   if(!actor.employeeId||!idOk(target))return json({error:"INVALID_EMPLOYEE"},400);
-  const direct=await env.DB.prepare("SELECT 1 FROM employees e JOIN employees s ON s.id=e.supervisor_employee_id WHERE e.id=? AND e.employment_status='active' AND s.id=? AND s.employment_status='active' AND e.site_id=s.site_id").bind(target,actor.employeeId).first();
+  const direct=await env.DB.prepare("SELECT 1 FROM employees e JOIN employees s ON s.id=e.supervisor_employee_id WHERE e.id=? AND e.employment_status='active' AND s.id=? AND s.employment_status='active'").bind(target,actor.employeeId).first();
   if(!direct)return json({error:"FORBIDDEN"},403);
   employeeId=target;
  }else return json({error:"FORBIDDEN"},403);
@@ -51,8 +51,8 @@ export async function listWeeklyRest(url:URL,env:Env,actor:Session){
  let scope="",binds:(string|number)[]=[from,to];
  if(actor.role==="general_supervisor"){
   if(!actor.employeeId)return json({requests:[]});
-  scope=" AND e.site_id=(SELECT site_id FROM employees WHERE id=? AND employment_status='active') AND (e.id=? OR e.supervisor_employee_id=?)";
-  binds.push(actor.employeeId,actor.employeeId,actor.employeeId);
+  scope=" AND (e.id=? OR e.supervisor_employee_id=?)";
+  binds.push(actor.employeeId,actor.employeeId);
  }else if(!["ops_manager","gm","deputy_accounts"].includes(actor.role))return json({error:"FORBIDDEN"},403);
  const r=await env.DB.prepare("SELECT w.id,w.employee_id,e.employee_code,e.full_name,w.rest_date,w.week_start,w.status,w.decision_reason,w.created_at,w.decided_at FROM weekly_rest_requests w JOIN employees e ON e.id=w.employee_id WHERE w.rest_date BETWEEN ? AND ?"+scope+" ORDER BY w.rest_date DESC,e.employee_code LIMIT 1000").bind(...binds).all();
  return json({requests:r.results||[]});
