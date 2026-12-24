@@ -36,7 +36,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
     assert.ok(names.length >= 40, `Expected complete migration chain, found ${names.length}`);
     for (const name of names) await applyMigration(new URL("../migrations/" + name, import.meta.url));
     // The three migrations executed by the manual Staging workflow must be safe to retry.
-    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql","0044_block_deputy_self_approval.sql","0045_beneficiary_self_approval_guards.sql","0046_attendance_beneficiary_self_review_guard.sql","0047_attendance_review_immutable.sql","0048_weekly_rest_request_immutable.sql","0049_extra_shift_request_immutable.sql","0050_final_pay_application_is_not_approval.sql","0051_deduction_transition_allowlist.sql","0052_weekly_rest_metadata_and_audit.sql"]) {
+    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql","0044_block_deputy_self_approval.sql","0045_beneficiary_self_approval_guards.sql","0046_attendance_beneficiary_self_review_guard.sql","0047_attendance_review_immutable.sql","0048_weekly_rest_request_immutable.sql","0049_extra_shift_request_immutable.sql","0050_final_pay_application_is_not_approval.sql","0051_deduction_transition_allowlist.sql","0052_weekly_rest_metadata_and_audit.sql","0053_attendance_review_audit.sql"]) {
       await applyMigration(new URL("../migrations/" + name, import.meta.url));
     }
     const fk = await db.prepare("PRAGMA foreign_key_check").all();
@@ -108,7 +108,9 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_attendance_review_transition_guard",
       "trg_attendance_review_metadata_update_guard",
       "trg_attendance_reviewed_row_no_update",
-      "trg_attendance_reviewed_row_no_delete"
+      "trg_attendance_reviewed_row_no_delete",
+      "trg_attendance_review_decision_metadata_guard",
+      "trg_attendance_review_decision_audit"
     ];
     for (const name of requiredTriggers) {
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();
