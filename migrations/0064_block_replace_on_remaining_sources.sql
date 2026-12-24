@@ -10,7 +10,7 @@ BEGIN SELECT RAISE(ABORT,'SALARY_HISTORY_IMMUTABLE'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_shift_assignment_no_reinsert
 BEFORE INSERT ON employee_shift_assignments
-WHEN EXISTS(SELECT 1 FROM employee_shift_assignments a WHERE a.id=NEW.id)
+WHEN EXISTS(SELECT 1 FROM employee_shift_assignments a WHERE a.id=NEW.id OR (a.employee_id=NEW.employee_id AND a.effective_from=NEW.effective_from))
 BEGIN SELECT RAISE(ABORT,'SHIFT_ASSIGNMENT_IMMUTABLE'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_shift_assignment_closure_no_reinsert
@@ -28,7 +28,7 @@ BEGIN SELECT RAISE(ABORT,'WEEKLY_REST_SCHEDULE_IMMUTABLE'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_expense_source_no_reinsert
 BEFORE INSERT ON expense_requests
-WHEN EXISTS(SELECT 1 FROM expense_requests e WHERE e.id=NEW.id)
+WHEN EXISTS(SELECT 1 FROM expense_requests e WHERE e.id=NEW.id OR e.request_id=NEW.request_id)
 BEGIN SELECT RAISE(ABORT,'EXPENSE_SOURCE_IMMUTABLE'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_penalty_rule_no_reinsert
@@ -41,12 +41,12 @@ BEGIN SELECT RAISE(ABORT,'PENALTY_RULE_IMMUTABLE'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_extra_shift_catalog_no_reinsert
 BEFORE INSERT ON extra_shift_catalog
-WHEN EXISTS(SELECT 1 FROM extra_shift_catalog c WHERE c.id=NEW.id)
+WHEN EXISTS(SELECT 1 FROM extra_shift_catalog c WHERE c.id=NEW.id OR c.code=NEW.code)
 BEGIN SELECT RAISE(ABORT,'EXTRA_SHIFT_CATALOG_IMMUTABLE'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_extra_shift_price_no_reinsert
 BEFORE INSERT ON extra_shift_prices
-WHEN EXISTS(SELECT 1 FROM extra_shift_prices p WHERE p.id=NEW.id)
+WHEN EXISTS(SELECT 1 FROM extra_shift_prices p WHERE p.id=NEW.id OR (p.catalog_id=NEW.catalog_id AND p.effective_from=NEW.effective_from))
 BEGIN SELECT RAISE(ABORT,'EXTRA_SHIFT_PRICE_IMMUTABLE'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_bonus_award_no_reinsert
