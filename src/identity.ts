@@ -17,15 +17,16 @@ export async function login(request:Request,env:Env):Promise<Response>{
  let data:Record<string,unknown>;try{data=await body(request)}catch{return reply({error:"INVALID_REQUEST"},400)}
  const username=typeof data.username==="string"?data.username.trim().toLowerCase():"";const password=typeof data.password==="string"?data.password:"";const fingerprint=typeof data.device_fingerprint==="string"?data.device_fingerprint:"";
  if(!/^[a-z0-9._@-]{3,100}$/.test(username)||password.length<1||password.length>256||fingerprint.length<16||fingerprint.length>512)return reply({error:"INVALID_CREDENTIALS"},401);
- const ip=clientIp(request);const rateKey=await sha(username+"|"+ip);const ipRateKey=await sha("ip|"+ip);const stamp=now();
+ const ip=clientIp(request);const rateKey=await sha(username+"|"+ip);const userRateKey=await sha("user|"+username);const ipRateKey=await sha("ip|"+ip);const stamp=now();
  const upsertRate=`INSERT INTO auth_rate_limits(rate_key,window_started_at,attempt_count,updated_at) VALUES(?,?,1,?)
  ON CONFLICT(rate_key) DO UPDATE SET
  attempt_count=CASE WHEN datetime(auth_rate_limits.window_started_at)<=datetime('now','-15 minutes') THEN 1 ELSE auth_rate_limits.attempt_count+1 END,
  window_started_at=CASE WHEN datetime(auth_rate_limits.window_started_at)<=datetime('now','-15 minutes') THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END,
  updated_at=excluded.updated_at RETURNING attempt_count`;
  const rate=await env.DB.prepare(upsertRate).bind(rateKey,stamp,stamp).first<{attempt_count:number}>();
+ const userRate=await env.DB.prepare(upsertRate).bind(userRateKey,stamp,stamp).first<{attempt_count:number}>();
  const ipRate=await env.DB.prepare(upsertRate).bind(ipRateKey,stamp,stamp).first<{attempt_count:number}>();
- if(!rate||!ipRate||rate.attempt_count>8||ipRate.attempt_count>120)return reply({error:"RATE_LIMITED"},429);
+ if(!rate||!userRate||!ipRate||rate.attempt_count>8||userRate.attempt_count>8||ipRate.attempt_count>600)return reply({error:"RATE_LIMITED"},429)return reply({error:"RATE_LIMITED"},429);
  const user=await env.DB.prepare("SELECT id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password FROM users WHERE username=? AND (employee_id IS NULL OR EXISTS (SELECT 1 FROM employees e WHERE e.id=users.employee_id AND e.employment_status='active'))").bind(username).first<User>();
  if(!user){await derive(password,"MDAwMDAwMDAwMDAwMDAwMA==",210000);return reply({error:"INVALID_CREDENTIALS"},401)}
  const parts=user.password_hash.split("$");if(parts.length!==3||parts[0]!=="pbkdf2-sha256")return reply({error:"AUTH_UNAVAILABLE"},503);
@@ -40,7 +41,7 @@ export async function login(request:Request,env:Env):Promise<Response>{
  env.DB.prepare("INSERT INTO sessions(id,user_id,device_id,token_hash,token_version,created_at,last_seen_at,expires_at) VALUES(?,?,?,?,?,?,?,?)").bind(sessionId,user.id,device.id,tokenHash,user.token_version,created,created,expires),
  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) VALUES(?,?,?,?,?,?,?,?)").bind(uuid(),user.id,user.role,"auth.login","session",sessionId,JSON.stringify({device_id:device.id}),requestId)
  ]);
- await env.DB.prepare("DELETE FROM auth_rate_limits WHERE rate_key=?").bind(rateKey).run();
+ await env.DB.prepare("DELETE FROM auth_rate_limits WHERE rate_key IN (?,?)").bind(rateKey,userRateKey).run();
  return reply({token:rawToken,expires_at:expires,user:{id:user.id,role:user.role,employee_id:user.employee_id,must_change_password:user.must_change_password===1}});
 }
 export async function requireSession(request:Request,env:Env):Promise<Session|null>{
