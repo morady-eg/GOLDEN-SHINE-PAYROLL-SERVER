@@ -31,7 +31,6 @@ async function applyMigration(path) {
 }
 
 test("all repository migrations apply in order to a clean local D1 database", async () => {
-  try {
     const names = (await readdir(new URL("../migrations/", import.meta.url)))
       .filter(name => /^\d+_.+\.sql$/.test(name)).sort();
     assert.ok(names.length >= 40, `Expected complete migration chain, found ${names.length}`);
@@ -68,7 +67,6 @@ test("all repository migrations apply in order to a clean local D1 database", as
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();
       assert.ok(row, "Missing close guard trigger after migrations: " + name);
     }
-  }
 });
 
 
