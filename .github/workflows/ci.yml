@@ -18,6 +18,8 @@ jobs:
       - run: npm run typecheck
       - name: Run payroll and authorization unit tests
         run: npm run test:payroll-days
+      - name: Run cross-site general-supervisor scope tests
+        run: npm run test:supervisor-scope
       - name: Run local D1 integration and migration-chain tests
         run: npm run test:d1
       - name: Validate migrations and financial database invariants
