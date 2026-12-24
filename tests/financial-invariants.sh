@@ -572,13 +572,55 @@ expect_fail "PAYROLL_ROSTER_COVERAGE_INCOMPLETE" "UPDATE payroll_periods SET sta
 expect_fail "PAYROLL_APPROVED_DEDUCTIONS_NOT_APPLIED" "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-approved-0001' WHERE id='p2';"
 sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='apply-d7-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d7';"
 expect_fail "PAYROLL_FINAL_PAY_SNAPSHOTS_INCOMPLETE" "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0002' WHERE id='p2';"
+expect_fail "FINAL_PAY_SOURCE_OR_TOTAL_MISMATCH" "
+INSERT INTO payroll_final_pay_snapshots(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,base_pay_piasters,earnings_total_piasters,
+ gross_entitlement_piasters,deductions_requested_piasters,deductions_withheld_piasters,
+ deductions_uncollected_piasters,net_pay_piasters,source_hash,calculation_json,created_by_user_id,request_id
+) VALUES('bad-final-pe2','p2','pe2','emp',11999,0,11999,14,14,0,11985,lower(printf('%064d',0)),
+ json_object(
+ 'base_pay_piasters','12000','earnings_total_piasters','0','gross_entitlement_piasters','12000',
+ 'deductions_requested_piasters','14','deductions_withheld_piasters','14',
+ 'deductions_uncollected_piasters','0','net_pay_piasters','11986',
+ 'allocation_policy','penalty_then_lateness_then_expense',
+ 'uncollected_policy','informational_only_no_debt_no_carry_forward',
+ 'source_snapshot',json_object(
+  'calculation_id','calc-pe2','calculation_source_hash',lower(printf('%064d',0)),
+  'lateness_reservation_id','late-res-pe2','lateness_source_hash',lower(printf('%064d',0)),
+  'earnings',json_array(),
+  'deductions',json_array(
+   json_object('id','late-res-pe2','category','lateness','source_type','attendance','source_id','late-res-pe2',
+    'requested_piasters','13','deducted_piasters','13','uncollected_piasters','0'),
+   json_object('id','d7','category','expense','source_type','expense','source_id','exp-7',
+    'requested_piasters','1','deducted_piasters','1','uncollected_piasters','0')
+  )
+ )
+),'ops','bad-final-pay-pe2-0001');
+"
 sql "
 INSERT INTO payroll_final_pay_snapshots(
  id,payroll_period_id,payroll_period_employee_id,employee_id,base_pay_piasters,earnings_total_piasters,
  gross_entitlement_piasters,deductions_requested_piasters,deductions_withheld_piasters,
  deductions_uncollected_piasters,net_pay_piasters,source_hash,calculation_json,created_by_user_id,request_id
 ) VALUES('final-pe2','p2','pe2','emp',12000,0,12000,14,14,0,11986,lower(printf('%064d',0)),
- json_object('allocation_policy','penalty_then_lateness_then_expense','net_pay_piasters','11986'),'ops','final-pay-pe2-0001');
+ json_object(
+ 'base_pay_piasters','12000','earnings_total_piasters','0','gross_entitlement_piasters','12000',
+ 'deductions_requested_piasters','14','deductions_withheld_piasters','14',
+ 'deductions_uncollected_piasters','0','net_pay_piasters','11986',
+ 'allocation_policy','penalty_then_lateness_then_expense',
+ 'uncollected_policy','informational_only_no_debt_no_carry_forward',
+ 'source_snapshot',json_object(
+  'calculation_id','calc-pe2','calculation_source_hash',lower(printf('%064d',0)),
+  'lateness_reservation_id','late-res-pe2','lateness_source_hash',lower(printf('%064d',0)),
+  'earnings',json_array(),
+  'deductions',json_array(
+   json_object('id','late-res-pe2','category','lateness','source_type','attendance','source_id','late-res-pe2',
+    'requested_piasters','13','deducted_piasters','13','uncollected_piasters','0'),
+   json_object('id','d7','category','expense','source_type','expense','source_id','exp-7',
+    'requested_piasters','1','deducted_piasters','1','uncollected_piasters','0')
+  )
+ )
+),'ops','final-pay-pe2-0001');
 "
 sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-test-0001' WHERE id='p2';"
 expect_fail "SALARY_HISTORY_PERIOD_IMMUTABLE" "
