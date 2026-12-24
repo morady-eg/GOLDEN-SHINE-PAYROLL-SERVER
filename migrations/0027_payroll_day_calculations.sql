@@ -197,7 +197,11 @@ BEGIN SELECT RAISE(ABORT,'PAYROLL_CALCULATION_SOURCE_FROZEN'); END;
 -- A period cannot close with a payroll snapshot that lacks a saved day calculation.
 CREATE TRIGGER IF NOT EXISTS trg_payroll_period_close_requires_day_calculations
 BEFORE UPDATE OF status ON payroll_periods
-WHEN NEW.status='closed' AND (
+WHEN NEW.status='closed'
+ AND NEW.close_request_id IS NOT NULL
+ AND EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.closed_by_user_id AND u.role='ops_manager' AND u.is_active=1)
+ AND NOT EXISTS(SELECT 1 FROM deduction_ledger d WHERE d.payroll_period_id=OLD.id AND d.status IN ('pending_supervisor','pending_ops'))
+ AND (
  NOT EXISTS(SELECT 1 FROM payroll_period_employees pe WHERE pe.payroll_period_id=OLD.id)
  OR EXISTS(
   SELECT 1 FROM payroll_period_employees pe
