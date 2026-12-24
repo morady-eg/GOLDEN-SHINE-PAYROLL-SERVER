@@ -2,7 +2,7 @@ import type { Env, Session } from "./identity";
 import { loadPermissions } from "./authorization";
 import { derivePayableDays, type AttendanceInput, type RestScheduleInput, type ShiftAssignmentInput, type WeeklyRestRequestInput } from "./payroll-days";
 import { calculateBasePayPiasters } from "./payroll-math";
-import { deriveChargeableLateMinutes, isLatenessEligibleAttendanceStatus } from "./payroll-lateness";
+import { calculateMonthlyLatenessReservation, deriveChargeableLateMinutes, isLatenessEligibleAttendanceStatus } from "./payroll-lateness";
 import { calculateMonthlyLatenessDeductionPiasters } from "./payroll-lateness-money";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
@@ -220,6 +220,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
    id:string;employee_id:string;payroll_period_employee_id:string;payable_days:number;absence_days:number;
    base_salary_piasters:number;base_pay_piasters:number;mode:string;present_dates:string[];
    paid_rest_dates:string[];absence_dates:string[];excluded_calendar_dates:string[];source_hash:string;source_snapshot_json:string;
+   lateness_status:"ready"|"blocked";lateness_chargeable_minutes:number|null;lateness_amount_piasters:number|null;lateness_blocker_code:string|null;
   }>=[];
   for(const snapshot of snapshots){
    if(!snapshot.hired_at||!/^\d{4}-\d{2}-\d{2}$/.test(snapshot.hired_at.slice(0,10)))
@@ -255,6 +256,10 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
    let basePay:number;
    try{basePay=calculateBasePayPiasters(snapshot.base_salary_piasters,derived.payable_days);}
    catch{await release();return json({error:"PAYROLL_BASE_PAY_INVALID",employee_id:snapshot.employee_id},409);}
+   const latenessReservation=calculateMonthlyLatenessReservation(snapshot.base_salary_piasters,attendanceRows.map(x=>({status:x.status,late_minutes:x.late_minutes,grace_minutes_snapshot:x.grace_minutes_snapshot})));
+   const latenessSource=latenessReservation.ready
+    ? {status:"ready" as const,chargeable_late_minutes:Number(latenessReservation.chargeable_late_minutes),deduction_piasters:latenessReservation.deduction_piasters.toString()}
+    : {status:"blocked" as const,blocker:latenessReservation.blocker};
    const sourceSnapshot={
     month_key:period.month_key,employee_id:snapshot.employee_id,hired_at:snapshot.hired_at.slice(0,10),terminated_at:typeof salarySnapshot.terminated_at==="string"?salarySnapshot.terminated_at:null,
     salary_history_id:snapshot.salary_source_version,monthly_salary_piasters:snapshot.base_salary_piasters,
@@ -271,6 +276,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
     })),
     weekly_rest_requests:restRows.map(x=>({id:x.id,rest_date:x.rest_date,status:x.status,decision_reason:x.decision_reason})),
     payable_days:derived.payable_days,absence_days:derived.absence_days,base_pay_piasters:basePay,
+    lateness_reservation:latenessSource,
     derivation:{mode:derived.mode,present_dates:derived.present_dates,paid_rest_dates:derived.paid_rest_dates,absence_dates:derived.absence_dates,excluded_calendar_dates:derived.excluded_calendar_dates}
    };
    const serialized=JSON.stringify(sourceSnapshot);
@@ -279,14 +285,19 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
     payable_days:derived.payable_days,absence_days:derived.absence_days,
     base_salary_piasters:snapshot.base_salary_piasters,base_pay_piasters:basePay,mode:derived.mode,
     present_dates:derived.present_dates,paid_rest_dates:derived.paid_rest_dates,absence_dates:derived.absence_dates,excluded_calendar_dates:derived.excluded_calendar_dates,
-    source_hash:await sha256(serialized),source_snapshot_json:serialized
+    source_hash:await sha256(serialized),source_snapshot_json:serialized,
+    lateness_status:latenessReservation.ready?"ready":"blocked",
+    lateness_chargeable_minutes:latenessReservation.ready?Number(latenessReservation.chargeable_late_minutes):null,
+    lateness_amount_piasters:latenessReservation.ready?Number(latenessReservation.deduction_piasters):null,
+    lateness_blocker_code:latenessReservation.ready?null:latenessReservation.blocker
    });
   }
   const response={ok:true,period_id:periodId,month_key:period.month_key,request_id:requestId,
    calculations:calculated.map(x=>({
     id:x.id,employee_id:x.employee_id,payable_days:x.payable_days,absence_days:x.absence_days,
     base_salary_piasters:x.base_salary_piasters,base_pay_piasters:x.base_pay_piasters,mode:x.mode,
-    present_dates:x.present_dates,paid_rest_dates:x.paid_rest_dates,absence_dates:x.absence_dates,excluded_calendar_dates:x.excluded_calendar_dates
+    present_dates:x.present_dates,paid_rest_dates:x.paid_rest_dates,absence_dates:x.absence_dates,excluded_calendar_dates:x.excluded_calendar_dates,
+    lateness_reservation:{status:x.lateness_status,chargeable_late_minutes:x.lateness_chargeable_minutes,deduction_piasters:x.lateness_amount_piasters,blocker:x.lateness_blocker_code}
    }))};
   const extendedLease=Date.now()+120000,completedAt=now();
   const statements=[
@@ -301,6 +312,12 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
    ) VALUES(?,?,?,?,?,?,?,?,?,'payable-days-v3',?,?)`).bind(
     x.id,periodId,x.payroll_period_employee_id,x.employee_id,x.payable_days,x.absence_days,x.base_pay_piasters,
     x.source_hash,x.source_snapshot_json,actor.userId,requestId)),
+   ...calculated.map(x=>env.DB.prepare(`INSERT INTO payroll_lateness_reservations(
+    id,payroll_period_id,payroll_period_employee_id,employee_id,payroll_day_calculation_id,status,
+    chargeable_late_minutes,amount_piasters,blocker_code,source_hash,created_by_user_id,request_id
+   ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).bind(
+    uuid(),periodId,x.payroll_period_employee_id,x.employee_id,x.id,x.lateness_status,
+    x.lateness_chargeable_minutes,x.lateness_amount_piasters,x.lateness_blocker_code,x.source_hash,actor.userId,requestId)),
    ...calculated.map(x=>env.DB.prepare(`UPDATE payroll_calculation_locks SET status='completed',lease_until_ms=0,updated_at=?
     WHERE payroll_period_employee_id=? AND request_id=? AND status='processing'`)
     .bind(completedAt,x.payroll_period_employee_id,requestId)),
