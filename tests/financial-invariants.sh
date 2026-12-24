@@ -480,7 +480,7 @@ sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last
 # Persist an immutable, source-linked day calculation before closing this test period.
 sql "
 INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,status)
-VALUES('calc-att','emp','2026-02-10','shift-1','09:00','17:00',15,'site','accepted');
+VALUES('calc-att','emp','2026-02-10','shift-1','10:00','18:00',30,'site','accepted');
 INSERT INTO payroll_calculation_locks(payroll_period_employee_id,payroll_period_id,employee_id,status,lease_until_ms,actor_user_id,request_id)
 VALUES('pe2','p2','emp','processing',CAST(strftime('%s','now') AS INTEGER)*1000+60000,'ops','payroll-calc-pe2-0001');
 INSERT INTO payroll_day_calculations(
@@ -498,6 +498,10 @@ expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "UPDATE attendance_days SET stat
 expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "
 INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status)
 VALUES('rest-after-calc','emp','2026-02-11','2026-02-09','employee_user','employee','pending_ops');
+"
+expect_fail "SHIFT_ASSIGNMENT_CLOSURE_INVALID_OR_FROZEN" "
+INSERT INTO employee_shift_assignment_closures(assignment_id,employee_id,effective_to,created_by_user_id,request_id)
+VALUES('assign-emp-feb','emp','2026-02-15','ops','close-after-calc-0001');
 "
 sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0002' WHERE id='p2';"
 expect_fail "SALARY_HISTORY_PERIOD_IMMUTABLE" "
@@ -542,6 +546,19 @@ assert_eq "SELECT timezone_snapshot FROM employee_shift_assignments WHERE id='as
 sql "UPDATE sites SET timezone='Africa/Cairo' WHERE id='site';"
 expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "UPDATE employee_shift_assignments SET end_time_snapshot='19:00' WHERE id='assign-emp';"
 expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "DELETE FROM employee_shift_assignments WHERE id='assign-emp';"
+sql "
+INSERT INTO employee_shift_assignment_closures(assignment_id,employee_id,effective_to,created_by_user_id,request_id)
+VALUES('assign-emp','emp','2026-01-31','ops','close-assign-emp-0001');
+INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance)
+VALUES('assign-emp-feb','emp','shift-1','2026-02-01',NULL,'ops','DAY','Day shift','10:00','18:00',30,'site','Africa/Cairo','captured_at_assignment');
+"
+assert_eq "SELECT COALESCE(cl.effective_to,a.effective_to) FROM employee_shift_assignments a LEFT JOIN employee_shift_assignment_closures cl ON cl.assignment_id=a.id WHERE a.id='assign-emp';" "2026-01-31" "assignment closure event ends prior open-ended assignment"
+assert_eq "SELECT start_time_snapshot||'|'||end_time_snapshot||'|'||grace_minutes_snapshot FROM employee_shift_assignments WHERE id='assign-emp-feb';" "10:00|18:00|30" "replacement assignment captures the new shift definition"
+expect_fail "SHIFT_ASSIGNMENT_CLOSURE_IMMUTABLE" "UPDATE employee_shift_assignment_closures SET effective_to='2026-02-01' WHERE assignment_id='assign-emp';"
+expect_fail "SHIFT_ASSIGNMENT_OVERLAP" "
+INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance)
+VALUES('assign-overlap','emp','shift-1','2026-01-15',NULL,'ops','DAY','Day shift','10:00','18:00',30,'site','Africa/Cairo','captured_at_assignment');
+"
 expect_fail "SHIFT_ASSIGNMENT_SOURCE_OR_ACTOR_INVALID" "
 INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance)
 VALUES('assign-gm','cap_emp','shift-1','2099-01-01',NULL,'gm_user','DAY','Day shift','10:00','18:00',30,'site','Africa/Cairo','captured_at_assignment');
