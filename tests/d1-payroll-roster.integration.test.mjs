@@ -3,6 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Miniflare } from "miniflare";
 import { freezePayrollRoster, listPayrollRoster } from "../src/payroll-roster.ts";
+import { decideDevice } from "../src/identity.ts";
 
 const mf = new Miniflare({ workers: [{ config: {
   name: "payroll-roster-d1-integration",
@@ -98,6 +99,28 @@ test("payroll roster freeze is atomic, immutable, idempotent and audited on loca
     const secondAudit = await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll_roster.frozen' AND target_id=?")
       .bind(periodId).first();
     assert.equal(secondAudit.n, 1, "replay and rejected operations must not duplicate the freeze audit");
+
+    const deviceId = "40000000-0000-4000-8000-000000000001";
+    await db.prepare("INSERT INTO devices(id,user_id,device_fingerprint_hash,status) VALUES(?,?,?,'pending')")
+      .bind(deviceId, gmId, "a".repeat(64)).run();
+    const decide = (decision) => new Request("https://local.test/admin/devices/decision", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ device_id: deviceId, decision })
+    });
+    const approved = await decideDevice(decide("approve"), env, actor(opsId, "ops_manager"));
+    assert.equal(approved.status, 200);
+    const approvalAudit = await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='device.approve' AND target_id=?").bind(deviceId).first();
+    assert.equal(approvalAudit.n, 1, "device approval must be audited exactly once by D1");
+
+    const blocked = await decideDevice(decide("block"), env, actor(opsId, "ops_manager"));
+    assert.equal(blocked.status, 200);
+    const blockAudit = await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='device.block' AND target_id=?").bind(deviceId).first();
+    assert.equal(blockAudit.n, 1, "device blocking must be audited exactly once by D1");
+
+    const unblocked = await decideDevice(decide("unblock"), env, actor(opsId, "ops_manager"));
+    assert.equal(unblocked.status, 200);
+    const unblockAudit = await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='device.unblock' AND target_id=?").bind(deviceId).first();
+    assert.equal(unblockAudit.n, 1, "device unblocking must be audited exactly once by D1");
   } finally {
     await mf.dispose();
   }
