@@ -27,7 +27,7 @@ The earlier sections in this document describe implementation stages when they w
 
 # Financial API Contract (Historical Design Notes)
 
-The sections below preserve earlier design history and endpoint descriptions. Where they conflict with the current implementation status at the top of this document, the current implementation status and migrations 0051–0060 take precedence. The current branch implements immutable final-pay snapshots and an Ops-only period-close API; closure requires complete roster final-pay coverage and all database guards. Closing ends this system's responsibility for that month; no post-close payment/receipt tracking is provided.
+The sections below preserve earlier design history and endpoint descriptions. Where they conflict with the current implementation status at the top of this document, the current implementation status and migrations 0051–0067 take precedence. The current branch implements immutable final-pay snapshots and an Ops-only period-close API; closure requires complete roster final-pay coverage and all database guards. Closing ends this system's responsibility for that month; no post-close payment/receipt tracking is provided.
 
 This contract is deliberately stricter than the current database primitives. The Worker must not expose a generic "insert deduction" endpoint until every source type has a server-owned source record and a deterministic amount calculation.
 
