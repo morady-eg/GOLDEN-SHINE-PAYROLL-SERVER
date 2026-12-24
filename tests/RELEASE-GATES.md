@@ -14,3 +14,14 @@
 - [ ] Password reset does not unblock a blocked device.
 - [ ] Audit failure cannot leave an untraceable financial mutation.
 - [ ] Payroll is deterministic and matches the reference engine.
+
+- [ ] Login rejects unknown users and wrong passwords without revealing which field failed.
+- [ ] Login rate limit persists across Worker instances and fails closed on D1 errors.
+- [ ] New devices remain pending until ops_manager approval.
+- [ ] Blocked devices cannot log in; blocking revokes all their active sessions.
+- [ ] Only ops_manager can list or decide device states.
+- [ ] An approver cannot approve/block/unblock their own account or linked employee account.
+- [ ] Concurrent device decisions cannot produce duplicate or misleading audit events.
+- [ ] Forced password change blocks protected routes except password change and logout.
+- [ ] Password change requires current password, rotates token_version, revokes all sessions and audits atomically.
+- [ ] Device fingerprint spoofing is not considered prevented until platform attestation is integrated.
