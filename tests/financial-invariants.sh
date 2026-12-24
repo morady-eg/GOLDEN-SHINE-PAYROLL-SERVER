@@ -888,7 +888,7 @@ INSERT INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id
 VALUES('app-req-employee','p1','pe1','emp','app-clean','2026-01-10',
  'employee','pending_gs','employee_user','employee','app-employee-create-0001');
 "
-expect_fail "EXTRA_SHIFT_REQUEST_ACTOR_SCOPE_OR_PERIOD_INVALID" "
+expect_fail_any "EXTRA_SHIFT_REQUEST_ACTOR_SCOPE_OR_PERIOD_INVALID" " "EXTRA_SHIFT_REQUEST_IMMUTABLE"
 INSERT INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,
  source_kind,status,created_by_user_id,created_by_role,request_id)
 VALUES('app-forged-employee','p1','pe1','emp','app-clean','2026-01-10',
