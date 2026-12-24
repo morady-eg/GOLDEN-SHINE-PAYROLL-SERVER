@@ -492,10 +492,7 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
  if(reservationBlocked)netPayBlockers.push("PAYROLL_LATENESS_RESERVATION_BLOCKED");
  if(reservationMismatch)netPayBlockers.push("PAYROLL_LATENESS_RESERVATION_MISMATCH");
 
- netPayBlockers.push("PAYROLL_BONUS_SOURCE_NOT_IMPLEMENTED");
- netPayBlockers.push("PAYROLL_EXTRA_SHIFT_SOURCE_NOT_IMPLEMENTED");
- netPayBlockers.push("PAYROLL_CARRYOVER_SOURCE_NOT_IMPLEMENTED");
- netPayBlockers.push("PAYROLL_FINAL_NET_PAY_ENGINE_NOT_IMPLEMENTED");
+ if(period.final_pay_snapshot_count!==period.roster_count)netPayBlockers.push("PAYROLL_FINAL_PAY_SNAPSHOTS_INCOMPLETE");
  return json({
   period:{id:period.id,month_key:period.month_key,status:period.status,roster_frozen_at:period.roster_frozen_at},
   coverage:{roster_count:period.roster_count,snapshot_count:period.snapshot_count,calculation_count:period.calculation_count,
