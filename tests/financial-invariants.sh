@@ -347,7 +347,7 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('unique-penalty','p-cap','pe-cap','cap_emp','penalty','penalty','unique-penalty-source',1,'pending_ops','sup_user','penalty-source-unique');
 "
-expect_fail "PAYROLL_EARNINGS_IMMUTABLE" "
+expect_fail "UNIQUE constraint failed" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
@@ -908,7 +908,7 @@ WHERE id='app-req-employee';
 "
 assert_eq "SELECT status||'|'||amount_piasters FROM extra_shift_requests WHERE id='app-req-employee';" "approved|500" "Ops approval snapshots the fixed application price"
 assert_eq "SELECT earning_type||'|'||amount_piasters FROM payroll_earnings WHERE earning_type='extra_shift' AND source_id='app-req-employee';" "extra_shift|500" "approved application creates one positive payroll earning"
-expect_fail "UNIQUE constraint failed" "
+expect_fail "PAYROLL_EARNINGS_IMMUTABLE" "
 INSERT INTO payroll_earnings(id,payroll_period_id,payroll_period_employee_id,employee_id,earning_type,source_id,
  amount_piasters,description,created_by_user_id,request_id)
 VALUES('app-duplicate-earning','p1','pe1','emp','extra_shift','app-req-employee',500,'Duplicate','ops','app-duplicate-earning-0001');
