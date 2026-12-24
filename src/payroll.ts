@@ -357,7 +357,7 @@ export async function listPayrollDayCalculations(url:URL,env:Env,actor:Session):
 type ReconciliationPeriodRow={
  id:string;month_key:string;status:string;roster_frozen_at:string|null;roster_employee_count:number|null;
  roster_count:number;snapshot_count:number;calculation_count:number;
- missing_snapshots:number;missing_calculations:number;extra_snapshots:number;missing_lateness_reservations:number;
+ missing_snapshots:number;missing_calculations:number;extra_snapshots:number;missing_lateness_reservations:number;final_pay_snapshot_count:number;
 };
 type ReconciliationMoneyRow={amount_piasters:string};
 type ReconciliationLedgerRow={status:string;category:string;amount_piasters:string};
