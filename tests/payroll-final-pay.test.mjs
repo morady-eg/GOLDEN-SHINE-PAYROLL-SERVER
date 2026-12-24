@@ -58,13 +58,13 @@ test("rejects duplicate source references even when row ids differ", () => {
   {id:"bonus-a",earning_type:"bonus",amount_piasters:10,source_id:"same-bonus"},
   {id:"bonus-b",earning_type:"bonus",amount_piasters:10,source_id:"same-bonus"},
  ],deductions:[]}),/DUPLICATE_FINAL_PAY_SOURCE/);
- assert.throws(()=>calculateFinalPay({base_pay_piasters:100,earnings:[],deductions:[
+ assert.throws(()=>calculateFinalPay({base_pay_piasters:100,deduction_limit_piasters:100,earnings:[],deductions:[
   {id:"expense-a",category:"expense",amount_piasters:10,source_type:"expense",source_id:"same-expense"},
   {id:"expense-b",category:"expense",amount_piasters:10,source_type:"expense",source_id:"same-expense"},
  ]}),/DUPLICATE_FINAL_PAY_SOURCE/);
 });
 test("rejects unknown earning and deduction categories", () => {
- assert.throws(()=>calculateFinalPay({base_pay_piasters:100,earnings:[
+ assert.throws(()=>calculateFinalPay({base_pay_piasters:100,deduction_limit_piasters:100,earnings:[
   {id:"bad",earning_type:"other",amount_piasters:1,source_id:"x"},
  ],deductions:[]}),/INVALID_FINAL_PAY_SOURCE_TYPE/);
 });
