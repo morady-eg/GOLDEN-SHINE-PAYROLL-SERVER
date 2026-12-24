@@ -9,7 +9,7 @@ Financial invariants:
 - Weekly rest is paid at most once.
 - Rejected attendance is unpaid.
 - Closed periods reject changes affecting that period.
-- Deductions include penalties, lateness, expenses and carryovers; total cannot exceed monthly base salary.
+- Deductions include penalties, lateness and expenses; the total deduction ceiling is the frozen monthly base salary. Uncollected amounts are informational and are not carried into another month.
 - Money is integer piastres; rounding is centralized.
 - Approved historical movements are corrected through reversal/adjustment events, not silent edits.
 
@@ -23,7 +23,7 @@ Migration: keep old backend authoritative; run both engines in parallel on contr
 - A login account may link to at most one employee; the existing unique index enforces one account per employee.
 - The employee link is validated by database triggers because the identity table was created before the employee directory.
 - The initial employee list response deliberately excludes salary, national ID, attachments and approver identity.
-- General supervisors see only themselves and directly assigned employees. The server derives this scope from the authenticated account's employee link; request query parameters cannot widen it.
+- General supervisors see only themselves and their directly assigned employees across all sites. The server derives this scope from the authenticated account's employee link; request query parameters cannot widen it.
 - GM, deputy_accounts and ops_manager may read the directory according to the current role ceiling. This does not imply access to payroll or attachments.
 
 ## Organization administration endpoints
@@ -41,11 +41,12 @@ Migration: keep old backend authoritative; run both engines in parallel on contr
 - A general-supervisor account cannot be demoted, deactivated or unlinked while active employees report to it; reassign reports first.
 - Sites/jobs cannot be deactivated while active employees still depend on them.
 
-## Supervisor site isolation
-- A general supervisor's employee-directory query is constrained to the supervisor's own active site and direct reports; caller-supplied site filters cannot widen it.
-- Site listings for general supervisors return only their own active site.
-- A report and its assigned general supervisor must belong to the same site. D1 triggers enforce this on direct writes as well as API validation.
-- A supervisor cannot be moved to another site or made inactive while active direct reports remain assigned; reassign reports first.
+## Supervisor reporting-line scope
+- A general supervisor is not assigned to a site for authorization purposes. The authenticated supervisor employee ID and the direct reporting relationship are the only scope boundaries.
+- General supervisors can view and process their direct reports across multiple sites; caller-supplied site, employee, or supervisor IDs cannot widen that scope.
+- Site listings for general supervisors show only active sites currently used by their active direct reports. This is informational and does not restrict authorization.
+- D1 triggers enforce the reporting-line relationship for attendance review, expense handoff, penalties, extra shifts, and weekly rest even when SQL bypasses the API.
+- A supervisor account cannot be demoted, deactivated, or unlinked while active direct reports remain assigned; reassign reports first.
 
 ## Employee account lifecycle
 - General-supervisor login accounts must be linked to an existing active employee. API validation and a D1 trigger enforce this.
