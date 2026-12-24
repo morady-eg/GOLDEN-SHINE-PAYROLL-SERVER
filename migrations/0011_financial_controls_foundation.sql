@@ -110,6 +110,8 @@ WHEN (
    OR (OLD.status='approved' AND NEW.status IN ('applied','cancelled'))
    OR (OLD.status=NEW.status)
   )
+  OR NEW.id<>OLD.id
+  OR NEW.created_at<>OLD.created_at
   OR NEW.created_by_user_id<>OLD.created_by_user_id
   OR (
    NEW.status IN ('pending_supervisor','pending_ops','approved','applied')
