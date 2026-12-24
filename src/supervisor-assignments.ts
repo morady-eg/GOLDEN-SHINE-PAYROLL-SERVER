@@ -30,7 +30,7 @@ export async function mutateGeneralSupervisorAssignment(req:Request,env:Env,acto
   const id=uuid();
   try{
    const result=await env.DB.batch([
-    env.DB.prepare("INSERT INTO general_supervisor_assignments(id,supervisor_user_id,employee_id,assigned_by_user_id,is_active,created_at,updated_at) VALUES(?,?,?,?,1,?,?)").bind(id,supervisor,employee,actor.userId,at,at),
+    env.DB.prepare("INSERT INTO general_supervisor_assignments(id,supervisor_user_id,employee_id,assigned_by_user_id,updated_by_user_id,is_active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)").bind(id,supervisor,employee,actor.userId,actor.userId,at,at),
     env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"general_supervisor.assignment.created","general_supervisor_assignment",id,JSON.stringify({is_active:false}),JSON.stringify({supervisor_user_id:supervisor,employee_id:employee,is_active:true}),requestId)
    ]);
    if(!result[0].meta.changes)return json({error:"ASSIGNMENT_FAILED"},409);
@@ -39,7 +39,7 @@ export async function mutateGeneralSupervisorAssignment(req:Request,env:Env,acto
  }
  if(!current||current.is_active!==1)return json({error:"ACTIVE_ASSIGNMENT_NOT_FOUND"},404);
  const result=await env.DB.batch([
-  env.DB.prepare("UPDATE general_supervisor_assignments SET is_active=0,updated_at=? WHERE id=? AND is_active=1").bind(at,current.id),
+  env.DB.prepare("UPDATE general_supervisor_assignments SET is_active=0,updated_by_user_id=?,updated_at=? WHERE id=? AND is_active=1").bind(actor.userId,at,current.id),
   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"general_supervisor.assignment.removed","general_supervisor_assignment",current.id,JSON.stringify({supervisor_user_id:supervisor,employee_id:employee,is_active:true}),JSON.stringify({is_active:false}),requestId)
  ]);
  if(!result[0].meta.changes)return json({error:"CONCURRENT_ASSIGNMENT_CHANGE"},409);
