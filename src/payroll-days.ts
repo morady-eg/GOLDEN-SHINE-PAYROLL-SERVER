@@ -122,17 +122,23 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
       }
       if (row.status === "approved") approvedRest.add(row.rest_date);
     }
+    const scheduleDates = new Set<string>();
     for (const row of input.rest_schedules) {
-      if (!validDate(row.effective_from) || !Number.isInteger(row.day_of_week) || row.day_of_week < 0 || row.day_of_week > 6) {
+      if (!validDate(row.effective_from) || !Number.isInteger(row.day_of_week) || row.day_of_week < 0 || row.day_of_week > 6 || scheduleDates.has(row.effective_from)) {
         return { ready: false, reason: "INVALID_INPUT", dates: [] };
       }
+      scheduleDates.add(row.effective_from);
     }
-    for (const row of input.shift_assignments) {
+    const shiftRows = [...input.shift_assignments].sort((a, b) => a.effective_from.localeCompare(b.effective_from));
+    let previousShift: ShiftAssignmentInput | null = null;
+    for (const row of shiftRows) {
       if (!validDate(row.effective_from) ||
           (row.effective_to !== null && (!validDate(row.effective_to) || row.effective_to < row.effective_from)) ||
-          timeMinute(row.start_time) === null || timeMinute(row.end_time) === null) {
+          timeMinute(row.start_time) === null || timeMinute(row.end_time) === null ||
+          (previousShift !== null && (previousShift.effective_to === null || previousShift.effective_to >= row.effective_from))) {
         return { ready: false, reason: "INVALID_INPUT", dates: [] };
       }
+      previousShift = row;
     }
 
     const fullMonth = input.hired_at <= bounds.first;
