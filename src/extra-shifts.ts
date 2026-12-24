@@ -207,3 +207,16 @@ export async function listBonusAwards(url:URL,env:Env,actor:Session):Promise<Res
  sql+=" ORDER BY b.created_at DESC,b.id DESC LIMIT ?";binds.push(limit);
  const rows=await env.DB.prepare(sql).bind(...binds).all();return json({bonuses:rows.results||[]});
 }
+
+export async function listExtraShiftCatalog(url:URL,env:Env,actor:Session):Promise<Response>{
+ if(!(await permitted(env,actor,"extra_shifts.read")))return json({error:"FORBIDDEN"},403);
+ const onDate=url.searchParams.get("on_date")||cairoToday();
+ if(!dateOnly(onDate))return json({error:"INVALID_DATE"},400);
+ const rows=await env.DB.prepare(`SELECT c.id,c.code,c.label,p.id AS price_version_id,p.price_piasters,p.effective_from
+  FROM extra_shift_catalog c
+  JOIN extra_shift_prices p ON p.catalog_id=c.id
+  WHERE c.is_active=1 AND p.effective_from<=?
+   AND p.id=(SELECT p2.id FROM extra_shift_prices p2 WHERE p2.catalog_id=c.id AND p2.effective_from<=? ORDER BY p2.effective_from DESC LIMIT 1)
+  ORDER BY c.label LIMIT 200`).bind(onDate,onDate).all();
+ return json({catalog:rows.results||[],on_date:onDate});
+}
