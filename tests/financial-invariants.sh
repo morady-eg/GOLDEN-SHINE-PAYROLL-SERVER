@@ -330,7 +330,6 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('d3','p-cap','pe-cap','cap_emp','penalty','penalty','pen-3',1,'pending_ops','sup_user','penalty-source-pen-3');
 "
-sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d2-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d2';"
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-d2-0001',decision_reason='Invalid request',updated_at=CURRENT_TIMESTAMP WHERE id='d2';"
 sql "
 INSERT INTO deduction_ledger(
