@@ -2,7 +2,7 @@ import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
-const monthOk=(v:string)=>/^\\d{4}-(0[1-9]|1[0-2])$/.test(v);
+const monthOk=(v:string)=>/^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 
 type SelfPayrollRow={
  month_key:string;
@@ -18,7 +18,7 @@ type SelfPayrollRow={
 type Earning={earning_type?:unknown;amount_piasters?:unknown};
 type Deduction={category?:unknown;requested_piasters?:unknown;deducted_piasters?:unknown;uncollected_piasters?:unknown};
 function amount(v:unknown):string|null{
- if(typeof v==="string"&&/^\\d+$/.test(v))return v;
+ if(typeof v==="string"&&/^\d+$/.test(v))return v;
  if(typeof v==="number"&&Number.isSafeInteger(v)&&v>=0)return String(v);
  return null;
 }
