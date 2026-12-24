@@ -16,3 +16,19 @@ jobs:
           node-version: 22
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm run typecheck
+      - name: Validate all D1 migrations with SQLite
+        shell: bash
+        run: |
+          if ! command -v sqlite3 >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y sqlite3
+          fi
+          db="$RUNNER_TEMP/golden-shine-migrations.sqlite"
+          rm -f "$db"
+          {
+            echo "PRAGMA foreign_keys = ON;"
+            for migration in migrations/*.sql; do
+              echo "-- Applying $migration"
+              cat "$migration"
+            done
+          } | sqlite3 "$db"
