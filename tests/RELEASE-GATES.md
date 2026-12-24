@@ -35,3 +35,11 @@
 - [ ] An operator cannot change their own role or deactivate their own account.
 - [ ] User create/update audit entries exist only after successful state changes.
 - [ ] Every future business endpoint enforces permission AND row/site scope; returning a permission list alone is not authorization.
+
+- [ ] An account cannot be linked to a non-existent employee; the database rejects the link.
+- [ ] An employee linked to a login account cannot be deleted.
+- [ ] Duplicate employee codes, site codes and job codes are rejected.
+- [ ] A general supervisor cannot widen employee visibility with site_id, supervisor_id or employee_id query parameters.
+- [ ] A general supervisor with no linked employee account receives an empty employee list.
+- [ ] Employee directory responses never include salary, national ID, attachment paths or approver identity.
+- [ ] Pagination bounds are enforced and search input cannot alter SQL structure.

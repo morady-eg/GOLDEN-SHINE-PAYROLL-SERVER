@@ -16,3 +16,12 @@ Financial invariants:
 Payroll lifecycle: collect approved source events -> validate -> calculate draft -> reconcile -> approve -> immutable snapshot -> close. Store source IDs/versions and calculation version for deterministic reproduction.
 
 Migration: keep old backend authoritative; run both engines in parallel on controlled fixtures; compare payroll results before switching clients.
+
+## Organization and employee directory
+- Sites and jobs are stable UUID entities; employee records reference both by foreign key.
+- An employee may have one direct supervisor employee link. The link cannot point to the same employee.
+- A login account may link to at most one employee; the existing unique index enforces one account per employee.
+- The employee link is validated by database triggers because the identity table was created before the employee directory.
+- The initial employee list response deliberately excludes salary, national ID, attachments and approver identity.
+- General supervisors see only themselves and directly assigned employees. The server derives this scope from the authenticated account's employee link; request query parameters cannot widen it.
+- GM, deputy_accounts and ops_manager may read the directory according to the current role ceiling. This does not imply access to payroll or attachments.

@@ -1,6 +1,7 @@
 import { login, logout, requireSession, changePassword, listDevices, decideDevice, type Env } from "./identity";
 import { loadPermissions, PERMISSIONS } from "./authorization";
 import { listUsers, createUser, updateUser } from "./users";
+import { listEmployees } from "./employees";
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
@@ -18,6 +19,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   // Forced password change blocks all administrative routes until completed.
   if(request.method==="GET"&&url.pathname==="/auth/permissions")return json({permissions:await loadPermissions(env,session)});
   if(session.mustChangePassword)return json({error:"PASSWORD_CHANGE_REQUIRED"},403);
+  if(request.method==="GET"&&url.pathname==="/employees")return await listEmployees(request,env,session);
   if(session.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
   if(request.method==="GET"&&url.pathname==="/admin/permissions/catalog")return json({permissions:PERMISSIONS});
   if(request.method==="GET"&&url.pathname==="/admin/users")return await listUsers(env);
