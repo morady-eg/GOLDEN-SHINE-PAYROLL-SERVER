@@ -81,6 +81,18 @@ VALUES('report_emp','E2','Report','job','site','supemp');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('report_user','report','x','x','employee','report_emp',1);
 
+INSERT INTO payroll_periods(id,month_key,created_by_user_id)
+VALUES('p1','2026-01','ops');
+INSERT INTO payroll_period_employees(
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
+) VALUES('pe1','p1','emp',10000,'{}','salary-v1');
+"
+sql "
+INSERT INTO payroll_period_employees(
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
+) VALUES('pe-report','p1','report_emp',10000,'{}','salary-v1');
+"
+
 expect_fail "SALARY_HISTORY_OPS_ONLY_OR_NON_MONOTONIC" "
 INSERT INTO employee_salary_history(
  id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id
@@ -97,17 +109,6 @@ UPDATE employee_salary_history SET monthly_salary_piasters=1 WHERE id='salary-1'
 expect_fail "SALARY_HISTORY_IMMUTABLE" "DELETE FROM employee_salary_history WHERE id='salary-1';"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='employee_salary_history' AND target_id IN ('salary-1','salary-2');" "2" "salary changes are audited atomically"
 
-INSERT INTO payroll_periods(id,month_key,created_by_user_id)
-VALUES('p1','2026-01','ops');
-INSERT INTO payroll_period_employees(
- id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
-) VALUES('pe1','p1','emp',10000,'{}','salary-v1');
-"
-sql "
-INSERT INTO payroll_period_employees(
- id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
-) VALUES('pe-report','p1','report_emp',10000,'{}','salary-v1');
-"
 
 expect_fail "DEDUCTION_MUST_START_PENDING_ACTIVE_ACTOR" "
 INSERT INTO deduction_ledger(
