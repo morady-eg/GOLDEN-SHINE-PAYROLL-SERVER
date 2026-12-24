@@ -1,0 +1,47 @@
+import type { Env, Session } from "./identity";
+
+const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
+const uuid=()=>crypto.randomUUID();
+const idOk=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f-]{36}$/i.test(v);
+async function read(req:Request):Promise<Record<string,unknown>>{
+ const len=Number(req.headers.get("content-length")||0);if(len>8192||!req.body)throw new Error("BODY");
+ const reader=req.body.getReader(),chunks:Uint8Array[]=[];let n=0;
+ while(true){const x=await reader.read();if(x.done)break;n+=x.value.byteLength;if(n>8192){await reader.cancel();throw new Error("SIZE");}chunks.push(x.value);}
+ const bytes=new Uint8Array(n);let p=0;for(const c of chunks){bytes.set(c,p);p+=c.byteLength;}
+ const value=JSON.parse(new TextDecoder().decode(bytes));if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("JSON");return value as Record<string,unknown>;
+}
+export async function listGeneralSupervisorAssignments(env:Env,actor:Session){
+ if(actor.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
+ const rows=await env.DB.prepare(`SELECT a.id,a.supervisor_user_id,s.username AS supervisor_username,a.employee_id,e.employee_code,e.full_name,site.name AS site_name,a.is_active,a.created_at,a.updated_at
+ FROM general_supervisor_assignments a JOIN users s ON s.id=a.supervisor_user_id
+ JOIN employees e ON e.id=a.employee_id JOIN sites site ON site.id=e.site_id
+ ORDER BY s.username,e.employee_code LIMIT 2000`).all();
+ return json({assignments:rows.results||[]});
+}
+export async function mutateGeneralSupervisorAssignment(req:Request,env:Env,actor:Session){
+ if(actor.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const action=d.action,supervisor=d.supervisor_user_id,employee=d.employee_id;
+ if(!["assign","remove"].includes(String(action))||!idOk(supervisor)||!idOk(employee))return json({error:"INVALID_REQUEST"},400);
+ const requestId=uuid(),at=new Date().toISOString();
+ const current=await env.DB.prepare("SELECT id,is_active FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? ORDER BY created_at DESC LIMIT 1").bind(supervisor,employee).first<{id:string;is_active:number}>();
+ if(action==="assign"){
+  if(current?.is_active===1)return json({error:"ASSIGNMENT_ALREADY_ACTIVE"},409);
+  const id=uuid();
+  try{
+   const result=await env.DB.batch([
+    env.DB.prepare("INSERT INTO general_supervisor_assignments(id,supervisor_user_id,employee_id,assigned_by_user_id,is_active,created_at,updated_at) VALUES(?,?,?,?,1,?,?)").bind(id,supervisor,employee,actor.userId,at,at),
+    env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"general_supervisor.assignment.created","general_supervisor_assignment",id,JSON.stringify({is_active:false}),JSON.stringify({supervisor_user_id:supervisor,employee_id:employee,is_active:true}),requestId)
+   ]);
+   if(!result[0].meta.changes)return json({error:"ASSIGNMENT_FAILED"},409);
+   return json({ok:true,assignment_id:id,request_id:requestId},201);
+  }catch{return json({error:"INVALID_SUPERVISOR_OR_EMPLOYEE"},409)}
+ }
+ if(!current||current.is_active!==1)return json({error:"ACTIVE_ASSIGNMENT_NOT_FOUND"},404);
+ const result=await env.DB.batch([
+  env.DB.prepare("UPDATE general_supervisor_assignments SET is_active=0,updated_at=? WHERE id=? AND is_active=1").bind(at,current.id),
+  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"general_supervisor.assignment.removed","general_supervisor_assignment",current.id,JSON.stringify({supervisor_user_id:supervisor,employee_id:employee,is_active:true}),JSON.stringify({is_active:false}),requestId)
+ ]);
+ if(!result[0].meta.changes)return json({error:"CONCURRENT_ASSIGNMENT_CHANGE"},409);
+ return json({ok:true,assignment_id:current.id,request_id:requestId});
+}
