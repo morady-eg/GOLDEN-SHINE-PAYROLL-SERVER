@@ -439,7 +439,7 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
  const netPayBlockers:string[]=[];
  if(latenessSourceIncomplete)netPayBlockers.push("PAYROLL_LATENESS_SOURCE_SNAPSHOT_INCOMPLETE");
  if(latenessSourceAmbiguous)netPayBlockers.push("PAYROLL_LATENESS_SOURCE_AMBIGUOUS");
- if(latenessSourceIncomplete){}
+
  netPayBlockers.push("PAYROLL_BONUS_SOURCE_NOT_IMPLEMENTED");
  netPayBlockers.push("PAYROLL_EXTRA_SHIFT_SOURCE_NOT_IMPLEMENTED");
  netPayBlockers.push("PAYROLL_CARRYOVER_SOURCE_NOT_IMPLEMENTED");
