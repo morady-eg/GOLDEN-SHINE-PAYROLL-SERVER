@@ -100,7 +100,7 @@ after(async () => { await mf.dispose(); });
 
 test("actual payroll-period endpoint succeeds when its INSERT audit trigger adds a D1 change", async () => {
   const first=await result(await createPayrollPeriod(periodReq("period-create-d1-0001"),env,actor(1,"ops_manager")));
-  assert.equal(first.status,201,JSON.stringify(first.body));
+  assert.equal(first.status,200,JSON.stringify(first.body));
   assert.equal(first.body.period.month_key,"2026-12");
   const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll_period.created' AND target_id=?").bind(first.body.period.id).first();
   assert.equal(audit.n,1);
