@@ -56,6 +56,10 @@ export async function approvePayrollPeriod(req:Request,env:Env,actor:Session):Pr
   FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id WHERE p.id=?`).bind(periodId).first<{id:string;status:string;roster_employee_count:number|null;roster_count:number;snapshot_count:number;calculation_count:number;ready_lateness_count:number;final_pay_count:number;open_deductions:number;pending_extra_shifts:number;extra_snapshots:number}>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
+ if(actor.employeeId){
+  const ownRosterEntry=await env.DB.prepare("SELECT 1 FROM payroll_period_roster WHERE payroll_period_id=? AND employee_id=? LIMIT 1").bind(periodId,actor.employeeId).first();
+  if(ownRosterEntry)return json({error:"PAYROLL_SELF_APPROVAL_FORBIDDEN"},403);
+ }
  const count=period.roster_employee_count;
  if(!count||period.roster_count!==count||period.snapshot_count!==count||period.calculation_count!==count||period.ready_lateness_count!==count||period.final_pay_count!==count||period.open_deductions!==0||period.pending_extra_shifts!==0||period.extra_snapshots!==0)
   return json({error:"PAYROLL_APPROVAL_BLOCKED",blockers:{roster:period.roster_count,snapshots:period.snapshot_count,calculations:period.calculation_count,ready_lateness:period.ready_lateness_count,final_pay:period.final_pay_count,open_deductions:period.open_deductions,pending_extra_shifts:period.pending_extra_shifts,extra_snapshots:period.extra_snapshots}},409);
