@@ -26,10 +26,10 @@ test("new user creation uses the shared PBKDF2 work factor", () => {
   assert.doesNotMatch(usersSource, /iterations:100000/);
 });
 
-test("device decisions write an audit row only when the state change succeeds", () => {
+test("device decisions rely on the single canonical D1 audit trigger", () => {
   const start = identitySource.indexOf("export async function decideDevice");
   assert.notEqual(start, -1);
   const source = identitySource.slice(start);
-  assert.match(source, /"device\."\+decision/);
-  assert.match(source, /WHERE changes\(\)>0/);
+  assert.doesNotMatch(source, /INSERT INTO audit_events/);
+  assert.match(deviceMigration, /CREATE TRIGGER IF NOT EXISTS trg_device_decision_audit/);
 });
