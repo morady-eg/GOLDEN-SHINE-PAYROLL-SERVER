@@ -53,6 +53,13 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
   const response=await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"assign",supervisor_user_id:uid(2),employee_id:employeeId})}),env,ops);
   assert.equal(response.status,201);
  }
+ await db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,is_active,token_version,must_change_password) VALUES(?,?,?,?, 'general_supervisor',1,1,0)")
+  .bind(uid(3),"gs.other","hash","salt").run();
+ await assert.rejects(
+  db.prepare("INSERT INTO general_supervisor_assignments(id,supervisor_user_id,employee_id,assigned_by_user_id,is_active) VALUES(?,?,?,?,1)")
+   .bind(uid(42),uid(3),uid(30),uid(1)).run(),
+  /UNIQUE constraint failed/
+ );
  const gsUser=await db.prepare("SELECT employee_id FROM users WHERE id=?").bind(uid(2)).first();
  assert.equal(gsUser.employee_id,null,"GS login has no employee/site identity");
  const rows=await db.prepare("SELECT employee_id FROM general_supervisor_assignments WHERE supervisor_user_id=? AND is_active=1 ORDER BY employee_id").bind(uid(2)).all();
