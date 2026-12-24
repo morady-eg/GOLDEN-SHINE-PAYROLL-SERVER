@@ -9,7 +9,7 @@ This contract is deliberately stricter than the current database primitives. The
 - `payroll_periods` is unique by `month_key`; it can only be closed by an active `ops_manager`, and pending deductions block closure.
 - `payroll_period_employees` stores an immutable base-salary snapshot in integer piastres.
 - `deduction_ledger` stores immutable source identity and integer-piastre amounts. Pending, approved and applied rows reserve the monthly cap.
-- Migrations 0012–0013 require request correlation IDs, reject self-approval, force employee-originated requests into supervisor review, validate supervisor handoff against the employee's direct supervisor and site, and write append-only approval/audit events.
+- Migrations 0012–0014 require request correlation IDs, reject self-approval, force employee-originated requests into supervisor review, validate supervisor handoff against the employee's direct supervisor and site, write append-only approval/audit events, and add ops-only chronological immutable salary source history.
 - The current Worker has no financial routes. The current employee table has no salary field, and there are no canonical expense or penalty source tables in migrations 0001–0012. The payroll snapshot producer and payroll calculation engine are not implemented.
 
 ## Non-negotiable API rules
@@ -91,7 +91,7 @@ These are blockers, not optional polish:
 
 - Canonical expense request table and lifecycle, including amount, employee, requester, status and source identity.
 - Canonical penalty table/lifecycle and explicit authority for who can create/decide penalties.
-- Salary source/history and deterministic 30-day snapshot producer. The current `employees` table contains no salary field.
+- Deterministic 30-day snapshot producer from `employee_salary_history`. The source history now exists, but the monthly snapshot producer and mid-month proration/rounding rules are not implemented.
 - Attendance-to-lateness deduction rule and integer-piastre rounding specification.
 - Carryover rules and proof that carryover reservations count against the destination month's cap.
 - Payroll calculation engine with immutable result snapshot, source/version references and parity tests.
