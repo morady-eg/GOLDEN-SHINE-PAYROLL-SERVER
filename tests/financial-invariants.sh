@@ -968,8 +968,8 @@ sql "INSERT INTO extra_shift_catalog(id,code,label,created_by_user_id,request_id
 expect_fail "EXTRA_SHIFT_REQUEST_ACTOR_SCOPE_OR_PERIOD_INVALID" "
 INSERT INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,
  source_kind,status,created_by_user_id,created_by_role,request_id)
-VALUES('app-closed-period','p2','pe2','emp','app-closed-catalog','2026-02-15',
- 'employee','pending_gs','employee_user','employee','app-closed-period-0001');
+VALUES('app-closed-period','p2','pe-outside-roster','report_emp','app-closed-catalog','2026-02-15',
+ 'employee','pending_gs','report_user','employee','app-closed-period-0001');
 "
 expect_fail "PAYROLL_APPROVED_IMMUTABLE" "
 INSERT INTO bonus_awards(id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,reason,created_by_user_id,request_id)
