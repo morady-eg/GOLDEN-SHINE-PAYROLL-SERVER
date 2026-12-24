@@ -3,6 +3,8 @@
  * captured grace period. Reconstruct actual minutes late before applying
  * the company-wide 15-minute threshold.
  */
+import { calculateMonthlyLatenessDeductionPiasters } from "./payroll-lateness-money";
+
 export const PAYROLL_GRACE_MINUTES = 15;
 
 export type LatenessResult =
@@ -42,4 +44,52 @@ export function isLatenessEligibleAttendanceStatus(status: unknown): boolean {
   if (status === "accepted") return true;
   if (status === "rejected") return false;
   throw new RangeError("INVALID_ATTENDANCE_STATUS");
+}
+
+export type AttendanceLatenessInput = {
+  status: unknown;
+  late_minutes: unknown;
+  grace_minutes_snapshot: unknown;
+};
+
+export type MonthlyLatenessReservation =
+  | { ready: true; chargeable_late_minutes: bigint; deduction_piasters: bigint }
+  | { ready: false; blocker: "INVALID_MONTHLY_SALARY" | "ATTENDANCE_STATUS_UNRESOLVED" | "LATENESS_SOURCE_INCOMPLETE" | "LEGACY_LATENESS_AMBIGUOUS" };
+
+export function calculateMonthlyLatenessReservation(
+  monthlySalaryPiasters: number,
+  attendance: AttendanceLatenessInput[]
+): MonthlyLatenessReservation {
+  if (!Number.isSafeInteger(monthlySalaryPiasters) || monthlySalaryPiasters < 1) {
+    return { ready: false, blocker: "INVALID_MONTHLY_SALARY" };
+  }
+
+  let chargeableMinutes = 0n;
+  for (const row of attendance) {
+    if (row.status === "rejected") continue;
+    if (row.status !== "accepted") {
+      return { ready: false, blocker: "ATTENDANCE_STATUS_UNRESOLVED" };
+    }
+    if (!Number.isSafeInteger(row.late_minutes) || Number(row.late_minutes) < 0 ||
+        !Number.isSafeInteger(row.grace_minutes_snapshot) || Number(row.grace_minutes_snapshot) < 0 ||
+        Number(row.grace_minutes_snapshot) > 180) {
+      return { ready: false, blocker: "LATENESS_SOURCE_INCOMPLETE" };
+    }
+    const result = deriveChargeableLateMinutes(Number(row.late_minutes), Number(row.grace_minutes_snapshot));
+    if (!result.ready) {
+      return { ready: false, blocker: result.reason === "LEGACY_LATENESS_AMBIGUOUS"
+        ? "LEGACY_LATENESS_AMBIGUOUS" : "LATENESS_SOURCE_INCOMPLETE" };
+    }
+    chargeableMinutes += BigInt(result.chargeable_late_minutes);
+  }
+
+  try {
+    return {
+      ready: true,
+      chargeable_late_minutes: chargeableMinutes,
+      deduction_piasters: calculateMonthlyLatenessDeductionPiasters(monthlySalaryPiasters, chargeableMinutes)
+    };
+  } catch {
+    return { ready: false, blocker: "LATENESS_SOURCE_INCOMPLETE" };
+  }
 }
