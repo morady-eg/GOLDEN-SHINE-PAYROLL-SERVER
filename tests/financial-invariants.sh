@@ -573,6 +573,13 @@ expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE deduction_ledger SET status='rejec
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-late-cap-0002',decision_reason='Ops rejected test request',updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
 sql "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status) VALUES('self-rest','cap_emp','2026-12-28','2026-12-28','sup_user','general_supervisor','pending_ops');"
 expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE weekly_rest_requests SET status='approved',decided_by_user_id='cap_employee_user',decided_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id='self-rest';"
+# Weekly-rest requests keep their identity from creation and become immutable after Ops decides.
+sql "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status) VALUES('immutable-rest','emp','2026-12-29','2026-12-28','employee_user','employee','pending_ops');"
+expect_fail "WEEKLY_REST_REQUEST_IDENTITY_IMMUTABLE" "UPDATE weekly_rest_requests SET employee_id='cap_emp' WHERE id='immutable-rest';"
+sql "UPDATE weekly_rest_requests SET status='approved',decided_by_user_id='ops',decided_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id='immutable-rest';"
+expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "UPDATE weekly_rest_requests SET rest_date='2026-12-30' WHERE id='immutable-rest';"
+expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "UPDATE weekly_rest_requests SET decision_reason='rewritten after approval' WHERE id='immutable-rest';"
+expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "DELETE FROM weekly_rest_requests WHERE id='immutable-rest';"
 sql "INSERT INTO devices(id,user_id,device_fingerprint_hash,status) VALUES('self-device','cap_employee_user',lower(hex(randomblob(32))),'pending');"
 expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE devices SET status='approved',approved_by='cap_employee_user',approved_at=CURRENT_TIMESTAMP WHERE id='self-device';"
 sql "UPDATE users SET role='employee' WHERE id='cap_employee_user';"
