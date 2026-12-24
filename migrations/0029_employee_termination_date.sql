@@ -13,6 +13,7 @@ WHEN (NEW.employment_status='terminated' AND NEW.terminated_at IS NULL)
   OR date(NEW.terminated_at) IS NULL
   OR strftime('%Y-%m-%d',julianday(NEW.terminated_at))<>NEW.terminated_at
  ))
+ OR (NEW.terminated_at IS NOT NULL AND NEW.hired_at IS NOT NULL AND NEW.terminated_at<NEW.hired_at)
 BEGIN SELECT RAISE(ABORT,'EMPLOYEE_TERMINATION_DATE_INVALID'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_employee_termination_state_update
