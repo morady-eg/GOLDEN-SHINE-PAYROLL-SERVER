@@ -21,8 +21,8 @@ CREATE TABLE IF NOT EXISTS expense_requests (
 CREATE INDEX IF NOT EXISTS idx_expense_requests_employee_created
  ON expense_requests(employee_id,created_at DESC,id);
 
--- A source can only be created by its employee, their active direct supervisor
--- at the same site, or an active ops manager. GM/deputy have no financial path.
+-- A source can only be created by the employee or an active ops manager.
+-- General supervisors, GM and deputy_accounts cannot originate expense sources.
 -- The payroll snapshot must exist and its period must still be open.
 CREATE TRIGGER IF NOT EXISTS trg_expense_request_create_guard
 BEFORE INSERT ON expense_requests
