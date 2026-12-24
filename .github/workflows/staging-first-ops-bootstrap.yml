@@ -31,7 +31,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: morady-eg/GOLDEN-SHINE-PAYROLL-SERVER
-          ref: 571d1e5d4e2a0aa57dc46a580786979c6b7e4070
+          ref: 0ee6c15bcd44264a3c51a060c9973057bba18d8b
           path: staging-source
 
       - uses: actions/setup-node@v4
