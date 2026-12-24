@@ -82,7 +82,7 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
   FROM employees e WHERE e.id IN (${placeholders})`).bind(lastDay,lastDay,firstDay,lastDay,periodId,...sortedIds).all<SalarySourceRow>();
  if((rows.results||[]).length!==sortedIds.length)return json({error:"EMPLOYEE_NOT_FOUND"},404);
  const sources=rows.results||[];
- if(sources.some(x=>!x.hired_at||!/^\\d{4}-\\d{2}-\\d{2}$/.test(x.hired_at.slice(0,10))||Number.isNaN(Date.parse(x.hired_at.slice(0,10)+"T00:00:00Z"))))return json({error:"EMPLOYEE_HIRE_DATE_REQUIRED"},409);
+ if(sources.some(x=>!x.hired_at||!/^\d{4}-\\d{2}-\\d{2}$/.test(x.hired_at.slice(0,10))||Number.isNaN(Date.parse(x.hired_at.slice(0,10)+"T00:00:00Z"))))return json({error:"EMPLOYEE_HIRE_DATE_REQUIRED"},409);
  if(sources.some(x=>x.hired_at!.slice(0,10)>lastDay))return json({error:"EMPLOYEE_NOT_ELIGIBLE_FOR_PERIOD"},409);
  if(sources.some(x=>x.has_midmonth_change===1))return json({error:"PAYROLL_SALARY_PRORATION_RULE_REQUIRED"},409);
  if(sources.some(x=>!x.salary_history_id||!Number.isSafeInteger(x.monthly_salary_piasters)||Number(x.monthly_salary_piasters)<1))return json({error:"SALARY_HISTORY_NOT_FOUND"},409);
