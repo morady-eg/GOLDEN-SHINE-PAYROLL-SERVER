@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { effectivePermissions } from "../src/authorization.ts";
+import { effectivePermissions, PERMISSIONS } from "../src/authorization.ts";
 
-const perms=(role)=>new Set(effectivePermissions(role,[]));
+const perms=(role,overrides=[])=>new Set(effectivePermissions(role,overrides));
 
 test("Ops alone can manage application prices and bonus awards",()=>{
  const ops=perms("ops_manager"),gm=perms("gm"),deputy=perms("deputy_accounts");
@@ -30,11 +30,44 @@ test("employee can request and read only own application/bonus views",()=>{
  assert.equal(employee.has("bonuses.manage"),false);
 });
 
-
 test("only Ops can close a payroll period",()=>{
  const ops=perms("ops_manager"),deputy=perms("deputy_accounts"),gm=perms("gm"),gs=perms("general_supervisor");
  assert.equal(ops.has("payroll.close"),true);
  assert.equal(deputy.has("payroll.close"),false);
  assert.equal(gm.has("payroll.close"),false);
  assert.equal(gs.has("payroll.close"),false);
+});
+
+test("Ops receives the complete permission catalog",()=>{
+ const ops=perms("ops_manager");
+ assert.deepEqual([...ops].sort(),[...PERMISSIONS].sort());
+});
+
+test("permission overrides are subtractive and cannot elevate a role",()=>{
+ const gs=perms("general_supervisor",[
+  {permission_key:"attendance.review",effect:"revoke"},
+  {permission_key:"money.read",effect:"grant"},
+  {permission_key:"attachments.read",effect:"grant"},
+  {permission_key:"expenses.decide",effect:"grant"},
+  {permission_key:"payroll.close",effect:"grant"}
+ ]);
+ assert.equal(gs.has("attendance.review"),false,"a role-held permission can be revoked");
+ for(const key of ["money.read","attachments.read","expenses.decide","payroll.close"])
+  assert.equal(gs.has(key),false,`grant override must not elevate GS: ${key}`);
+});
+
+test("unknown roles default to no permissions",()=>{
+ assert.deepEqual(effectivePermissions("unknown_role",[
+  {permission_key:"payroll.close",effect:"grant"}
+ ]),[]);
+});
+
+test("invalid override effects do not change the role ceiling",()=>{
+ const gs=perms("general_supervisor",[
+  {permission_key:"attendance.review",effect:"grant"},
+  {permission_key:"employees.read",effect:"invalid"}
+ ]);
+ assert.equal(gs.has("attendance.review"),true);
+ assert.equal(gs.has("employees.read"),true);
+ assert.equal(gs.has("money.read"),false);
 });
