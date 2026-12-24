@@ -1,5 +1,7 @@
 import type { Env, Session } from "./identity";
 import { loadPermissions } from "./authorization";
+import { derivePayableDays, type AttendanceInput, type RestScheduleInput, type ShiftAssignmentInput, type WeeklyRestRequestInput } from "./payroll-days";
+import { calculateBasePayPiasters } from "./payroll-math";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -117,5 +119,191 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
   return json({error:"PAYROLL_SNAPSHOT_CREATE_CONFLICT"},409);
+ }
+}
+
+
+type CalculationSnapshotRow = {
+ id:string; employee_id:string; hired_at:string|null; base_salary_piasters:number;
+ salary_snapshot_json:string; salary_source_version:string;
+};
+type CalculationShiftRow = ShiftAssignmentInput & {
+ id:string; employee_id:string; shift_id:string; site_id_snapshot:string; timezone_snapshot:string;
+ shift_code_snapshot:string; shift_name_snapshot:string; grace_minutes_snapshot:number;
+};
+type CalculationAttendanceRow = {
+ id:string; employee_id:string; work_date:string; status:string; late_minutes:number;
+ clock_in_at:string|null; clock_out_at:string|null; shift_start_snapshot:string; shift_end_snapshot:string;
+};
+type CalculationRestRow = {id:string;employee_id:string;rest_date:string;status:string;decision_reason:string|null};
+type CalculationSiteRow = {id:string;timezone:string};
+
+export async function createPayrollDayCalculations(req:Request,env:Env,actor:Session):Promise<Response>{
+ if(actor.role!=="ops_manager"||!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const periodId=d.period_id,employeeIds=d.employee_ids,key=d.idempotency_key;
+ if(!idOk(periodId)||!Array.isArray(employeeIds)||employeeIds.length<1||employeeIds.length>50||
+    !employeeIds.every(idOk)||new Set(employeeIds).size!==employeeIds.length||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
+ const sortedIds=[...employeeIds].sort();
+ const requestHash=await sha256(JSON.stringify({period_id:periodId,employee_ids:sortedIds,calculation_version:"payable-days-v1"}));
+ const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
+ const period=await env.DB.prepare("SELECT id,month_key,status FROM payroll_periods WHERE id=?").bind(periodId).first<{id:string;month_key:string;status:string}>();
+ if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
+ if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
+ const firstDay=period.month_key+"-01",lastDay=monthEnd(period.month_key);
+ const placeholders=sortedIds.map(()=>"?").join(",");
+ const snapshotRows=await env.DB.prepare(`SELECT pe.id,pe.employee_id,pe.base_salary_piasters,pe.salary_snapshot_json,pe.salary_source_version,e.hired_at
+  FROM payroll_period_employees pe JOIN employees e ON e.id=pe.employee_id
+  WHERE pe.payroll_period_id=? AND pe.employee_id IN (${placeholders})
+  ORDER BY pe.employee_id`).bind(periodId,...sortedIds).all<CalculationSnapshotRow>();
+ const snapshots=snapshotRows.results||[];
+ if(snapshots.length!==sortedIds.length)return json({error:"PAYROLL_SNAPSHOT_REQUIRED"},409);
+ const requestId=uuid(),at=now(),leaseUntil=Date.now()+120000;
+ const lockStatements=snapshots.map(x=>env.DB.prepare(`INSERT INTO payroll_calculation_locks(
+  payroll_period_employee_id,payroll_period_id,employee_id,status,lease_until_ms,actor_user_id,request_id,created_at,updated_at
+ ) VALUES(?,?,?,'processing',?,?,?,?,?)
+ ON CONFLICT(payroll_period_employee_id) DO UPDATE SET
+  status='processing',lease_until_ms=excluded.lease_until_ms,actor_user_id=excluded.actor_user_id,
+  request_id=excluded.request_id,updated_at=excluded.updated_at
+ WHERE payroll_calculation_locks.status='released'
+  OR (payroll_calculation_locks.status='processing' AND payroll_calculation_locks.lease_until_ms<=?)`)
+  .bind(x.id,periodId,x.employee_id,leaseUntil,actor.userId,requestId,at,at,Date.now()));
+ try{await env.DB.batch(lockStatements);}catch{return json({error:"PAYROLL_CALCULATION_LOCK_CONFLICT"},409);}
+ const lockRows=await env.DB.prepare(`SELECT payroll_period_employee_id,request_id,status,lease_until_ms
+  FROM payroll_calculation_locks WHERE payroll_period_employee_id IN (${snapshots.map(()=>"?").join(",")})`)
+  .bind(...snapshots.map(x=>x.id)).all<{payroll_period_employee_id:string;request_id:string;status:string;lease_until_ms:number}>();
+ const held=new Set((lockRows.results||[]).filter(x=>x.request_id===requestId&&x.status==="processing").map(x=>x.payroll_period_employee_id));
+ if(held.size!==snapshots.length){
+  await env.DB.prepare(`UPDATE payroll_calculation_locks SET status='released',lease_until_ms=0,updated_at=?
+   WHERE request_id=? AND status='processing'`).bind(now(),requestId).run();
+  return json({error:"PAYROLL_CALCULATION_LOCK_CONFLICT"},409);
+ }
+ const release=async()=>{
+  await env.DB.prepare(`UPDATE payroll_calculation_locks SET status='released',lease_until_ms=0,updated_at=?
+   WHERE request_id=? AND status='processing'`).bind(now(),requestId).run();
+ };
+ try{
+  const [shiftResult,attendanceResult,restResult,siteResult]=await Promise.all([
+   env.DB.prepare(`SELECT id,employee_id,shift_id,effective_from,effective_to,shift_code_snapshot,shift_name_snapshot,
+    start_time_snapshot AS start_time,end_time_snapshot AS end_time,grace_minutes_snapshot,
+    site_id_snapshot,timezone_snapshot
+    FROM employee_shift_assignments
+    WHERE employee_id IN (${placeholders}) AND effective_from<=?
+     AND (effective_to IS NULL OR effective_to>=?)
+    ORDER BY employee_id,effective_from`).bind(...sortedIds,lastDay,firstDay).all<CalculationShiftRow>(),
+   env.DB.prepare(`SELECT id,employee_id,work_date,status,late_minutes,clock_in_at,clock_out_at,
+    shift_start_snapshot,shift_end_snapshot FROM attendance_days
+    WHERE employee_id IN (${placeholders}) AND work_date BETWEEN ? AND ?
+    ORDER BY employee_id,work_date`).bind(...sortedIds,firstDay,lastDay).all<CalculationAttendanceRow>(),
+   env.DB.prepare(`SELECT id,employee_id,rest_date,status,decision_reason FROM weekly_rest_requests
+    WHERE employee_id IN (${placeholders}) AND rest_date BETWEEN ? AND ?
+    ORDER BY employee_id,rest_date,id`).bind(...sortedIds,firstDay,lastDay).all<CalculationRestRow>(),
+   env.DB.prepare(`SELECT e.id,s.timezone FROM employees e JOIN sites s ON s.id=e.site_id
+    WHERE e.id IN (${placeholders})`).bind(...sortedIds).all<CalculationSiteRow>()
+  ]);
+  const group=<T extends {employee_id:string}>(rows:T[])=>{
+   const out=new Map<string,T[]>();for(const row of rows){const list=out.get(row.employee_id)||[];list.push(row);out.set(row.employee_id,list);}return out;
+  };
+  const shiftsByEmployee=group(shiftResult.results||[]);
+  const attendanceByEmployee=group(attendanceResult.results||[]);
+  const restsByEmployee=group(restResult.results||[]);
+  const siteTimezone=new Map((siteResult.results||[]).map(x=>[x.id,x.timezone]));
+  const calculated:Array<{
+   id:string;employee_id:string;payroll_period_employee_id:string;payable_days:number;absence_days:number;
+   base_salary_piasters:number;base_pay_piasters:number;mode:string;present_dates:string[];
+   paid_rest_dates:string[];absence_dates:string[];source_hash:string;source_snapshot_json:string;
+  }>=[];
+  for(const snapshot of snapshots){
+   if(!snapshot.hired_at||!/^\d{4}-\d{2}-\d{2}$/.test(snapshot.hired_at.slice(0,10)))
+    {await release();return json({error:"EMPLOYEE_HIRE_DATE_REQUIRED",employee_id:snapshot.employee_id},409);}
+   if(!Number.isSafeInteger(snapshot.base_salary_piasters)||snapshot.base_salary_piasters<1)
+    {await release();return json({error:"PAYROLL_SALARY_SNAPSHOT_INVALID",employee_id:snapshot.employee_id},409);}
+   let salarySnapshot:Record<string,unknown>;
+   try{salarySnapshot=JSON.parse(snapshot.salary_snapshot_json) as Record<string,unknown>;}catch
+    {await release();return json({error:"PAYROLL_SALARY_SNAPSHOT_INVALID",employee_id:snapshot.employee_id},409);}
+   const rawSchedule=salarySnapshot.weekly_rest_schedule;
+   const schedules=Array.isArray(rawSchedule)?rawSchedule as RestScheduleInput[]:[];
+   const employeeShifts=shiftsByEmployee.get(snapshot.employee_id)||[];
+   const zones=[...new Set(employeeShifts.map(x=>x.timezone_snapshot).filter(x=>typeof x==="string"&&x.length>0))];
+   if(zones.length>1){await release();return json({error:"PAYROLL_TIMEZONE_CHANGE_UNSUPPORTED",employee_id:snapshot.employee_id},409);}
+   const timezone=zones[0]||siteTimezone.get(snapshot.employee_id)||"";
+   if(!timezone){await release();return json({error:"PAYROLL_TIMEZONE_MISSING",employee_id:snapshot.employee_id},409);}
+   const shiftInputs:ShiftAssignmentInput[]=employeeShifts.map(x=>({
+    effective_from:x.effective_from,effective_to:x.effective_to,start_time:x.start_time,end_time:x.end_time
+   }));
+   const attendanceRows=attendanceByEmployee.get(snapshot.employee_id)||[];
+   const attendance:AttendanceInput[]=attendanceRows.map(x=>({work_date:x.work_date,status:x.status as AttendanceInput["status"]}));
+   const restRows=restsByEmployee.get(snapshot.employee_id)||[];
+   const weeklyRestRequests:WeeklyRestRequestInput[]=restRows.map(x=>({rest_date:x.rest_date,status:x.status as WeeklyRestRequestInput["status"]}));
+   const derived=derivePayableDays({
+    month_key:period.month_key,hired_at:snapshot.hired_at.slice(0,10),now_iso:now(),timezone,
+    rest_schedules:schedules,shift_assignments:shiftInputs,attendance,weekly_rest_requests:weeklyRestRequests
+   });
+   if(!derived.ready){
+    await release();
+    return json({error:derived.reason,employee_id:snapshot.employee_id,dates:derived.dates},409);
+   }
+   let basePay:number;
+   try{basePay=calculateBasePayPiasters(snapshot.base_salary_piasters,derived.payable_days);}
+   catch{await release();return json({error:"PAYROLL_BASE_PAY_INVALID",employee_id:snapshot.employee_id},409);}
+   const sourceSnapshot={
+    month_key:period.month_key,employee_id:snapshot.employee_id,hired_at:snapshot.hired_at.slice(0,10),
+    salary_history_id:snapshot.salary_source_version,monthly_salary_piasters:snapshot.base_salary_piasters,
+    timezone,weekly_rest_schedule:schedules,
+    shift_assignments:employeeShifts.map(x=>({
+     id:x.id,shift_id:x.shift_id,effective_from:x.effective_from,effective_to:x.effective_to,
+     shift_code:x.shift_code_snapshot,shift_name:x.shift_name_snapshot,start_time:x.start_time,
+     end_time:x.end_time,grace_minutes:x.grace_minutes_snapshot,site_id:x.site_id_snapshot,timezone:x.timezone_snapshot
+    })),
+    attendance:attendanceRows.map(x=>({
+     id:x.id,work_date:x.work_date,status:x.status,late_minutes:x.late_minutes,
+     clock_in_at:x.clock_in_at,clock_out_at:x.clock_out_at,
+     shift_start_snapshot:x.shift_start_snapshot,shift_end_snapshot:x.shift_end_snapshot
+    })),
+    weekly_rest_requests:restRows.map(x=>({id:x.id,rest_date:x.rest_date,status:x.status,decision_reason:x.decision_reason})),
+    payable_days:derived.payable_days,absence_days:derived.absence_days,base_pay_piasters:basePay,
+    derivation:{mode:derived.mode,present_dates:derived.present_dates,paid_rest_dates:derived.paid_rest_dates,absence_dates:derived.absence_dates}
+   };
+   const serialized=JSON.stringify(sourceSnapshot);
+   calculated.push({
+    id:uuid(),employee_id:snapshot.employee_id,payroll_period_employee_id:snapshot.id,
+    payable_days:derived.payable_days,absence_days:derived.absence_days,
+    base_salary_piasters:snapshot.base_salary_piasters,base_pay_piasters:basePay,mode:derived.mode,
+    present_dates:derived.present_dates,paid_rest_dates:derived.paid_rest_dates,absence_dates:derived.absence_dates,
+    source_hash:await sha256(serialized),source_snapshot_json:serialized
+   });
+  }
+  const response={ok:true,period_id:periodId,month_key:period.month_key,request_id:requestId,
+   calculations:calculated.map(x=>({
+    id:x.id,employee_id:x.employee_id,payable_days:x.payable_days,absence_days:x.absence_days,
+    base_salary_piasters:x.base_salary_piasters,base_pay_piasters:x.base_pay_piasters,mode:x.mode,
+    present_dates:x.present_dates,paid_rest_dates:x.paid_rest_dates,absence_dates:x.absence_dates
+   }))};
+  const extendedLease=Date.now()+120000,completedAt=now();
+  const statements=[
+   ...calculated.map(x=>env.DB.prepare(`UPDATE payroll_calculation_locks SET lease_until_ms=?,updated_at=?
+    WHERE payroll_period_employee_id=? AND request_id=? AND status='processing' AND lease_until_ms>?`)
+    .bind(extendedLease,completedAt,x.payroll_period_employee_id,requestId,Date.now())),
+   env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')")
+    .bind(uuid(),actor.userId,key,requestHash),
+   ...calculated.map(x=>env.DB.prepare(`INSERT INTO payroll_day_calculations(
+    id,payroll_period_id,payroll_period_employee_id,employee_id,payable_days,absence_days,base_pay_piasters,
+    source_hash,source_snapshot_json,calculation_version,created_by_user_id,request_id
+   ) VALUES(?,?,?,?,?,?,?,?,?,'payable-days-v1',?,?)`).bind(
+    x.id,periodId,x.payroll_period_employee_id,x.employee_id,x.payable_days,x.absence_days,x.base_pay_piasters,
+    x.source_hash,x.source_snapshot_json,actor.userId,requestId)),
+   ...calculated.map(x=>env.DB.prepare(`UPDATE payroll_calculation_locks SET status='completed',lease_until_ms=0,updated_at=?
+    WHERE payroll_period_employee_id=? AND request_id=? AND status='processing'`)
+    .bind(completedAt,x.payroll_period_employee_id,requestId)),
+   env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
+    .bind(JSON.stringify(response),completedAt,actor.userId,key,requestHash)
+  ];
+  const results=await env.DB.batch(statements);
+  if(results.some(x=>x.meta.changes!==1))throw new Error("PAYROLL_CALCULATION_COMMIT_CONFLICT");
+  return json(response,201);
+ }catch{
+  await release();
+  const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
+  return json({error:"PAYROLL_CALCULATION_COMMIT_CONFLICT"},409);
  }
 }
