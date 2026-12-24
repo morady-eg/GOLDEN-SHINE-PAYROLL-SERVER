@@ -305,7 +305,8 @@ INSERT INTO payroll_period_employees(
 add_expense_source 'exp-5' 'pe2' 'emp' 100 'employee_user' 'test-request-0010'
 # Prepare the matching immutable source while the period is still open.
 # The later d6 insert must reach the closed-period guard, not fail earlier on source mismatch.
-add_expense_source 'exp-6' 'pe2' 'emp' 1 'employee_user' 'test-request-0011'
+add_expense_source 'exp-6' 'pe2' 'emp' 1 'ops' 'test-request-0011'
+add_expense_source 'exp-7' 'pe2' 'emp' 1 'employee_user' 'test-request-0012'
 sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
@@ -323,7 +324,7 @@ UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CUR
 "
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d5-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d5';"
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-d5-0001',decision_reason='Invalid request',updated_at=CURRENT_TIMESTAMP WHERE id='d5';"
-sql "INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id) VALUES('d7','p2','pe2','emp','expense','expense','exp-6',1,'pending_supervisor','employee_user','test-request-0011');"
+sql "INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id) VALUES('d7','p2','pe2','emp','expense','expense','exp-7',1,'pending_supervisor','employee_user','test-request-0012');"
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d7-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d7';"
 sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='approve-d7-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d7';"
 sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0002' WHERE id='p2';"
