@@ -17,19 +17,13 @@ const db = await mf.getD1Database("DB");
 
 before(async () => {
   const files = (await readdir(migrationsDir))
-    .filter(name => /^\\d+_.*\\.sql$/.test(name))
+    .filter(name => /^\d+_.*\.sql$/.test(name))
     .sort((a, b) => Number(a.split("_")[0]) - Number(b.split("_")[0]));
   assert.ok(files.length > 0, "migration files must be present");
   for (const file of files) {
     await db.exec(await readFile(path.join(migrationsDir, file), "utf8"));
   }
-  await db.prepare(`
-    CREATE TABLE d1_batch_atomicity_probe (
-      employee_key TEXT PRIMARY KEY,
-      request_key TEXT NOT NULL UNIQUE,
-      marker TEXT NOT NULL
-    )
-  `).run();
+  await db.prepare("CREATE TABLE d1_batch_atomicity_probe (employee_key TEXT PRIMARY KEY, request_key TEXT NOT NULL UNIQUE, marker TEXT NOT NULL)").run();
 });
 
 after(async () => {
@@ -42,13 +36,13 @@ test("applies all migrations and retains the one-payout and idempotency unique c
   ).first();
   assert.ok(payout?.sql);
   assert.match(payout.sql, /final_pay_snapshot_id TEXT NOT NULL UNIQUE/);
-  assert.match(payout.sql, /UNIQUE\\(payroll_period_employee_id\\)/);
+  assert.match(payout.sql, /UNIQUE\(payroll_period_employee_id\)/);
 
   const idempotency = await db.prepare(
     "SELECT sql FROM sqlite_master WHERE type='table' AND name='idempotency_keys'"
   ).first();
   assert.ok(idempotency?.sql);
-  assert.match(idempotency.sql, /UNIQUE\\(actor_user_id, idempotency_key\\)/);
+  assert.match(idempotency.sql, /UNIQUE\(actor_user_id, idempotency_key\)/);
 });
 
 test("rolls back earlier statements when a later statement in one D1 batch fails", async () => {
