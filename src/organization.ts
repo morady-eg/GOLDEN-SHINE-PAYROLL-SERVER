@@ -22,7 +22,6 @@ function dateOnly(v:unknown):v is string{return typeof v==="string"&&/^\d{4}-\d{
 
 export async function listSites(env:Env,session:Session){
  if(!(await allowed(env,session,"sites.read")))return json({error:"FORBIDDEN"},403);
- if(session.role==="general_supervisor")return json({sites:[]});
  const r=await env.DB.prepare("SELECT id,code,name,is_active FROM sites ORDER BY name LIMIT 500").all();
  return json({sites:r.results||[]});
 }
