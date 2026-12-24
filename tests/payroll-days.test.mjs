@@ -55,6 +55,23 @@ test("February still uses the full 30-day payroll basis",()=>{
   }
 });
 
+test("a 31-day month with an absence blocks until day-31 allocation is specified",()=>{
+  const input=structuredClone(base);
+  acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
+  input.attendance.find(x=>x.work_date==="2026-01-05").status="rejected";
+  const result=derivePayableDays(input);
+  assert.deepEqual(result,{ready:false,reason:"PAYROLL_31_DAY_MONTH_POLICY_REQUIRED",dates:["2026-01-31"]});
+});
+
+test("a partial hire in a 31-day month blocks until the 30-day allocation is specified",()=>{
+  const input=structuredClone(base);
+  input.hired_at="2026-01-15";
+  input.rest_schedules=[{effective_from:"2026-01-15",day_of_week:5}];
+  acceptedForWorkingDays(input,"2026-01-15","2026-01-31");
+  const result=derivePayableDays(input);
+  assert.deepEqual(result,{ready:false,reason:"PAYROLL_31_DAY_MONTH_POLICY_REQUIRED",dates:["2026-01-31"]});
+});
+
 test("full month deducts only a rejected or closed-window absent workday",()=>{
   const input=structuredClone(base);
   acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
