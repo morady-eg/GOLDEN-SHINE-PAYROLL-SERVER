@@ -362,6 +362,11 @@ UPDATE deduction_ledger
 SET status='approved',last_actor_user_id='ops',last_request_id='self-approve-0001',updated_at=CURRENT_TIMESTAMP
 WHERE id='self-approval';
 "
+expect_fail "DEDUCTION_TRANSITION_NOT_ALLOWED" "
+UPDATE deduction_ledger
+SET status='applied',last_actor_user_id='ops',last_request_id='skip-approval-0001',updated_at=CURRENT_TIMESTAMP
+WHERE id='self-approval';
+"
 
 assert_eq "SELECT COUNT(*) FROM deduction_approval_events WHERE deduction_id='d1';" "4" "creation, supervisor handoff, approval and application have immutable decision history"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='deduction_ledger' AND target_id='d1';" "4" "financial lifecycle writes general audit events"
