@@ -19,6 +19,7 @@ test("administrative sessions receive a 7-day absolute lifetime", () => {
 
 const usersSource = await readFile(new URL("../src/users.ts", import.meta.url), "utf8");
 const identitySource = await readFile(new URL("../src/identity.ts", import.meta.url), "utf8");
+const deviceMigration = await readFile(new URL("../migrations/0054_device_decision_audit.sql", import.meta.url), "utf8");
 
 test("new user creation uses the shared PBKDF2 work factor", () => {
   assert.match(usersSource, /PASSWORD_ITERATIONS/);
