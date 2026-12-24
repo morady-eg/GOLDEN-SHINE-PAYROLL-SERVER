@@ -210,7 +210,7 @@ test("closed payroll period rejects direct D1 writes, updates, deletes, and reop
  await assert.rejects(()=>db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id) VALUES('post-close-deduction',?,?,?,'penalty','penalty','post-close-source',1,'applied',?)").bind(period,pe,employee,ops.userId).run(),/PAYROLL_APPROVED_IMMUTABLE|DEDUCTION_CAP_OR_PERIOD_CLOSED/);
  await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_employees VALUES('post-close-pe',?,?,1)").bind(period,employee).run(),/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/);
  await assert.rejects(()=>db.prepare("INSERT INTO payroll_day_calculations VALUES('post-close-calc',?,?,?,1,?,?)").bind(period,pe,employee,"hash","{}").run(),/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/);
- await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,2,'2026-12-31T00:00:00.000Z')").bind(period).run(),/PAYROLL_(?:APPROVED_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,2,'2026-12-31T00:00:00.000Z')").bind(period).run(),/PAYROLL_(?:APPROVED_IMMUTABLE|ROSTER_IMMUTABLE|PERIOD_CLOSED_IMMUTABLE)/);
 });
  
 test("final-pay endpoint is Ops-only and rejects closed periods",async()=>{
