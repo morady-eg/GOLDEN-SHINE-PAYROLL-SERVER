@@ -129,7 +129,7 @@ sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d1','p1','pe1','emp','expense','expense','exp-1',7000,'pending_ops','employee_user','test-request-0004');
+) VALUES('d1','p1','pe1','emp','expense','expense','exp-1',7000,'pending_supervisor','employee_user','test-request-0004');
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe1' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "7000" "pending reservation consumes cap"
 
@@ -191,7 +191,7 @@ sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d2','p1','pe1','emp','penalty','penalty','pen-2',3000,'pending_ops','employee_user','test-request-0007');
+) VALUES('d2','p1','pe1','emp','penalty','penalty','pen-2',3000,'pending_supervisor','employee_user','test-request-0007');
 "
 expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
 INSERT INTO deduction_ledger(
@@ -205,7 +205,7 @@ sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d4','p1','pe1','emp','penalty','penalty','pen-4',3000,'pending_ops','employee_user','test-request-0009');
+) VALUES('d4','p1','pe1','emp','penalty','penalty','pen-4',3000,'pending_supervisor','employee_user','test-request-0009');
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe1' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "10000" "rejected reservation released; applied and pending remain counted"
 
@@ -223,7 +223,7 @@ INSERT INTO payroll_period_employees(
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d5','p2','pe2','emp','expense','expense','exp-5',100,'pending_ops','employee_user','test-request-0010');
+) VALUES('d5','p2','pe2','emp','expense','expense','exp-5',100,'pending_supervisor','employee_user','test-request-0010');
 "
 expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='employee_user',closed_at=CURRENT_TIMESTAMP WHERE id='p2';
