@@ -58,3 +58,8 @@
 - [ ] D1 recursive trigger rejects reporting-line cycles under direct SQL writes.
 - [ ] A supervisor account cannot be demoted/deactivated/unlinked while active employees report to it.
 - [ ] A site/job cannot be deactivated while active employees reference it.
+
+- [ ] General supervisor cannot list or search employees outside the supervisor's own site, including when direct report IDs are forged.
+- [ ] General supervisor site list contains only the supervisor's own active site.
+- [ ] API and D1 reject assigning a report to a supervisor from another site.
+- [ ] A supervisor cannot change site or become inactive while active direct reports remain assigned.

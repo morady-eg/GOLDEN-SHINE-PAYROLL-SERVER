@@ -48,7 +48,8 @@ export async function listEmployees(request: Request, env: Env, session: Session
   if (session.role === "general_supervisor") {
     if (!session.employeeId) return reply({ employees: [], limit: rawLimit, offset: rawOffset });
     conditions.push("(e.id = ? OR e.supervisor_employee_id = ?)");
-    bindings.push(session.employeeId, session.employeeId);
+    conditions.push("e.site_id = (SELECT site_id FROM employees WHERE id = ? AND employment_status = 'active')");
+    bindings.push(session.employeeId, session.employeeId, session.employeeId);
   } else if (session.role !== "ops_manager" && session.role !== "gm" && session.role !== "deputy_accounts") {
     return reply({ error: "FORBIDDEN" }, 403);
   }

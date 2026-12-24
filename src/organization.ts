@@ -21,6 +21,11 @@ function text(v:unknown,max:number){return typeof v==="string"?v.trim().slice(0,
 
 export async function listSites(env:Env,session:Session){
  if(!(await allowed(env,session,"sites.read")))return json({error:"FORBIDDEN"},403);
+ if(session.role==="general_supervisor"){
+  if(!session.employeeId)return json({sites:[]});
+  const r=await env.DB.prepare("SELECT s.id,s.code,s.name,s.is_active FROM sites s JOIN employees e ON e.site_id=s.id WHERE e.id=? AND e.employment_status='active' ORDER BY s.name LIMIT 1").bind(session.employeeId).all();
+  return json({sites:r.results||[]});
+ }
  const r=await env.DB.prepare("SELECT id,code,name,is_active FROM sites ORDER BY name LIMIT 500").all();
  return json({sites:r.results||[]});
 }
@@ -69,9 +74,9 @@ export async function saveJob(req:Request,env:Env,actor:Session,update=false){
   return json({ok:true,job:{id,code,title,is_active:update?active:true}});
  }catch{return json({error:"JOB_CONFLICT"},409)}
 }
-async function validSupervisor(env:Env,supervisorId:string|null){
+async function validSupervisor(env:Env,supervisorId:string|null,siteId:string){
  if(!supervisorId)return true;
- const r=await env.DB.prepare("SELECT 1 FROM employees e JOIN users u ON u.employee_id=e.id WHERE e.id=? AND e.employment_status='active' AND u.role='general_supervisor' AND u.is_active=1 LIMIT 1").bind(supervisorId).first();
+ const r=await env.DB.prepare("SELECT 1 FROM employees e JOIN users u ON u.employee_id=e.id WHERE e.id=? AND e.site_id=? AND e.employment_status='active' AND u.role='general_supervisor' AND u.is_active=1 LIMIT 1").bind(supervisorId,siteId).first();
  return !!r;
 }
 export async function saveEmployee(req:Request,env:Env,actor:Session,update=false){
@@ -81,7 +86,7 @@ export async function saveEmployee(req:Request,env:Env,actor:Session,update=fals
  const supervisorId=d.supervisor_employee_id===null||d.supervisor_employee_id===""||d.supervisor_employee_id===undefined?null:d.supervisor_employee_id;
  const status=update?d.employment_status:"active";
  if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>160||!idOk(jobId)||!idOk(siteId)||(supervisorId!==null&&!idOk(supervisorId))||!["active","suspended","terminated"].includes(String(status))||(update&&!idOk(d.employee_id))||(d.hired_at!==undefined&&d.hired_at!==null&&(typeof d.hired_at!=="string"||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(d.hired_at))))return json({error:"INVALID_REQUEST"},400);
- if(!(await validSupervisor(env,supervisorId as string|null)))return json({error:"INVALID_SUPERVISOR"},400);
+ if(!(await validSupervisor(env,supervisorId as string|null,siteId as string)))return json({error:"INVALID_SUPERVISOR"},400);
  const id=update?d.employee_id as string:uuid(),at=now();
  const refs=await env.DB.prepare("SELECT (SELECT is_active FROM jobs WHERE id=?) AS job_active,(SELECT is_active FROM sites WHERE id=?) AS site_active").bind(jobId,siteId).first<{job_active:number|null;site_active:number|null}>();
  if(!refs||refs.job_active!==1||refs.site_active!==1)return json({error:"INACTIVE_OR_MISSING_REFERENCE"},400);

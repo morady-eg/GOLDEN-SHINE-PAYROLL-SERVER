@@ -40,3 +40,9 @@ Migration: keep old backend authoritative; run both engines in parallel on contr
 - Reporting-line cycles are rejected by a recursive trigger, including direct SQL writes.
 - A general-supervisor account cannot be demoted, deactivated or unlinked while active employees report to it; reassign reports first.
 - Sites/jobs cannot be deactivated while active employees still depend on them.
+
+## Supervisor site isolation
+- A general supervisor's employee-directory query is constrained to the supervisor's own active site and direct reports; caller-supplied site filters cannot widen it.
+- Site listings for general supervisors return only their own active site.
+- A report and its assigned general supervisor must belong to the same site. D1 triggers enforce this on direct writes as well as API validation.
+- A supervisor cannot be moved to another site or made inactive while active direct reports remain assigned; reassign reports first.
