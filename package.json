@@ -7,11 +7,10 @@
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck",
     "test:payroll-days": "node --experimental-strip-types --test tests/payroll-days.test.mjs tests/payroll-lateness.test.mjs tests/payroll-lateness-money.test.mjs tests/authorization.test.mjs tests/payroll-final-pay.test.mjs tests/payroll-close.test.mjs",
-    "test:d1": "vitest run --config vitest.config.mjs"
+    "test:d1": "node --experimental-strip-types --test tests/d1-runtime.integration.test.mjs"
   },
   "devDependencies": {
     "typescript": "^5.8.3",
-    "@cloudflare/vitest-plugin": "1.0.0",
-    "vitest": "4.1.0"
+    "miniflare": "5.20261217.1"
   }
 }
