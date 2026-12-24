@@ -11,3 +11,7 @@ export function adminRoutePermission(method:string,path:string):string|null{
  if((method==="GET"&&path==="/admin/devices")||(method==="POST"&&path==="/admin/devices/decision"))return "devices.manage";
  return null;
 }
+
+export function isSelfApproval(actor:{userId:string;employeeId:string|null},targetEmployeeId:string,createdByUserId:string):boolean{
+ return actor.userId===createdByUserId||(actor.employeeId!==null&&actor.employeeId===targetEmployeeId);
+}
