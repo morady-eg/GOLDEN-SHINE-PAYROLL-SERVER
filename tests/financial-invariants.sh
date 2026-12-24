@@ -513,7 +513,7 @@ expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "UPDATE employee_shift_assignments SET 
 expect_fail "SHIFT_ASSIGNMENT_IMMUTABLE" "DELETE FROM employee_shift_assignments WHERE id='assign-emp';"
 expect_fail "SHIFT_ASSIGNMENT_SOURCE_OR_ACTOR_INVALID" "
 INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot)
-VALUES('assign-gm','emp','shift-1','2099-01-01',NULL,'gm_user','DAY','Day shift','10:00','18:00',30);
+VALUES('assign-gm','cap_emp','shift-1','2099-01-01',NULL,'gm_user','DAY','Day shift','10:00','18:00',30);
 "
 
 # Weekly rest schedules are append-only, audited and cannot rewrite payroll snapshots.
