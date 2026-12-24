@@ -384,7 +384,8 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
   (SELECT COUNT(*) FROM payroll_period_roster r
    JOIN payroll_period_employees pe ON pe.payroll_period_id=r.payroll_period_id AND pe.employee_id=r.employee_id
    LEFT JOIN payroll_lateness_reservations lr ON lr.payroll_period_employee_id=pe.id
-   WHERE r.payroll_period_id=p.id AND lr.id IS NULL) AS missing_lateness_reservations
+   WHERE r.payroll_period_id=p.id AND lr.id IS NULL) AS missing_lateness_reservations,
+  (SELECT COUNT(*) FROM payroll_final_pay_snapshots f WHERE f.payroll_period_id=p.id) AS final_pay_snapshot_count
  FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id
  WHERE p.id=?`).bind(periodId).first<ReconciliationPeriodRow>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
