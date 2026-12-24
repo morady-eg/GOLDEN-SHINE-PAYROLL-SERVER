@@ -31,7 +31,6 @@ test("full calendar month pays the 30-day basis when there are no absences",()=>
   const input=structuredClone(base);
   acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
   const result=derivePayableDays(input);
-  console.log("debug result", result);
   assert.equal(result.ready,true);
   if(result.ready) {
     assert.equal(result.mode,"full_month_30_day_basis");
