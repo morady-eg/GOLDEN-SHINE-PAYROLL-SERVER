@@ -39,7 +39,7 @@ function cairoTimestamp(){
 }
 
 export async function createExtraShiftRequest(req:Request,env:Env,actor:Session):Promise<Response>{
- if(!["employee","general_supervisor"].includes(actor.role)||!actor.employeeId||
+ if(!["employee","general_supervisor"].includes(actor.role)||(actor.role==="employee"&&!actor.employeeId)||
   !(await permitted(env,actor,actor.role==="employee"?"extra_shifts.request":"extra_shifts.confirm")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const employeeId=actor.role==="employee"?actor.employeeId:d.employee_id;
@@ -54,9 +54,8 @@ export async function createExtraShiftRequest(req:Request,env:Env,actor:Session)
   WHERE p.month_key=substr(?,1,7) AND p.status='open' AND e.id=? AND e.employment_status='active'
    AND EXISTS(SELECT 1 FROM extra_shift_catalog c WHERE c.id=? AND c.is_active=1)
    AND (?='employee' AND EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.role='employee' AND u.employee_id=e.id AND u.is_active=1)
-    OR ?='general_supervisor' AND EXISTS(SELECT 1 FROM users u JOIN employees s ON s.id=u.employee_id
-      WHERE u.id=? AND u.role='general_supervisor' AND u.is_active=1 AND s.id=e.supervisor_employee_id
-       AND s.employment_status='active' AND s.site_id=e.site_id))
+    OR ?='general_supervisor' AND EXISTS(SELECT 1 FROM general_supervisor_assignments gsa
+      WHERE gsa.supervisor_user_id=? AND gsa.employee_id=e.id AND gsa.is_active=1))
   LIMIT 1`).bind(applicationDate,employeeId,catalogId,actor.role,actor.userId,actor.role,actor.userId).first<{period_id:string;period_employee_id:string;employee_id:string}>();
  if(!target)return json({error:"EXTRA_SHIFT_EMPLOYEE_OR_PERIOD_NOT_ELIGIBLE"},409);
  const id=uuid(),requestId=uuid(),at=now();
@@ -78,7 +77,7 @@ export async function createExtraShiftRequest(req:Request,env:Env,actor:Session)
 }
 
 export async function confirmExtraShiftRequest(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="general_supervisor"||!actor.employeeId||!(await permitted(env,actor,"extra_shifts.confirm")))return json({error:"FORBIDDEN"},403);
+ if(actor.role!=="general_supervisor"||!(await permitted(env,actor,"extra_shifts.confirm")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.request_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["confirm","reject"].includes(String(decision))||reason.length>500||(decision==="reject"&&reason.length<3))return json({error:"INVALID_REQUEST"},400);
@@ -86,10 +85,9 @@ export async function confirmExtraShiftRequest(req:Request,env:Env,actor:Session
  try{
   const r=await env.DB.prepare(`UPDATE extra_shift_requests SET status=?,confirmed_by_user_id=?,confirmation_mode='gs_manual',
    confirmed_at=?,decision_reason=? WHERE id=? AND status='pending_gs' AND EXISTS(
-    SELECT 1 FROM employees e JOIN employees s ON s.id=e.supervisor_employee_id
-    WHERE e.id=extra_shift_requests.employee_id AND e.employment_status='active'
-     AND s.id=? AND s.site_id=e.site_id AND s.employment_status='active')`)
-   .bind(status,actor.userId,at,decision==="reject"?reason:null,id,actor.employeeId).run();
+    SELECT 1 FROM general_supervisor_assignments gsa
+     WHERE gsa.employee_id=extra_shift_requests.employee_id AND gsa.supervisor_user_id=? AND gsa.is_active=1)`)
+    .bind(status,actor.userId,at,decision==="reject"?reason:null,id,actor.userId).run();
   if(!r.meta.changes)return json({error:"EXTRA_SHIFT_NOT_FOUND_OR_NOT_IN_SCOPE_OR_ALREADY_DECIDED"},409);
   return json({ok:true,request_id:id,status});
  }catch{return json({error:"EXTRA_SHIFT_CONFIRMATION_REJECTED"},409);}
@@ -190,7 +188,7 @@ export async function listExtraShiftRequests(url:URL,env:Env,actor:Session):Prom
   WHERE (?='' OR substr(x.application_date,1,7)=?) AND (?='' OR x.status=?)`;
  const binds:(string|number)[]=[actor.role,month,month,status,status];
  if(actor.role==="employee"){if(!actor.employeeId)return json({requests:[]});sql+=" AND x.employee_id=?";binds.push(actor.employeeId);}
- else if(actor.role==="general_supervisor"){if(!actor.employeeId)return json({requests:[]});sql+=" AND (e.id=? OR e.supervisor_employee_id=?) AND e.site_id=(SELECT site_id FROM employees WHERE id=? AND employment_status='active')";binds.push(actor.employeeId,actor.employeeId,actor.employeeId);}
+  else if(actor.role==="general_supervisor"){sql+=" AND EXISTS(SELECT 1 FROM general_supervisor_assignments gsa WHERE gsa.supervisor_user_id=? AND gsa.employee_id=e.id AND gsa.is_active=1)";binds.push(actor.userId);}
  else if(!["ops_manager","gm","deputy_accounts"].includes(actor.role))return json({error:"FORBIDDEN"},403);
  sql+=" ORDER BY x.created_at DESC,x.id DESC LIMIT ?";binds.push(limit);
  const rows=await env.DB.prepare(sql).bind(...binds).all();
@@ -207,7 +205,7 @@ export async function listBonusAwards(url:URL,env:Env,actor:Session):Promise<Res
   WHERE (?='' OR p.month_key=?)`;
  const binds:(string|number)[]=[actor.role,month,month];
  if(actor.role==="employee"){if(!actor.employeeId)return json({bonuses:[]});sql+=" AND b.employee_id=?";binds.push(actor.employeeId);}
- else if(actor.role==="general_supervisor"){if(!actor.employeeId)return json({bonuses:[]});sql+=" AND (e.id=? OR e.supervisor_employee_id=?) AND e.site_id=(SELECT site_id FROM employees WHERE id=? AND employment_status='active')";binds.push(actor.employeeId,actor.employeeId,actor.employeeId);}
+  else if(actor.role==="general_supervisor"){sql+=" AND EXISTS(SELECT 1 FROM general_supervisor_assignments gsa WHERE gsa.supervisor_user_id=? AND gsa.employee_id=e.id AND gsa.is_active=1)";binds.push(actor.userId);}
  else if(!["ops_manager","gm","deputy_accounts"].includes(actor.role))return json({error:"FORBIDDEN"},403);
  sql+=" ORDER BY b.created_at DESC,b.id DESC LIMIT ?";binds.push(limit);
  const rows=await env.DB.prepare(sql).bind(...binds).all();return json({bonuses:rows.results||[]});
