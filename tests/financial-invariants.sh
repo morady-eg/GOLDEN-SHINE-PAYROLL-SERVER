@@ -747,6 +747,18 @@ VALUES('bonus-closed-period','p2','pe2','emp',100,'Closed period bonus','ops','b
 "
 
 
+
+
+expect_fail "CHECK constraint failed" "
+INSERT INTO extra_shift_prices(id,catalog_id,price_piasters,effective_from,created_by_user_id,request_id)
+VALUES('app-price-overflow','app-clean',9007199254740992,'2100-01-01','ops','app-price-overflow-0001');
+"
+expect_fail "CHECK constraint failed" "
+INSERT INTO bonus_awards(id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,reason,created_by_user_id,request_id)
+VALUES('bonus-overflow','p1','pe1','emp',9007199254740992,'Overflow bonus','ops','bonus-overflow-0001');
+"
+
+
 if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
   echo "FAIL: foreign-key violations after financial behavior tests" >&2
   exit 1
