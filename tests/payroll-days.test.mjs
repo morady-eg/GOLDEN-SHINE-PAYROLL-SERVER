@@ -68,6 +68,19 @@ test("full month deducts only a rejected or closed-window absent workday",()=>{
   }
 });
 
+test("rejected attendance remains unpaid even when it falls on the fixed rest day",()=>{
+  const input=structuredClone(base);
+  acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
+  input.attendance.push({work_date:"2026-01-02",status:"rejected"});
+  const result=derivePayableDays(input);
+  assert.equal(result.ready,true);
+  if(result.ready) {
+    assert.equal(result.payable_days,29);
+    assert.deepEqual(result.absence_dates,["2026-01-02"]);
+    assert.equal(result.paid_rest_dates.includes("2026-01-02"),false);
+  }
+});
+
 test("an approved weekly-rest request and attendance on that date count once",()=>{
   const input=structuredClone(base);
   acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
