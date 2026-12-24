@@ -49,7 +49,8 @@ export async function createPenalty(req:Request,env:Env,actor:Session):Promise<R
   AND e.id=? AND e.employment_status='active'
   AND supervisor.employment_status='active' AND e.site_id=supervisor.site_id
   AND r.effective_from<=? AND (r.effective_to IS NULL OR r.effective_to>?)
- LIMIT 1`).bind(actor.userId,ruleId,monthKey,employeeId,incidentDate,incidentDate).first<ProposalTarget>();
+  AND NOT EXISTS(SELECT 1 FROM penalty_rules newer WHERE newer.rule_code=r.rule_code AND newer.effective_from>r.effective_from AND newer.effective_from<=?)
+ LIMIT 1`).bind(actor.userId,ruleId,monthKey,employeeId,incidentDate,incidentDate,incidentDate).first<ProposalTarget>();
  if(!target)return json({error:"PENALTY_NOT_ELIGIBLE_OR_PAYROLL_SNAPSHOT_MISSING"},409);
  const proposalId=uuid(),deductionId=uuid(),requestId=uuid(),at=now();
  const response={ok:true,request_id:requestId,penalty_request_id:proposalId,deduction_id:deductionId,status:"pending_ops",amount_piasters:target.amount_piasters};
@@ -124,7 +125,7 @@ export async function listPenaltyRules(url:URL,env:Env,actor:Session):Promise<Re
  if(!canRead)return json({error:"FORBIDDEN"},403);
  const onDate=url.searchParams.get("on_date")||cairoToday();
  if(!dateOnly(onDate))return json({error:"INVALID_DATE"},400);
- const rows=await env.DB.prepare("SELECT id,rule_code,version,label,amount_piasters,effective_from,effective_to FROM penalty_rules WHERE effective_from<=? AND (effective_to IS NULL OR effective_to>?) ORDER BY rule_code LIMIT 500").bind(onDate,onDate).all();
+ const rows=await env.DB.prepare("SELECT r.id,r.rule_code,r.version,r.label,r.amount_piasters,r.effective_from,r.effective_to FROM penalty_rules r WHERE r.effective_from<=? AND (r.effective_to IS NULL OR r.effective_to>?) AND NOT EXISTS(SELECT 1 FROM penalty_rules newer WHERE newer.rule_code=r.rule_code AND newer.effective_from>r.effective_from AND newer.effective_from<=?) ORDER BY r.rule_code LIMIT 500").bind(onDate,onDate,onDate).all();
  return json({rules:rows.results||[],on_date:onDate});
 }
 
