@@ -168,7 +168,8 @@ WHEN NEW.id<>OLD.id OR NEW.payroll_period_id<>OLD.payroll_period_id
    AND NEW.confirmed_at=OLD.confirmed_at
    AND NEW.decided_by_user_id IS NOT NULL AND NEW.decided_at IS NOT NULL
    AND NEW.decided_by_user_id<>OLD.created_by_user_id
-   AND EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.decided_by_user_id AND u.role='ops_manager' AND u.is_active=1)
+   AND EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.decided_by_user_id AND u.role='ops_manager' AND u.is_active=1
+     AND (u.employee_id IS NULL OR u.employee_id<>OLD.employee_id))
    AND (NEW.status='approved'
     AND NEW.price_version_id IS NOT NULL AND NEW.amount_piasters>0
     AND EXISTS(SELECT 1 FROM extra_shift_prices ep
@@ -282,6 +283,7 @@ WHEN NOT EXISTS(
  SELECT 1 FROM payroll_periods p
  JOIN payroll_period_employees pe ON pe.id=NEW.payroll_period_employee_id
  JOIN users u ON u.id=NEW.created_by_user_id AND u.role='ops_manager' AND u.is_active=1
+  AND (u.employee_id IS NULL OR u.employee_id<>NEW.employee_id)
  WHERE p.id=NEW.payroll_period_id AND p.status='open'
   AND pe.payroll_period_id=p.id AND pe.employee_id=NEW.employee_id
 )
