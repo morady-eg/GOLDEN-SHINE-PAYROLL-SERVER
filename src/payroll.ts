@@ -208,7 +208,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
   const calculated:Array<{
    id:string;employee_id:string;payroll_period_employee_id:string;payable_days:number;absence_days:number;
    base_salary_piasters:number;base_pay_piasters:number;mode:string;present_dates:string[];
-   paid_rest_dates:string[];absence_dates:string[];source_hash:string;source_snapshot_json:string;
+   paid_rest_dates:string[];absence_dates:string[];excluded_calendar_dates:string[];source_hash:string;source_snapshot_json:string;
   }>=[];
   for(const snapshot of snapshots){
    if(!snapshot.hired_at||!/^\d{4}-\d{2}-\d{2}$/.test(snapshot.hired_at.slice(0,10)))
@@ -260,14 +260,14 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
     })),
     weekly_rest_requests:restRows.map(x=>({id:x.id,rest_date:x.rest_date,status:x.status,decision_reason:x.decision_reason})),
     payable_days:derived.payable_days,absence_days:derived.absence_days,base_pay_piasters:basePay,
-    derivation:{mode:derived.mode,present_dates:derived.present_dates,paid_rest_dates:derived.paid_rest_dates,absence_dates:derived.absence_dates}
+    derivation:{mode:derived.mode,present_dates:derived.present_dates,paid_rest_dates:derived.paid_rest_dates,absence_dates:derived.absence_dates,excluded_calendar_dates:derived.excluded_calendar_dates}
    };
    const serialized=JSON.stringify(sourceSnapshot);
    calculated.push({
     id:uuid(),employee_id:snapshot.employee_id,payroll_period_employee_id:snapshot.id,
     payable_days:derived.payable_days,absence_days:derived.absence_days,
     base_salary_piasters:snapshot.base_salary_piasters,base_pay_piasters:basePay,mode:derived.mode,
-    present_dates:derived.present_dates,paid_rest_dates:derived.paid_rest_dates,absence_dates:derived.absence_dates,
+    present_dates:derived.present_dates,paid_rest_dates:derived.paid_rest_dates,absence_dates:derived.absence_dates,excluded_calendar_dates:derived.excluded_calendar_dates,
     source_hash:await sha256(serialized),source_snapshot_json:serialized
    });
   }
@@ -275,7 +275,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
    calculations:calculated.map(x=>({
     id:x.id,employee_id:x.employee_id,payable_days:x.payable_days,absence_days:x.absence_days,
     base_salary_piasters:x.base_salary_piasters,base_pay_piasters:x.base_pay_piasters,mode:x.mode,
-    present_dates:x.present_dates,paid_rest_dates:x.paid_rest_dates,absence_dates:x.absence_dates
+    present_dates:x.present_dates,paid_rest_dates:x.paid_rest_dates,absence_dates:x.absence_dates,excluded_calendar_dates:x.excluded_calendar_dates
    }))};
   const extendedLease=Date.now()+120000,completedAt=now();
   const statements=[
