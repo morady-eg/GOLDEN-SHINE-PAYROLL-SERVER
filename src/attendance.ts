@@ -28,14 +28,15 @@ function timeMinute(s:string){const [h,m]=s.split(":").map(Number);return h*60+m
 
 type ShiftRow={shift_id:string;code:string;name:string;start_time:string;end_time:string;grace_minutes:number;site_id:string;latitude:number|null;longitude:number|null;geofence_radius_m:number;timezone:string;effective_from:string;effective_to:string|null};
 async function assignmentForDate(env:Env,employeeId:string,workDate:string){
- return env.DB.prepare(`SELECT a.shift_id,a.site_id_snapshot AS site_id,a.timezone_snapshot AS timezone,a.effective_from,a.effective_to,
+ return env.DB.prepare(`SELECT a.shift_id,a.site_id_snapshot AS site_id,a.timezone_snapshot AS timezone,a.effective_from,COALESCE(cl.effective_to,a.effective_to) AS effective_to,
  a.shift_code_snapshot AS code,a.shift_name_snapshot AS name,
  a.start_time_snapshot AS start_time,a.end_time_snapshot AS end_time,
  a.grace_minutes_snapshot AS grace_minutes,
  s.latitude,s.longitude,s.geofence_radius_m
  FROM employee_shift_assignments a
  JOIN sites s ON s.id=a.site_id_snapshot
- WHERE a.employee_id=? AND a.effective_from<=? AND (a.effective_to IS NULL OR a.effective_to>=?)
+ LEFT JOIN employee_shift_assignment_closures cl ON cl.assignment_id=a.id
+ WHERE a.employee_id=? AND a.effective_from<=? AND (COALESCE(cl.effective_to,a.effective_to) IS NULL OR COALESCE(cl.effective_to,a.effective_to)>=?)
  ORDER BY a.effective_from DESC LIMIT 1`).bind(employeeId,workDate,workDate).first<ShiftRow>();
 }
 export async function createShift(req:Request,env:Env,actor:Session,update=false){
