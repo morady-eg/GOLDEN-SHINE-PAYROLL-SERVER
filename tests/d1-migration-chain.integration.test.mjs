@@ -67,6 +67,27 @@ test("all repository migrations apply in order to a clean local D1 database", as
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();
       assert.ok(row, "Missing close guard trigger after migrations: " + name);
     }
+
+    // General supervisors own reporting lines, not site assignments.
+    await db.batch([
+      db.prepare("INSERT INTO sites(id,code,name) VALUES('site-supervisor-a','SUP-A','Supervisor home')"),
+      db.prepare("INSERT INTO sites(id,code,name) VALUES('site-report-b','REP-B','Report site')"),
+      db.prepare("INSERT INTO jobs(id,code,title) VALUES('job-supervisor-test','SUPTEST','Supervisor test job')"),
+      db.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id,employment_status) VALUES('employee-supervisor-test','SUP-001','Supervisor','job-supervisor-test','site-supervisor-a','active')"),
+      db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active) VALUES('user-supervisor-test','supervisor-test','hash','salt','general_supervisor','employee-supervisor-test',1)"),
+      db.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_employee_id,employment_status) VALUES('employee-report-test','REP-001','Cross-site report','job-supervisor-test','site-report-b','employee-supervisor-test','active')")
+    ]);
+    const crossSiteReport = await db.prepare("SELECT id FROM employees WHERE id='employee-report-test' AND supervisor_employee_id='employee-supervisor-test' AND site_id='site-report-b'").first();
+    assert.ok(crossSiteReport, "A general supervisor must be allowed to supervise an employee at another site");
+
+    await db.prepare("UPDATE employees SET site_id='site-report-b' WHERE id='employee-supervisor-test'").run();
+    const movedSupervisor = await db.prepare("SELECT site_id FROM employees WHERE id='employee-supervisor-test'").first();
+    assert.equal(movedSupervisor.site_id, "site-report-b", "Changing the supervisor's own site must not invalidate reporting lines");
+
+    await assert.rejects(
+      db.prepare("UPDATE employees SET employment_status='suspended' WHERE id='employee-supervisor-test'").run(),
+      /SUPERVISOR_HAS_ACTIVE_REPORTS/
+    );
   } finally {
     await mf.dispose();
   }
