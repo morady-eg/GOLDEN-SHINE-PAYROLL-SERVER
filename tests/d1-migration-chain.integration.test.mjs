@@ -91,6 +91,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_approved_bonus_no_delete",
       "trg_deduction_beneficiary_self_decision",
       "trg_deduction_decision_actor",
+      "trg_deduction_transition_allowlist",
       "trg_weekly_rest_beneficiary_self_decision",
       "trg_weekly_rest_identity_immutable",
       "trg_weekly_rest_decided_no_update",
