@@ -5,7 +5,6 @@ The earlier sections in this document describe implementation stages when they w
 - Migrations 0034–0035 implement immutable final-pay snapshots, source-level database reconciliation, the approved deduction allocation order (penalty, lateness, expense), and informational-only uncollected deductions (no debt or automatic carry-forward).
 - Migrations 0036–0037 preserve the migration history but retire the post-close manual disbursement tracking table. The system does not record, confirm, or track employee payment/receipt after a payroll period is closed.
 
-- `POST /admin/payroll-periods/disbursements` records Ops confirmation after an external manual handover. `GET /admin/payroll-periods/disbursements` lists records to Ops/GM/deputy_accounts without exposing the recording actor's identity. This is a record of confirmation, not independent proof of physical receipt.
 - `POST /admin/payroll-periods/close` is implemented as an Ops-only, permission-checked, idempotent Worker endpoint. It updates only an open period and relies on database close triggers for roster, salary/day-calculation, lateness-reservation, deduction-state and complete final-pay snapshot coverage. A failed trigger rolls back the D1 batch; the Worker returns a conflict rather than bypassing the guard.
 - Closing a period does not currently require a manual-disbursement record for every employee. The close gate is for payroll finalization; the manual handover ledger is a separate record. Do not infer that a closed period proves all employees were paid.
 - The current CI suite covers TypeScript, Node unit tests (including close-route behavior), and SQLite migration/financial-invariant tests. It does **not** constitute real D1 integration/concurrency validation. Actual D1 batch rollback, concurrent duplicate Worker requests and end-to-end Worker-to-D1 behavior remain release blockers.
@@ -15,7 +14,7 @@ The earlier sections in this document describe implementation stages when they w
 
 # Financial API Contract (Design Gate)
 
-Status: partial implementation. Employee expense requests/review, penalty proposal/decision, payroll-period creation, selected-employee salary snapshots, and immutable payable-day/base-pay calculations are enabled. Full net-pay calculation, deduction application, complete roster reconciliation and period-close API remain disabled.
+Status: implementation includes immutable final-pay snapshots and an Ops-only period-close API. Closure requires complete roster final-pay coverage and all database guards. Closing ends this system's responsibility for that month; no post-close payment/receipt tracking is provided.
 
 This contract is deliberately stricter than the current database primitives. The Worker must not expose a generic "insert deduction" endpoint until every source type has a server-owned source record and a deterministic amount calculation.
 
