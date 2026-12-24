@@ -123,7 +123,7 @@ export async function decideDeduction(req:Request,env:Env,actor:Session):Promise
   const result=await env.DB.prepare("UPDATE deduction_ledger SET status=?,last_actor_user_id=?,last_request_id=?,decision_reason=?,updated_at=? WHERE id=? AND status=? AND category=?").bind(next,actor.userId,requestId,reason||null,at,id,row.status,row.category).run();
   if(!result.meta.changes)return json({error:"CONCURRENT_DECISION"},409);
   return json({ok:true,deduction_id:id,status:next,request_id:requestId});
- }catch{return json({error:"DECISION_REJECTED"},409);}
+ }catch(error){if(String(error).includes("EMPLOYEE_MONTHLY_APPROVED_EXPENSE_CAP_EXCEEDED"))return json({error:"MONTHLY_EXPENSE_CAP_EXCEEDED"},409);return json({error:"DECISION_REJECTED"},409);}
 }
 
 

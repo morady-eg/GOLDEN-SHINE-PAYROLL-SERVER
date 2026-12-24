@@ -39,7 +39,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
       await applyMigration(new URL("../migrations/" + name, import.meta.url));
     }
     // The three migrations executed by the manual Staging workflow must be safe to retry.
-    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql","0044_block_deputy_self_approval.sql","0045_beneficiary_self_approval_guards.sql","0046_attendance_beneficiary_self_review_guard.sql","0047_attendance_review_immutable.sql","0048_weekly_rest_request_immutable.sql","0049_extra_shift_request_immutable.sql","0050_final_pay_application_is_not_approval.sql","0051_deduction_transition_allowlist.sql","0052_weekly_rest_metadata_and_audit.sql","0053_attendance_review_audit.sql","0054_device_decision_audit.sql"]) {
+    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql","0044_block_deputy_self_approval.sql","0045_beneficiary_self_approval_guards.sql","0046_attendance_beneficiary_self_review_guard.sql","0047_attendance_review_immutable.sql","0048_weekly_rest_request_immutable.sql","0049_extra_shift_request_immutable.sql","0050_final_pay_application_is_not_approval.sql","0051_deduction_transition_allowlist.sql","0052_weekly_rest_metadata_and_audit.sql","0053_attendance_review_audit.sql","0054_device_decision_audit.sql","0055_employee_monthly_approved_expense_cap.sql"]) {
       await applyMigration(new URL("../migrations/" + name, import.meta.url));
     }
     const fk = await db.prepare("PRAGMA foreign_key_check").all();
@@ -59,6 +59,11 @@ test("all repository migrations apply in order to a clean local D1 database", as
     const finalPayGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_final_pay_insert_guard'").first();
     assert.ok(finalPayGuard, "Missing final-pay source guard");
     assert.ok(finalPayGuard.sql.includes("deduction_limit_piasters") && finalPayGuard.sql.includes("base_salary_piasters"), "Final-pay guard must cap allocations at base monthly salary");
+    const expenseCapGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_employee_expense_approved_monthly_cap'").first();
+    assert.ok(expenseCapGuard, "Missing employee monthly approved-expense cap guard");
+    assert.ok(expenseCapGuard.sql.includes("OLD.status='pending_ops'") && expenseCapGuard.sql.includes("NEW.status='approved'"), "Expense cap must run at Ops approval, not request creation");
+    assert.ok(expenseCapGuard.sql.includes("d.status IN ('approved','applied')") && expenseCapGuard.sql.includes("creator.role='employee'"), "Expense cap must count only approved/applied employee-originated expenses");
+    assert.ok(expenseCapGuard.sql.includes("base_salary_piasters"), "Expense cap must use the immutable monthly base-salary snapshot");
     const deputyApprovalGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_payroll_period_approval_insert_guard'").first();
     assert.ok(deputyApprovalGuard, "Missing Deputy approval insert guard");
     assert.ok(deputyApprovalGuard.sql.includes("extra_shift_requests") && deputyApprovalGuard.sql.includes("pending_gs") && deputyApprovalGuard.sql.includes("pending_ops"), "Deputy approval must be blocked while extra-shift requests are pending");
@@ -110,6 +115,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_device_request_audit",
       "trg_device_decision_guard",
       "trg_device_decision_audit",
+      "trg_employee_expense_approved_monthly_cap",
       "trg_attendance_beneficiary_self_review",
       "trg_attendance_review_insert_metadata_guard",
       "trg_attendance_review_transition_guard",

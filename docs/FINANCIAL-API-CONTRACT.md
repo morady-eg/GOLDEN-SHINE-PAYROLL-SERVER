@@ -3,6 +3,7 @@
 The earlier sections in this document describe implementation stages when they were current. The following is the authoritative status for the current branch:
 
 - Migrations 0034–0035 implement immutable final-pay snapshots, source-level database reconciliation, the approved deduction allocation order (penalty, lateness, expense), and informational-only uncollected deductions (no debt or automatic carry-forward).
+- Migration 0055 enforces a separate employee-originated monthly expense ceiling at Ops approval: the sum of that employee's approved/applied expense requests in the payroll month cannot exceed the immutable monthly base-salary snapshot. Pending, rejected and cancelled requests do not consume this expense-specific ceiling; Ops-originated administrative expenses are excluded. The D1 trigger is the final atomic guard and the Worker returns `MONTHLY_EXPENSE_CAP_EXCEEDED` on rejection.
 - Migrations 0036–0037 preserve the migration history but retire the post-close manual disbursement tracking table. The system does not record, confirm, or track employee payment/receipt after a payroll period is closed.
 
 - Migration 0051 adds an explicit D1 allowlist for deduction transitions: `pending_supervisor` → `pending_ops`, `pending_ops` → `approved`/`rejected`/`cancelled`, and `approved` → `applied`/`cancelled`. A pending deduction cannot skip approval and move directly to `applied`.
