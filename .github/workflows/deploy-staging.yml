@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Check out reviewed main
+      - name: Check out selected deployment ref
         uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
