@@ -79,12 +79,12 @@ test("general supervisor can own direct reports across sites; supervisor deactiv
     ]);
 
     await db.prepare(`INSERT INTO weekly_rest_requests(
-      id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,created_at,updated_at,request_id
-    ) VALUES('rest-cross-site-test','employee-report-test','2027-01-04','2027-01-04','user-supervisor-test','general_supervisor','pending_ops','2026-12-24T10:00:00.000Z','2026-12-24T10:00:00.000Z','rest-cross-site-request-001')`).run();
+      id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,created_at,updated_at
+    ) VALUES('rest-cross-site-test','employee-report-test','2027-01-04','2027-01-04','user-supervisor-test','general_supervisor','pending_ops','2026-12-24T10:00:00.000Z','2026-12-24T10:00:00.000Z')`).run();
     await assert.rejects(
       db.prepare(`INSERT INTO weekly_rest_requests(
-        id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,created_at,updated_at,request_id
-      ) VALUES('rest-not-report-test','employee-other-test','2027-01-05','2027-01-04','user-supervisor-test','general_supervisor','pending_ops','2026-12-24T10:00:00.000Z','2026-12-24T10:00:00.000Z','rest-not-report-request-001')`).run(),
+        id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,created_at,updated_at
+      ) VALUES('rest-not-report-test','employee-other-test','2027-01-05','2027-01-04','user-supervisor-test','general_supervisor','pending_ops','2026-12-24T10:00:00.000Z','2026-12-24T10:00:00.000Z')`).run(),
       /INVALID_WEEKLY_REST_REQUESTER/
     );
 
