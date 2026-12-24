@@ -4,3 +4,9 @@ CREATE TRIGGER trg_payroll_period_closed_row_immutable
 BEFORE UPDATE ON payroll_periods
 WHEN OLD.status='closed'
 BEGIN SELECT RAISE(ABORT,'PAYROLL_PERIOD_CLOSED_IMMUTABLE'); END;
+
+-- A closed period is retained as the permanent payroll record.
+CREATE TRIGGER trg_payroll_period_closed_no_delete
+BEFORE DELETE ON payroll_periods
+WHEN OLD.status='closed'
+BEGIN SELECT RAISE(ABORT,'PAYROLL_PERIOD_CLOSED_IMMUTABLE'); END;
