@@ -1,6 +1,7 @@
 import { login, logout, requireSession, changePassword, listDevices, decideDevice, type Env } from "./identity";
 import { loadPermissions, PERMISSIONS } from "./authorization";
 import { listUsers, createUser, updateUser } from "./users";
+import { listGeneralSupervisorAssignments, mutateGeneralSupervisorAssignment } from "./supervisor-assignments";
 import { listEmployees } from "./employees";
 import { listSites, listJobs, saveSite, saveJob, saveEmployee } from "./organization";
 import { createShift, listShifts, assignShift, setSiteGeofence, punch, myAttendance, teamAttendance, reviewAttendance } from "./attendance";
@@ -84,6 +85,8 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="POST"&&url.pathname==="/admin/employees/update")return await saveEmployee(request,env,session,true);
   if(session.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
   if(request.method==="GET"&&url.pathname==="/admin/permissions/catalog")return json({permissions:PERMISSIONS});
+  if(request.method==="GET"&&url.pathname==="/admin/general-supervisor-assignments")return await listGeneralSupervisorAssignments(env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/general-supervisor-assignments")return await mutateGeneralSupervisorAssignment(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/users")return await listUsers(env);
   if(request.method==="POST"&&url.pathname==="/admin/users")return await createUser(request,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/users/update")return await updateUser(request,env,session);
