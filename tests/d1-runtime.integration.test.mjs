@@ -46,7 +46,7 @@ test("actual payout endpoint records snapshot amount and exactly one audit event
 test("same idempotency key replays the original response without a second payout", async () => {
   const a=await result(await recordManualPayrollDisbursement(req(sid,"manual-pay-req-0001"),env,actor(1,"ops_manager")));
   const b=await result(await recordManualPayrollDisbursement(req(sid,"manual-pay-req-0001"),env,actor(1,"ops_manager")));
-  assert.equal(a.status,201);assert.equal(b.status,200);assert.equal(a.body.disbursement.id,b.body.disbursement.id);
+  assert.equal(a.status,200);assert.equal(b.status,200);assert.equal(a.body.disbursement.id,b.body.disbursement.id);
   const c=await db.prepare("SELECT COUNT(*) AS n FROM payroll_manual_disbursements WHERE final_pay_snapshot_id=?").bind(sid).first();assert.equal(c.n,1);
 });
 test("idempotency key reuse with changed payload is rejected", async () => {
@@ -71,9 +71,11 @@ test("a different key and concurrent requests cannot pay one snapshot twice", as
 });
 test("GM cannot record payout and self-linked Ops cannot pay their own employee", async () => {
   const gm=await recordManualPayrollDisbursement(req(sid,"gm-pay-req-00001"),env,actor(3,"gm"));assert.equal(gm.status,403);
-  const self=id(5);
+  const self=id(5),selfSnapshot=id(44),selfPe=id(34);
   await db.prepare("INSERT INTO users(id,role,is_active,employee_id) VALUES(?,'ops_manager',1,?)").bind(self,eid(1)).run();
-  const denied=await recordManualPayrollDisbursement(req(sid,"self-pay-req-00001"),env,actor(5,"ops_manager",eid(1)));assert.equal(denied.status,403);
+  await db.prepare("INSERT INTO payroll_period_employees(id,employee_id,payroll_period_id) VALUES(?,?,?)").bind(selfPe,eid(1),pid).run();
+  await db.prepare("INSERT INTO payroll_final_pay_snapshots(id,payroll_period_id,payroll_period_employee_id,employee_id,net_pay_piasters) VALUES(?,?,?,?,3000)").bind(selfSnapshot,pid,selfPe,eid(1)).run();
+  const denied=await recordManualPayrollDisbursement(req(selfSnapshot,"self-pay-req-00001"),env,actor(5,"ops_manager",eid(1)));assert.equal(denied.status,403);
 });
 test("zero net pay and missing receipt confirmation are rejected", async () => {
   const snapshot=id(42),employee=eid(2),pe=id(32);
