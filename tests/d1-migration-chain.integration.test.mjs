@@ -95,6 +95,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_attendance_beneficiary_self_review",
       "trg_attendance_review_insert_metadata_guard",
       "trg_attendance_review_transition_guard",
+      "trg_attendance_review_metadata_update_guard",
       "trg_attendance_reviewed_row_no_update",
       "trg_attendance_reviewed_row_no_delete"
     ];
