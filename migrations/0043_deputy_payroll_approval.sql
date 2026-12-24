@@ -154,3 +154,36 @@ BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
 CREATE TRIGGER IF NOT EXISTS trg_approved_extra_shift_no_delete BEFORE DELETE ON extra_shift_requests
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
+
+-- Complete the approval freeze: protect UPDATE and DELETE paths as well as INSERT.
+CREATE TRIGGER IF NOT EXISTS trg_approved_roster_manifest_no_update BEFORE UPDATE ON payroll_period_roster_manifests
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
+ OR EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_approved_roster_manifest_no_delete BEFORE DELETE ON payroll_period_roster_manifests
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_approved_earning_no_update BEFORE UPDATE ON payroll_earnings
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
+ OR EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_approved_earning_no_delete BEFORE DELETE ON payroll_earnings
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_approved_final_pay_no_update BEFORE UPDATE ON payroll_final_pay_snapshots
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
+ OR EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_approved_final_pay_no_delete BEFORE DELETE ON payroll_final_pay_snapshots
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_approved_bonus_no_update BEFORE UPDATE ON bonus_awards
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
+ OR EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_approved_bonus_no_delete BEFORE DELETE ON bonus_awards
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
