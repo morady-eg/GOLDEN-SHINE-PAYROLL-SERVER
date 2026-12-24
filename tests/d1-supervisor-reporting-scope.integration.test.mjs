@@ -26,6 +26,8 @@ test("general supervisor can own direct reports across sites; supervisor deactiv
       "0013_employee_supervisor_review_required.sql",
       "0017_expense_request_sources.sql",
       "0018_ops_visibility_and_supervisor_handoff.sql",
+      "0019_penalty_rule_sources.sql",
+      "0033_extra_shift_and_bonus_earnings.sql",
       "0052_weekly_rest_metadata_and_audit.sql",
       "0057_supervisor_reporting_line_scope.sql",
       "0058_supervisor_account_reporting_guard.sql",
@@ -61,6 +63,7 @@ test("general supervisor can own direct reports across sites; supervisor deactiv
     const report = await db.prepare("SELECT id FROM employees WHERE id='employee-report-test' AND supervisor_employee_id='employee-supervisor-test' AND site_id='site-report-b'").first();
     assert.ok(report, "Cross-site direct report assignment should be accepted");
 
+    await db.prepare("UPDATE employees SET hired_at='2026-01-01' WHERE id='employee-report-test'").run();
     await db.batch([
       db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active) VALUES('user-report-test','report-test','hash','salt','employee','employee-report-test',1)"),
       db.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_employee_id,employment_status) VALUES('employee-other-test','OTH-001','Other employee','job-supervisor-test','site-report-b',NULL,'active')"),
@@ -91,6 +94,58 @@ test("general supervisor can own direct reports across sites; supervisor deactiv
     await db.prepare(`UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='user-supervisor-test',last_request_id='deduction-handoff-report-001',updated_at='2026-12-24T10:01:00.000Z' WHERE id='deduction-cross-site-test'`).run();
     const handedOff = await db.prepare("SELECT status FROM deduction_ledger WHERE id='deduction-cross-site-test'").first();
     assert.equal(handedOff.status,'pending_ops',"cross-site direct-report expense/penalty handoff must succeed");
+
+    await db.prepare("INSERT INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,created_by_user_id,request_id) VALUES('rule-cross-site-test','CROSS_SITE',1,'Cross-site rule',500,'2026-01-01','user-ops-test','rule-create-cross-site-001')").run();
+    await db.prepare(`INSERT INTO penalty_requests(
+      id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,amount_piasters,incident_date,reason,created_by_user_id,request_id
+    ) VALUES('penalty-cross-site-test','snapshot-report-test','employee-report-test','rule-cross-site-test','CROSS_SITE',1,500,'2027-01-05','Cross-site direct report','user-supervisor-test','penalty-cross-site-request-001')`).run();
+    await assert.rejects(
+      db.prepare(`INSERT INTO penalty_requests(
+        id,payroll_period_employee_id,employee_id,rule_id,rule_code,rule_version,amount_piasters,incident_date,reason,created_by_user_id,request_id
+      ) VALUES('penalty-not-report-test','snapshot-other-test','employee-other-test','rule-cross-site-test','CROSS_SITE',1,500,'2027-01-05','Not a direct report','user-supervisor-test','penalty-not-report-request-001')`).run(),
+      /PENALTY_SOURCE_ACTOR_SCOPE_RULE_OR_PERIOD_INVALID/
+    );
+
+    await db.batch([
+      db.prepare("INSERT INTO extra_shift_catalog(id,code,label,created_by_user_id,request_id) VALUES('catalog-gs-on-behalf','GSBEHALF','GS on behalf','user-ops-test','catalog-gs-on-behalf-001')"),
+      db.prepare("INSERT INTO extra_shift_catalog(id,code,label,created_by_user_id,request_id) VALUES('catalog-confirm-report','CONFREPORT','Confirm report','user-ops-test','catalog-confirm-report-001')"),
+      db.prepare("INSERT INTO extra_shift_catalog(id,code,label,created_by_user_id,request_id) VALUES('catalog-confirm-other','CONFOTHER','Confirm other','user-ops-test','catalog-confirm-other-001')")
+    ]);
+    await db.prepare(`INSERT INTO extra_shift_requests(
+      id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,source_kind,status,
+      created_by_user_id,created_by_role,confirmed_by_user_id,confirmation_mode,confirmed_at,request_id
+    ) VALUES('extra-gs-on-behalf-cross-site','period-cross-site-test','snapshot-report-test','employee-report-test',
+      'catalog-gs-on-behalf','2027-01-05','gs_on_behalf','pending_ops','user-supervisor-test','general_supervisor',
+      'user-supervisor-test','gs_creator_auto','2026-12-24T10:00:00.000Z','extra-gs-on-behalf-cross-site-001')`).run();
+    await assert.rejects(
+      db.prepare(`INSERT INTO extra_shift_requests(
+        id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,source_kind,status,
+        created_by_user_id,created_by_role,confirmed_by_user_id,confirmation_mode,confirmed_at,request_id
+      ) VALUES('extra-gs-on-behalf-not-report','period-cross-site-test','snapshot-other-test','employee-other-test',
+        'catalog-gs-on-behalf','2027-01-05','gs_on_behalf','pending_ops','user-supervisor-test','general_supervisor',
+        'user-supervisor-test','gs_creator_auto','2026-12-24T10:00:00.000Z','extra-gs-on-behalf-not-report-001')`).run(),
+      /EXTRA_SHIFT_REQUEST_ACTOR_SCOPE_OR_PERIOD_INVALID/
+    );
+
+    await db.prepare(`INSERT INTO extra_shift_requests(
+      id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,source_kind,status,
+      created_by_user_id,created_by_role,request_id
+    ) VALUES('extra-confirm-report-cross-site','period-cross-site-test','snapshot-report-test','employee-report-test',
+      'catalog-confirm-report','2027-01-06','employee','pending_gs','user-report-test','employee','extra-confirm-report-cross-site-001')`).run();
+    await db.prepare(`UPDATE extra_shift_requests SET status='pending_ops',confirmed_by_user_id='user-supervisor-test',
+      confirmation_mode='gs_manual',confirmed_at='2026-12-24T10:03:00.000Z'
+      WHERE id='extra-confirm-report-cross-site'`).run();
+    await db.prepare(`INSERT INTO extra_shift_requests(
+      id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,source_kind,status,
+      created_by_user_id,created_by_role,request_id
+    ) VALUES('extra-confirm-other-cross-site','period-cross-site-test','snapshot-other-test','employee-other-test',
+      'catalog-confirm-other','2027-01-06','employee','pending_gs','user-other-test','employee','extra-confirm-other-cross-site-001')`).run();
+    await assert.rejects(
+      db.prepare(`UPDATE extra_shift_requests SET status='pending_ops',confirmed_by_user_id='user-supervisor-test',
+        confirmation_mode='gs_manual',confirmed_at='2026-12-24T10:04:00.000Z'
+        WHERE id='extra-confirm-other-cross-site'`).run(),
+      /EXTRA_SHIFT_TRANSITION_ACTOR_OR_PRICE_INVALID/
+    );
 
     await db.prepare(`INSERT INTO deduction_ledger(
       id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id
