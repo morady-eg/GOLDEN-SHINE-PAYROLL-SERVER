@@ -136,7 +136,6 @@ type CalculationAttendanceRow = {
  clock_in_at:string|null; clock_out_at:string|null; shift_start_snapshot:string; shift_end_snapshot:string;
 };
 type CalculationRestRow = {id:string;employee_id:string;rest_date:string;status:string;decision_reason:string|null};
-type CalculationSiteRow = {id:string;timezone:string};
 
 export async function createPayrollDayCalculations(req:Request,env:Env,actor:Session):Promise<Response>{
  if(actor.role!=="ops_manager"||!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
@@ -183,7 +182,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
    WHERE request_id=? AND status='processing'`).bind(now(),requestId).run();
  };
  try{
-  const [shiftResult,attendanceResult,restResult,siteResult]=await Promise.all([
+  const [shiftResult,attendanceResult,restResult]=await Promise.all([
    env.DB.prepare(`SELECT id,employee_id,shift_id,effective_from,effective_to,shift_code_snapshot,shift_name_snapshot,
     start_time_snapshot AS start_time,end_time_snapshot AS end_time,grace_minutes_snapshot,
     site_id_snapshot,timezone_snapshot
@@ -197,9 +196,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
     ORDER BY employee_id,work_date`).bind(...sortedIds,firstDay,lastDay).all<CalculationAttendanceRow>(),
    env.DB.prepare(`SELECT id,employee_id,rest_date,status,decision_reason FROM weekly_rest_requests
     WHERE employee_id IN (${placeholders}) AND rest_date BETWEEN ? AND ?
-    ORDER BY employee_id,rest_date,id`).bind(...sortedIds,firstDay,lastDay).all<CalculationRestRow>(),
-   env.DB.prepare(`SELECT e.id,s.timezone FROM employees e JOIN sites s ON s.id=e.site_id
-    WHERE e.id IN (${placeholders})`).bind(...sortedIds).all<CalculationSiteRow>()
+    ORDER BY employee_id,rest_date,id`).bind(...sortedIds,firstDay,lastDay).all<CalculationRestRow>()
   ]);
   const group=<T extends {employee_id:string}>(rows:T[])=>{
    const out=new Map<string,T[]>();for(const row of rows){const list=out.get(row.employee_id)||[];list.push(row);out.set(row.employee_id,list);}return out;
@@ -207,7 +204,6 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
   const shiftsByEmployee=group(shiftResult.results||[]);
   const attendanceByEmployee=group(attendanceResult.results||[]);
   const restsByEmployee=group(restResult.results||[]);
-  const siteTimezone=new Map((siteResult.results||[]).map(x=>[x.id,x.timezone]));
   const calculated:Array<{
    id:string;employee_id:string;payroll_period_employee_id:string;payable_days:number;absence_days:number;
    base_salary_piasters:number;base_pay_piasters:number;mode:string;present_dates:string[];
@@ -226,8 +222,8 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
    const employeeShifts=shiftsByEmployee.get(snapshot.employee_id)||[];
    const zones=[...new Set(employeeShifts.map(x=>x.timezone_snapshot).filter(x=>typeof x==="string"&&x.length>0))];
    if(zones.length>1){await release();return json({error:"PAYROLL_TIMEZONE_CHANGE_UNSUPPORTED",employee_id:snapshot.employee_id},409);}
-   const timezone=zones[0]||siteTimezone.get(snapshot.employee_id)||"";
-   if(!timezone){await release();return json({error:"PAYROLL_TIMEZONE_MISSING",employee_id:snapshot.employee_id},409);}
+   const timezone=zones[0]||"";
+   if(!timezone){await release();return json({error:"PAYROLL_TIMEZONE_SNAPSHOT_REQUIRED",employee_id:snapshot.employee_id},409);}
    const shiftInputs:ShiftAssignmentInput[]=employeeShifts.map(x=>({
     effective_from:x.effective_from,effective_to:x.effective_to,start_time:x.start_time,end_time:x.end_time
    }));
