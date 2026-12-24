@@ -183,13 +183,14 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
  };
  try{
   const [shiftResult,attendanceResult,restResult]=await Promise.all([
-   env.DB.prepare(`SELECT id,employee_id,shift_id,effective_from,effective_to,shift_code_snapshot,shift_name_snapshot,snapshot_provenance,
+   env.DB.prepare(`SELECT a.id,a.employee_id,a.shift_id,a.effective_from,COALESCE(cl.effective_to,a.effective_to) AS effective_to, a.shift_code_snapshot,a.shift_name_snapshot,a.snapshot_provenance,
     start_time_snapshot AS start_time,end_time_snapshot AS end_time,grace_minutes_snapshot,
     site_id_snapshot,timezone_snapshot
-    FROM employee_shift_assignments
-    WHERE employee_id IN (${placeholders}) AND effective_from<=?
-     AND (effective_to IS NULL OR effective_to>=?)
-    ORDER BY employee_id,effective_from`).bind(...sortedIds,lastDay,firstDay).all<CalculationShiftRow>(),
+    FROM employee_shift_assignments a
+    LEFT JOIN employee_shift_assignment_closures cl ON cl.assignment_id=a.id
+    WHERE a.employee_id IN (${placeholders}) AND a.effective_from<=?
+     AND (COALESCE(cl.effective_to,a.effective_to) IS NULL OR COALESCE(cl.effective_to,a.effective_to)>=?)
+    ORDER BY a.employee_id,a.effective_from`).bind(...sortedIds,lastDay,firstDay).all<CalculationShiftRow>(),
    env.DB.prepare(`SELECT id,employee_id,work_date,status,late_minutes,clock_in_at,clock_out_at,
     shift_start_snapshot,shift_end_snapshot FROM attendance_days
     WHERE employee_id IN (${placeholders}) AND work_date BETWEEN ? AND ?
