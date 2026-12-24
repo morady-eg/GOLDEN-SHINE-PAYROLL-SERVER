@@ -547,7 +547,7 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
  if((roster?.n||0)!==sortedIds.length)return json({error:"PAYROLL_EMPLOYEE_NOT_IN_FROZEN_ROSTER"},409);
  const placeholders=sortedIds.map(()=>"?").join(",");
  const [calcResult,earningResult,deductionResult,latenessResult,existingResult]=await Promise.all([
-  env.DB.prepare(`SELECT c.id,c.payroll_period_employee_id,c.employee_id,c.base_pay_piasters,pe.base_salary_piasters AS monthly_salary_piasters,c.source_hash,c.source_snapshot_json FROM payroll_day_calculations c JOIN payroll_period_employees pe ON pe.id=c.payroll_period_employee_id WHERE c.payroll_period_id=? AND c.employee_id IN (${placeholders})`).bind(periodId,...sortedIds).all<FinalPayCalculationRow>(),
+  env.DB.prepare(`SELECT c.id,c.payroll_period_employee_id,c.employee_id,c.base_pay_piasters,pe.base_salary_piasters AS monthly_salary_piasters,c.source_hash,c.source_snapshot_json FROM payroll_day_calculations c JOIN payroll_period_employees pe ON pe.id=c.payroll_period_employee_id AND pe.payroll_period_id=c.payroll_period_id AND pe.employee_id=c.employee_id WHERE c.payroll_period_id=? AND c.employee_id IN (${placeholders})`).bind(periodId,...sortedIds).all<FinalPayCalculationRow>(),
   env.DB.prepare(`SELECT id,employee_id,earning_type,source_id,amount_piasters FROM payroll_earnings WHERE payroll_period_id=? AND employee_id IN (${placeholders}) ORDER BY employee_id,id`).bind(periodId,...sortedIds).all<FinalPayEarningRow & {employee_id:string}>(),
   env.DB.prepare(`SELECT id,employee_id,payroll_period_employee_id,category,source_type,source_id,amount_piasters,created_at,status FROM deduction_ledger WHERE payroll_period_id=? AND employee_id IN (${placeholders}) ORDER BY employee_id,created_at,id`).bind(periodId,...sortedIds).all<FinalPayDeductionRow & {employee_id:string}>(),
   env.DB.prepare(`SELECT id,employee_id,status,amount_piasters,source_hash FROM payroll_lateness_reservations WHERE payroll_period_id=? AND employee_id IN (${placeholders})`).bind(periodId,...sortedIds).all<FinalPayLatenessRow & {employee_id:string}>(),
@@ -584,7 +584,7 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
    id:x.id,earning_type:x.earning_type,source_id:x.source_id,amount_piasters:x.amount_piasters
   }));
   let result;
-  try{result=calculateFinalPay({base_pay_piasters:calculation.base_pay_piasters,deduction_limit_piasters:calculation.monthly_salary_piasters,earnings,deductions});}
+  try{result=calculateFinalPay({base_pay_piasters:calculation.base_pay_piasters,monthly_salary_piasters:calculation.monthly_salary_piasters,earnings,deductions});}
   catch{return json({error:"PAYROLL_FINAL_PAY_SOURCE_INVALID",employee_id:calculation.employee_id},409);}
   const sourceSnapshot={calculation_id:calculation.id,calculation_source_hash:calculation.source_hash,
    lateness_reservation_id:late.id,lateness_source_hash:late.source_hash,earnings,deductions:result.deductions,
