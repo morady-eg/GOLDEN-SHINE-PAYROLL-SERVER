@@ -23,14 +23,15 @@ export async function requestWeeklyRest(req:Request,env:Env,actor:Session){
   employeeId=actor.employeeId;
  }else if(actor.role==="general_supervisor"){
   if(!actor.employeeId||!idOk(target))return json({error:"INVALID_EMPLOYEE"},400);
-  const direct=await env.DB.prepare("SELECT 1 FROM employees e JOIN employees s ON s.id=e.supervisor_employee_id WHERE e.id=? AND e.employment_status='active' AND s.id=? AND s.employment_status='active' AND e.site_id=s.site_id").bind(target,actor.employeeId).first();
+  const direct=await env.DB.prepare("SELECT 1 FROM employees e JOIN employees s ON s.id=e.supervisor_employee_id WHERE e.id=? AND e.employment_status='active' AND s.id=? AND s.employment_status='active'").bind(target,actor.employeeId).first();
   if(!direct)return json({error:"FORBIDDEN"},403);
   employeeId=target;
  }else return json({error:"FORBIDDEN"},403);
- const week=mondayOf(day),id=uuid(),at=now();
+ const week=mondayOf(day),id=uuid(),at=now(),requestId=uuid();
  try{
   const result=await env.DB.batch([
-   env.DB.prepare("INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,created_at,updated_at) SELECT ?,?,?,?,?,?,'pending_ops',?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=? AND employment_status='active')").bind(id,employeeId,day,week,actor.userId,actor.role,at,at,employeeId)
+   env.DB.prepare("INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,created_at,updated_at) SELECT ?,?,?,?,?,?,'pending_ops',?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=? AND employment_status='active')").bind(id,employeeId,day,week,actor.userId,actor.role,at,at,employeeId),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"weekly_rest.requested","weekly_rest",id,JSON.stringify({employee_id:employeeId,rest_date:day,week_start:week}),requestId)
   ]);
   if(!result[0].meta.changes)return json({error:"EMPLOYEE_INACTIVE"},409);
   return json({ok:true,request_id:id,status:"pending_ops",rest_date:day,week_start:week});
@@ -50,8 +51,8 @@ export async function listWeeklyRest(url:URL,env:Env,actor:Session){
  let scope="",binds:(string|number)[]=[from,to];
  if(actor.role==="general_supervisor"){
   if(!actor.employeeId)return json({requests:[]});
-  scope=" AND e.site_id=(SELECT site_id FROM employees WHERE id=? AND employment_status='active') AND (e.id=? OR e.supervisor_employee_id=?)";
-  binds.push(actor.employeeId,actor.employeeId,actor.employeeId);
+  scope=" AND (e.id=? OR e.supervisor_employee_id=?)";
+  binds.push(actor.employeeId,actor.employeeId);
  }else if(!["ops_manager","gm","deputy_accounts"].includes(actor.role))return json({error:"FORBIDDEN"},403);
  const r=await env.DB.prepare("SELECT w.id,w.employee_id,e.employee_code,e.full_name,w.rest_date,w.week_start,w.status,w.decision_reason,w.created_at,w.decided_at FROM weekly_rest_requests w JOIN employees e ON e.id=w.employee_id WHERE w.rest_date BETWEEN ? AND ?"+scope+" ORDER BY w.rest_date DESC,e.employee_code LIMIT 1000").bind(...binds).all();
  return json({requests:r.results||[]});
@@ -67,9 +68,10 @@ export async function decideWeeklyRest(req:Request,env:Env,actor:Session){
  if(row.status!=="pending_ops")return json({error:"INVALID_STATE"},409);
  if(isSelfApproval(actor,row.employee_id,row.requested_by_user_id))return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  if(row.rest_date<cairoToday())return json({error:"REST_DATE_PASSED"},409);
- const status=decision==="approve"?"approved":"rejected",at=now();
+ const status=decision==="approve"?"approved":"rejected",at=now(),requestId=uuid();
  const result=await env.DB.batch([
-  env.DB.prepare("UPDATE weekly_rest_requests SET status=?,decision_reason=?,decided_by_user_id=?,decided_at=?,updated_at=? WHERE id=? AND status='pending_ops'").bind(status,reason||null,actor.userId,at,at,id)
+  env.DB.prepare("UPDATE weekly_rest_requests SET status=?,decision_reason=?,decided_by_user_id=?,decided_at=?,updated_at=? WHERE id=? AND status='pending_ops'").bind(status,reason||null,actor.userId,at,at,id),
+  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"weekly_rest."+decision,"weekly_rest",id,JSON.stringify({status:"pending_ops"}),JSON.stringify({status,reason:reason||null}),requestId)
  ]);
  if(!result[0].meta.changes)return json({error:"CONCURRENT_DECISION"},409);
  return json({ok:true,request_id:id,status});
