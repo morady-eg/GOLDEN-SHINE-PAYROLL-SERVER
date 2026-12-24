@@ -100,7 +100,7 @@ Apply must not be an independent arbitrary status flip. It must be coupled to a 
 These are blockers, not optional polish:
 
 - Actual D1 integration/concurrency tests for expense and penalty routes: batch rollback, duplicate idempotency, Ops visibility, GS handoff, Ops decision atomicity and actor masking. Worker handlers and local SQLite source/state invariants exist, but live D1 behavior has not been exercised.
-- Deterministic 30-day proration/rounding policy for mid-month salary changes remains unapproved. The current snapshot route deliberately refuses mid-month salary changes; it supports selected employees whose salary is stable for the month, plus first salary rows effective exactly on the hire date. Complete employee-roster coverage and the payroll-period close gate are not implemented.
+- **Approved base-salary arithmetic:** `monthly_salary_piasters × payable_days ÷ 30`, with a 30-day payroll month and one final round to the nearest piastre (exact half-piastre rounds up). The implementation uses `BigInt` integer arithmetic and rejects invalid inputs/overflow. This defines the amount calculation only; it does not yet define how payable days are derived from attendance, scheduled rest, approved weekly rest, or new-hire eligibility. Mid-month salary changes involving two salary rates still require a separate effective-date allocation rule and remain blocked. Complete employee-roster coverage and the payroll-period close gate are not implemented.
 - Attendance-to-lateness deduction rule and integer-piastre rounding specification.
 - Carryover rules and proof that carryover reservations count against the destination month's cap.
 - Payroll calculation engine with immutable result snapshot, source/version references and parity tests.
