@@ -39,14 +39,21 @@ export async function closePayrollPeriod(req:Request,env:Env,actor:Session):Prom
  const response={ok:true,period:{id:period.id,month_key:period.month_key,status:"closed",closed_at:closedAt},request_id:requestId};
  try{
   const results=await env.DB.batch([
-   env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')")
-    .bind(uuid(),actor.userId,key,requestHash),
+   env.DB.prepare(`INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status)
+    SELECT ?,?,?,?,'processing'
+    WHERE EXISTS(SELECT 1 FROM payroll_periods WHERE id=? AND status='open')
+     AND NOT EXISTS(SELECT 1 FROM idempotency_keys WHERE actor_user_id=? AND idempotency_key=?)`)
+    .bind(uuid(),actor.userId,key,requestHash,periodId,actor.userId,key),
    env.DB.prepare("UPDATE payroll_periods SET status='closed',closed_by_user_id=?,closed_at=?,close_request_id=? WHERE id=? AND status='open'")
     .bind(actor.userId,closedAt,requestId,periodId),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
     .bind(JSON.stringify(response),closedAt,actor.userId,key,requestHash)
   ]);
-  if(results.some(x=>x.meta.changes!==1))return json({error:"PAYROLL_PERIOD_CLOSE_CONFLICT"},409);
+  if(results.some(x=>x.meta.changes!==1)){
+   const raced=await replay(env,actor,key,requestHash);
+   if(raced)return raced;
+   return json({error:"PAYROLL_PERIOD_CLOSE_CONFLICT"},409);
+  }
   return json(response,200);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
