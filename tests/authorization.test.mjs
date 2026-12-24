@@ -29,3 +29,12 @@ test("employee can request and read only own application/bonus views",()=>{
  assert.equal(employee.has("extra_shifts.confirm"),false);
  assert.equal(employee.has("bonuses.manage"),false);
 });
+
+
+test("only Ops can close a payroll period",()=>{
+ const ops=perms("ops_manager"),deputy=perms("deputy_accounts"),gm=perms("gm"),gs=perms("general_supervisor");
+ assert.equal(ops.has("payroll.close"),true);
+ assert.equal(deputy.has("payroll.close"),false);
+ assert.equal(gm.has("payroll.close"),false);
+ assert.equal(gs.has("payroll.close"),false);
+});
