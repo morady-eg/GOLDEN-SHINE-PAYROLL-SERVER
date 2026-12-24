@@ -146,6 +146,20 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  assert.equal(replayApproval.status,200);
  const approvedRow=await db.prepare("SELECT approved_by_user_id FROM payroll_period_approvals WHERE payroll_period_id=?").bind(period).first();
  assert.equal(approvedRow.approved_by_user_id,deputy.userId);
+ // Approval must freeze payroll inputs immediately, before Ops closes the period.
+ const approvedFreezeChecks=[
+  ["UPDATE payroll_earnings SET amount_piasters=999 WHERE id='bonus-final-0001'"],
+  ["DELETE FROM payroll_earnings WHERE id='bonus-final-0001'"],
+  ["UPDATE payroll_final_pay_snapshots SET net_pay_piasters=1 WHERE payroll_period_id=?",period],
+  ["DELETE FROM payroll_final_pay_snapshots WHERE payroll_period_id=?",period],
+  ["UPDATE bonus_awards SET id='tampered' WHERE payroll_period_id=?",period],
+  ["DELETE FROM bonus_awards WHERE payroll_period_id=?",period],
+  ["UPDATE payroll_period_roster_manifests SET roster_employee_count=1 WHERE payroll_period_id=?",period],
+  ["DELETE FROM payroll_period_roster_manifests WHERE payroll_period_id=?",period]
+ ];
+ for(const [sql,...params] of approvedFreezeChecks){
+  await assert.rejects(()=>db.prepare(sql).bind(...params).run(),/PAYROLL_APPROVED_IMMUTABLE/,sql);
+ }
  await assert.rejects(()=>db.prepare("INSERT INTO bonus_awards(id,payroll_period_id) VALUES('late-bonus',?)").bind(period).run(),/PAYROLL_APPROVED_IMMUTABLE/);
  const closed=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-complete-final-pay"})}),env,ops));
  assert.equal(closed.status,200,JSON.stringify(closed.body));
