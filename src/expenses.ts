@@ -75,7 +75,7 @@ export async function listDeductions(url:URL,env:Env,actor:Session):Promise<Resp
  JOIN employees e ON e.id=d.employee_id
  LEFT JOIN expense_requests x ON d.category='expense' AND x.id=d.source_id
  LEFT JOIN penalty_requests p ON d.category='penalty' AND p.id=d.source_id
- WHERE (?='' OR pp.month_key=?) AND (?='' OR d.status=?) AND (?='' OR d.category=?)`;
+ WHERE d.category IN ('expense','penalty') AND (?='' OR pp.month_key=?) AND (?='' OR d.status=?) AND (?='' OR d.category=?)`;
  const binds:(string|number)[]=[role,month,month,status,status,category,category];
  if(role==="general_supervisor"){
   if(!actor.employeeId)return json({deductions:[]});
