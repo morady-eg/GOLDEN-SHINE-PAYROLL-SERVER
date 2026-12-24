@@ -11,6 +11,7 @@ import { createExpense, createAdminExpense, listDeductions, decideDeduction } fr
 import { createPayrollPeriod, listPayrollPeriods, createPayrollSnapshots, createPayrollDayCalculations, listPayrollDayCalculations, getPayrollReconciliation } from "./payroll";
 import { createSalaryHistory } from "./salary-history";
 import { freezePayrollRoster, listPayrollRoster } from "./payroll-roster";
+import { createExtraShiftRequest, confirmExtraShiftRequest, decideExtraShiftRequest, createExtraShiftCatalog, addExtraShiftPrice, createBonusAward, listExtraShiftRequests, listBonusAwards } from "./extra-shifts";
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
@@ -55,6 +56,14 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="GET"&&url.pathname==="/admin/payroll-periods/calculations")return await listPayrollDayCalculations(url,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/payroll-periods/reconciliation")return await getPayrollReconciliation(url,env,session);
   if(request.method==="GET"&&url.pathname==="/finance/deductions")return await listDeductions(url,env,session);
+  if(request.method==="POST"&&url.pathname==="/finance/extra-shifts")return await createExtraShiftRequest(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/finance/extra-shifts/confirm")return await confirmExtraShiftRequest(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/finance/extra-shifts/decision")return await decideExtraShiftRequest(request,env,session);
+  if(request.method==="GET"&&url.pathname==="/finance/extra-shifts")return await listExtraShiftRequests(url,env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/extra-shifts/catalog")return await createExtraShiftCatalog(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/extra-shifts/prices")return await addExtraShiftPrice(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/bonuses")return await createBonusAward(request,env,session);
+  if(request.method==="GET"&&url.pathname==="/finance/bonuses")return await listBonusAwards(url,env,session);
   if(request.method==="POST"&&url.pathname==="/finance/expenses")return await createExpense(request,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/expenses")return await createAdminExpense(request,env,session);
   if(request.method==="POST"&&url.pathname==="/finance/deductions/decision")return await decideDeduction(request,env,session);
