@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deriveChargeableLateMinutes, isLatenessEligibleAttendanceStatus } from "../src/payroll-lateness.ts";
+import { calculateMonthlyLatenessReservation, deriveChargeableLateMinutes, isLatenessEligibleAttendanceStatus } from "../src/payroll-lateness.ts";
 
 test("15 minutes late is fully covered by the grace period", () => {
   assert.deepEqual(deriveChargeableLateMinutes(0, 15), {
@@ -45,4 +45,26 @@ test("lateness is charged only for accepted attendance", () => {
   assert.equal(isLatenessEligibleAttendanceStatus("accepted"), true);
   assert.equal(isLatenessEligibleAttendanceStatus("rejected"), false);
   assert.throws(() => isLatenessEligibleAttendanceStatus("pending_review"), /INVALID_ATTENDANCE_STATUS/);
+});
+
+test("monthly lateness reservation excludes rejected days and rounds once", () => {
+  const result = calculateMonthlyLatenessReservation(600000, [
+    { status: "accepted", late_minutes: 1, grace_minutes_snapshot: 15 },
+    { status: "rejected", late_minutes: 60, grace_minutes_snapshot: 15 }
+  ]);
+  assert.deepEqual(result, {
+    ready: true, chargeable_late_minutes: 16n, deduction_piasters: 667n
+  });
+});
+
+test("monthly lateness reservation blocks ambiguous legacy records", () => {
+  assert.deepEqual(calculateMonthlyLatenessReservation(600000, [
+    { status: "accepted", late_minutes: 0, grace_minutes_snapshot: 30 }
+  ]), { ready: false, blocker: "LEGACY_LATENESS_AMBIGUOUS" });
+});
+
+test("monthly lateness reservation blocks unresolved attendance", () => {
+  assert.deepEqual(calculateMonthlyLatenessReservation(600000, [
+    { status: "pending_review", late_minutes: 5, grace_minutes_snapshot: 15 }
+  ]), { ready: false, blocker: "ATTENDANCE_STATUS_UNRESOLVED" });
 });
