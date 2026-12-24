@@ -104,7 +104,7 @@ export async function saveEmployee(req:Request,env:Env,actor:Session,update=fals
  }
  try{
   const statements=update?[
-   env.DB.prepare("UPDATE employees SET employee_code=?,full_name=?,job_id=?,site_id=?,supervisor_employee_id=?,undefined").bind(code,name,jobId,siteId,supervisorId,status,hiredAt,terminatedAt,at,id,old!.updated_at),
+   env.DB.prepare("UPDATE employees SET employee_code=?,full_name=?,job_id=?,site_id=?,supervisor_employee_id=?,employment_status=?,hired_at=?,terminated_at=?,updated_at=? WHERE id=? AND updated_at=?").bind(code,name,jobId,siteId,supervisorId,status,hiredAt,terminatedAt,at,id,old!.updated_at),
    env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"employee.updated","employee",id,JSON.stringify({employee_code:old!.employee_code,full_name:old!.full_name,job_id:old!.job_id,site_id:old!.site_id,supervisor_employee_id:old!.supervisor_employee_id,employment_status:old!.employment_status,hired_at:old!.hired_at,terminated_at:old!.terminated_at}),JSON.stringify({employee_code:code,full_name:name,job_id:jobId,site_id:siteId,supervisor_employee_id:supervisorId,employment_status:status,hired_at:hiredAt,terminated_at:terminatedAt}),uuid())
   ]:[
    env.DB.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_employee_id,employment_status,hired_at) VALUES(?,?,?,?,?,?,?,?)").bind(id,code,name,jobId,siteId,supervisorId,"active",d.hired_at??null),
