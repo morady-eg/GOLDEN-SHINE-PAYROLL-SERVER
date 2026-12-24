@@ -78,7 +78,7 @@ before(async()=>{
  await db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,2,'2026-12-01T00:00:00.000Z')").bind(period).run();
  const calcJson=JSON.stringify({payable_days:30,source:"D1 integration fixture"}),hash=await sha(calcJson);
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc,period,pe,employee,hash,calcJson).run();
- await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc2,period,pe2,employee2,hash,calcJson).run();
+ await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,3000,?,?)").bind(calc2,period,pe2,employee2,hash,calcJson).run();
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',2000,?)").bind(late,period,pe,employee,calc,hash).run();
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?)").bind(late2,period,pe2,employee2,calc2,hash).run();
  await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,4000,'applied',?,'2026-12-20T10:00:00.000Z')")
@@ -87,6 +87,10 @@ before(async()=>{
   .bind("expense-final-0001",period,pe,employee,"expense","expense","expense-source-1",ops.userId).run();
  await db.prepare("INSERT INTO payroll_earnings VALUES(?,?,?,?,?,?,500)")
   .bind("bonus-final-0001",period,pe,employee,"bonus","bonus-source-1").run();
+ await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,4500,'applied',?,'2026-12-20T12:00:00.000Z')")
+  .bind("expense-partial-0001",period,pe2,employee2,"expense","expense","expense-partial-source",ops.userId).run();
+ await db.prepare("INSERT INTO payroll_earnings VALUES(?,?,?,?,?,?,1000)")
+  .bind("extra-partial-0001",period,pe2,employee2,"extra_shift","extra-partial-source").run();
 });
 after(async()=>{await mf.dispose();});
 
@@ -133,6 +137,7 @@ test("duplicate final-pay request is rejected and snapshot inputs become immutab
 test("actual close endpoint closes after complete roster final-pay coverage and replays idempotently",async()=>{
  const second=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-employee2",[employee2]),env,ops));
  assert.equal(second.status,201,JSON.stringify(second.body));
+ assert.deepEqual([second.body.snapshots[0].gross_entitlement_piasters,second.body.snapshots[0].deductions_withheld_piasters,second.body.snapshots[0].deductions_uncollected_piasters,second.body.snapshots[0].net_pay_piasters],[4000,4000,500,0]);
  const closed=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-complete-final-pay"})}),env,ops));
  assert.equal(closed.status,200,JSON.stringify(closed.body));
  assert.equal(closed.body.period.status,"closed");
