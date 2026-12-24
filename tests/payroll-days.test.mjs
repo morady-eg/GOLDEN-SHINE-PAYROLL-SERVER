@@ -88,7 +88,7 @@ test("a partial hire in a 28-day February is prorated by actual payable dates ov
   }
 });
 
-test("a full month in a 31-day calendar month ignores day 31 and still deducts a real absence",()=>{
+test("a full month in a 31-day month does not pay extra for day 31 but deducts absence on it",()=>{
   const input=structuredClone(base);
   acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
   input.attendance.find(x=>x.work_date==="2026-01-05").status="rejected";
@@ -96,10 +96,31 @@ test("a full month in a 31-day calendar month ignores day 31 and still deducts a
   const result=derivePayableDays(input);
   assert.equal(result.ready,true);
   if(result.ready) {
-    assert.equal(result.payable_days,29);
-    assert.equal(result.absence_days,1);
-    assert.deepEqual(result.absence_dates,["2026-01-05"]);
+    assert.equal(result.payable_days,28);
+    assert.equal(result.absence_days,2);
+    assert.deepEqual(result.absence_dates,["2026-01-05","2026-01-31"]);
     assert.deepEqual(result.excluded_calendar_dates,["2026-01-31"]);
+  }
+});
+
+
+test("absence only on day 31 deducts one daily rate while working day 31 adds no pay",()=>{
+  const input=structuredClone(base);
+  acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
+  const worked=derivePayableDays(structuredClone(input));
+  assert.equal(worked.ready,true);
+  if(worked.ready) {
+    assert.equal(worked.payable_days,30);
+    assert.equal(worked.present_dates.includes("2026-01-31"),true);
+    assert.deepEqual(worked.excluded_calendar_dates,["2026-01-31"]);
+  }
+  input.attendance.find(x=>x.work_date==="2026-01-31").status="rejected";
+  const absent=derivePayableDays(input);
+  assert.equal(absent.ready,true);
+  if(absent.ready) {
+    assert.equal(absent.payable_days,29);
+    assert.equal(absent.absence_days,1);
+    assert.deepEqual(absent.absence_dates,["2026-01-31"]);
   }
 });
 
