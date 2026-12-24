@@ -432,6 +432,14 @@ sql "INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_i
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d7-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d7';"
 sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='approve-d7-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d7';"
 sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0002' WHERE id='p2';"
+expect_fail "SALARY_HISTORY_PERIOD_IMMUTABLE" "
+INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
+VALUES('salary-rewrite-closed','emp','2026-02-15',13000,'ops','salary-rewrite-closed-0001');
+"
+sql "
+INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
+VALUES('salary-future','emp','2026-07-01',13000,'ops','salary-future-create-0001');
+"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_periods' AND target_id='p2';" "2" "payroll period creation and close are audited"
 expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
 INSERT INTO deduction_ledger(
