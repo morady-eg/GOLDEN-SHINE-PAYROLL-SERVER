@@ -123,8 +123,8 @@ test("actual close endpoint rejects a roster employee with no final-pay snapshot
 
 test("actual final-pay endpoint reconciles and persists the complete snapshot on D1",async()=>{
  const attempts=await Promise.all([
-  createPayrollFinalPaySnapshots(req("final-pay-d1-key-0001"),env,ops).then(result),
-  createPayrollFinalPaySnapshots(req("final-pay-d1-key-0002"),env,ops).then(result)
+  createPayrollFinalPaySnapshots(req("final-pay-d1-key-0001"),env,selfOps).then(result),
+  createPayrollFinalPaySnapshots(req("final-pay-d1-key-0002"),env,selfOps).then(result)
  ]);
  assert.deepEqual(attempts.map(x=>x.status).sort(),[201,409],JSON.stringify(attempts));
  const winnerIndex=attempts.findIndex(x=>x.status===201);
@@ -139,10 +139,10 @@ test("actual final-pay endpoint reconciles and persists the complete snapshot on
  const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.final_pay.created' AND target_id=?").bind(s.id).first();
  assert.equal(audit.n,1);
   const applied=await db.prepare("SELECT status,last_actor_user_id,last_request_id FROM deduction_ledger WHERE id='expense-approved-0001'").first();
-  assert.deepEqual([applied.status,applied.last_actor_user_id,applied.last_request_id],["applied",ops.userId,first.body.request_id]);
+  assert.deepEqual([applied.status,applied.last_actor_user_id,applied.last_request_id],["applied",selfOps.userId,first.body.request_id]);
   const appliedAudit=await db.prepare("SELECT actor_user_id,request_id FROM deduction_approval_events WHERE deduction_id='expense-approved-0001' AND event_type='applied'").first();
-  assert.deepEqual([appliedAudit.actor_user_id,appliedAudit.request_id],[ops.userId,first.body.request_id]);
- const replay=await result(await createPayrollFinalPaySnapshots(req(winnerKey),env,ops));
+  assert.deepEqual([appliedAudit.actor_user_id,appliedAudit.request_id],[selfOps.userId,first.body.request_id]);
+ const replay=await result(await createPayrollFinalPaySnapshots(req(winnerKey),env,selfOps));
  assert.equal(replay.status,200);assert.equal(replay.body.snapshots[0].id,s.id);
  const count=await db.prepare("SELECT COUNT(*) AS n FROM payroll_final_pay_snapshots").first();assert.equal(count.n,1);
 });
