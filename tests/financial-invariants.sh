@@ -550,6 +550,8 @@ INSERT INTO employee_shift_assignment_closures(assignment_id,employee_id,effecti
 VALUES('assign-emp-feb','emp','2026-02-15','ops','close-after-calc-0001');
 "
 expect_fail "PAYROLL_ROSTER_COVERAGE_INCOMPLETE" "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p1-0002' WHERE id='p1';"
+expect_fail "PAYROLL_APPROVED_DEDUCTIONS_NOT_APPLIED" "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-approved-0001' WHERE id='p2';"
+sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='apply-d7-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d7';"
 sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0002' WHERE id='p2';"
 expect_fail "SALARY_HISTORY_PERIOD_IMMUTABLE" "
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
