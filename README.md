@@ -25,7 +25,7 @@ Apply in numeric order to a disposable local D1 database first:
 8. `0008_attendance_foundation.sql`
 9. `0009_weekly_rest_workflow.sql`
 10. `0010_weekly_rest_invariants.sql`
-11. `0011_financial_controls_foundation.sql`\n12. `0012_financial_approval_audit.sql`\n13. `0013_employee_supervisor_review_required.sql`\n14. `0014_employee_salary_history.sql`\n15. `0015_payroll_snapshot_write_guard.sql`
+11. `0011_financial_controls_foundation.sql`\n12. `0012_financial_approval_audit.sql`\n13. `0013_employee_supervisor_review_required.sql`\n14. `0014_employee_salary_history.sql`\n15. `0015_payroll_snapshot_write_guard.sql`\n16. `0016_payroll_period_audit.sql`
 
 Do not apply migrations to a remote or production database without separate explicit approval.
 
