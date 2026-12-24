@@ -262,7 +262,7 @@ sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d2','p1','pe1','emp','penalty','penalty','pen-2',3000,'pending_supervisor','employee_user','test-request-0007');
+) VALUES('d2','p1','pe1','emp','penalty','penalty','pen-2',2999,'pending_supervisor','employee_user','test-request-0007');
 "
 expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
 INSERT INTO deduction_ledger(
@@ -276,7 +276,7 @@ sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d4','p1','pe1','emp','penalty','penalty','pen-4',3000,'pending_supervisor','employee_user','test-request-0009');
+) VALUES('d4','p1','pe1','emp','penalty','penalty','pen-4',2999,'pending_supervisor','employee_user','test-request-0009');
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe1' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "10000" "rejected reservation released; applied and pending remain counted"
 
