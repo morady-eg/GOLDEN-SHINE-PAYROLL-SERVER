@@ -172,7 +172,7 @@ UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CUR
 "
 sql "UPDATE deduction_ledger SET status='rejected',updated_at=CURRENT_TIMESTAMP WHERE id='d5';"
 sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP WHERE id='p2';"
-expect_fail "PAYROLL_PERIOD_CLOSED" "
+expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id
