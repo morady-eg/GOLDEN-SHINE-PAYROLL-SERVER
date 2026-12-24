@@ -87,6 +87,14 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
  if(sources.some(x=>x.has_midmonth_change===1))return json({error:"PAYROLL_SALARY_PRORATION_RULE_REQUIRED"},409);
  if(sources.some(x=>!x.salary_history_id||!Number.isSafeInteger(x.monthly_salary_piasters)||Number(x.monthly_salary_piasters)<1))return json({error:"SALARY_HISTORY_NOT_FOUND"},409);
  if(sources.some(x=>x.has_snapshot===1))return json({error:"PAYROLL_SNAPSHOT_ALREADY_EXISTS"},409);
+ const weeklyRestByEmployee=new Map<string,Array<{id:string;day_of_week:number;effective_from:string}>>();
+ for(const source of sources){
+  const eligibleFrom=source.hired_at!.slice(0,10)>firstDay?source.hired_at!.slice(0,10):firstDay;
+  const schedule=await env.DB.prepare("SELECT id,day_of_week,effective_from FROM employee_weekly_rest_schedules WHERE employee_id=? AND effective_from<=? AND (effective_from>=? OR effective_from=(SELECT MAX(s2.effective_from) FROM employee_weekly_rest_schedules s2 WHERE s2.employee_id=? AND s2.effective_from<?)) ORDER BY effective_from").bind(source.employee_id,lastDay,eligibleFrom,source.employee_id,eligibleFrom).all<{id:string;day_of_week:number;effective_from:string}>();
+  const timeline=schedule.results||[];
+  if(!timeline.length||timeline[0].effective_from>eligibleFrom)return json({error:"PAYROLL_WEEKLY_REST_SCHEDULE_REQUIRED",employee_id:source.employee_id},409);
+  weeklyRestByEmployee.set(source.employee_id,timeline);
+ }
  const requestId=uuid(),at=now();
  const snapshots=sources.map(x=>({
   id:uuid(),employee_id:x.employee_id,salary_history_id:x.salary_history_id as string,
@@ -97,7 +105,7 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
   const statements=[
    env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
    ...snapshots.map(x=>{
-    const snapshot=JSON.stringify({month_key:period.month_key,salary_history_id:x.salary_history_id,monthly_salary_piasters:x.base_salary_piasters,calculation_version:"salary-snapshot-v1",proration:"none"});
+    const snapshot=JSON.stringify({month_key:period.month_key,salary_history_id:x.salary_history_id,monthly_salary_piasters:x.base_salary_piasters,weekly_rest_schedule:weeklyRestByEmployee.get(x.employee_id),calculation_version:"salary-snapshot-v1",proration:"none"});
     return env.DB.prepare("INSERT INTO payroll_period_employees(id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id) VALUES(?,?,?,?,?,?,?,?)")
      .bind(x.id,periodId,x.employee_id,x.base_salary_piasters,snapshot,x.salary_history_id,actor.userId,requestId);
    }),
