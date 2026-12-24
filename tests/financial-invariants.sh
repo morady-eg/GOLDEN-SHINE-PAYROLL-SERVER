@@ -135,6 +135,10 @@ expect_fail "SALARY_HISTORY_HIRE_DATE_REQUIRED" "
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('salary-before-hire','hire_test_emp','2025-11-30',9000,'ops','salary-before-hire-0001');
 "
+expect_fail "SALARY_HISTORY_HIRE_DATE_REQUIRED" "
+INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
+VALUES('salary-no-hire-date','supemp','2026-01-01',9000,'ops','salary-no-hire-date-0001');
+"
 add_expense_source 'x' 'pe1' 'emp' 100 'ops' 'test-request-0001'
 add_expense_source 'sup-exp' 'pe-report' 'report_emp' 100 'report_user' 'supervisor-create-0001'
 add_expense_source 'skip-supervisor' 'pe1' 'emp' 100 'employee_user' 'test-skip-supervisor-0001'
