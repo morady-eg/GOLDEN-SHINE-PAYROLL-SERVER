@@ -11,7 +11,7 @@ This contract is deliberately stricter than the current database primitives. The
 - `deduction_ledger` stores immutable source identity and integer-piastre amounts. Pending, approved and applied rows reserve the monthly cap.
 - Migrations 0012–0016 require request correlation IDs, reject self-approval, force employee-originated requests into supervisor review, validate supervisor handoff against the employee's direct supervisor and site, write append-only approval/audit events, add ops-only chronological immutable salary source history, require active ops attribution plus audit for payroll snapshot inserts, and audit payroll period creation/closure with distinct request IDs. Migration 0018 tightens the state machine: GS can only hand off `pending_supervisor` to `pending_ops`; GS cannot reject, cancel, approve, or edit the financial request. Ops cannot decide while the request is still `pending_supervisor`.
 - Migration 0017 adds an immutable `expense_requests` source table. It binds each expense source to one employee, one immutable period-employee snapshot, an integer-piastre amount, its creator and request ID; a ledger expense insert must match all of those values exactly. Source creation is audited. The Worker must create source + ledger in one D1 atomic batch; no route currently does so.
-- The canonical penalty source table/lifecycle is not implemented. The current Worker has no financial routes. The payroll snapshot producer and payroll calculation engine are not implemented.
+- Migration 0019 adds immutable, versioned `penalty_rules` and immutable `penalty_requests`. Only Ops can create effective-dated rule versions; overlapping versions for one rule code are rejected. An active general supervisor can propose a penalty only for an active direct report in the same site, in an open payroll month matching the incident date. The proposal amount must exactly match the selected server-owned rule version. The ledger penalty insert must match the source, employee, snapshot, amount, creator and request ID. Rule and proposal creation are audited. The Worker still has no financial routes, and source + ledger creation must be one D1 atomic batch. The payroll snapshot producer and payroll calculation engine are not implemented.
 
 ## Non-negotiable API rules
 
@@ -91,7 +91,7 @@ Apply must not be an independent arbitrary status flip. It must be coupled to a 
 These are blockers, not optional polish:
 
 - Canonical expense request table and lifecycle, including amount, employee, requester, status and source identity.
-- Canonical penalty table/lifecycle and explicit authority for who can create/decide penalties.
+- Worker service for atomic penalty source + ledger creation, including server-derived request IDs and idempotency. The database source, rule, role, direct-report/site, month and amount guards now exist, but the Worker lifecycle route is not implemented.
 - Deterministic 30-day snapshot producer from `employee_salary_history`. The source history now exists, but the monthly snapshot producer and mid-month proration/rounding rules are not implemented.
 - Attendance-to-lateness deduction rule and integer-piastre rounding specification.
 - Carryover rules and proof that carryover reservations count against the destination month's cap.
