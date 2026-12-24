@@ -15,4 +15,4 @@ Financial invariants:
 
 Payroll lifecycle: collect approved source events -> validate -> calculate draft -> reconcile -> approve -> immutable snapshot -> close. Store source IDs/versions and calculation version for deterministic reproduction.
 
-Migration: keep old backend authoritative; run both engines in parallel on controlled fixtures; compare payroll results before switching clients
+Migration: keep old backend authoritative; run both engines in parallel on controlled fixtures; compare payroll results before switching clients.
