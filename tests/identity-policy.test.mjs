@@ -29,6 +29,6 @@ test("device decisions write an audit row only when the state change succeeds", 
   const start = identitySource.indexOf("export async function decideDevice");
   assert.notEqual(start, -1);
   const source = identitySource.slice(start);
-  assert.match(source, /device\.\"\+decision/);
+  assert.match(source, /"device\."\+decision/);
   assert.match(source, /WHERE changes\(\)>0/);
 });
