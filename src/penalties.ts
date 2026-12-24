@@ -46,11 +46,12 @@ export async function createPenalty(req:Request,env:Env,actor:Session):Promise<R
   AND actor_user.is_active=1 AND actor_user.employee_id=supervisor.id
  JOIN penalty_rules r ON r.id=?
  WHERE p.month_key=? AND p.status='open'
-  AND e.id=? AND e.employment_status='active'
+  AND e.id=? AND e.employment_status='active' AND e.hired_at IS NOT NULL
+  AND ? >= substr(e.hired_at,1,10)
   AND supervisor.employment_status='active' AND e.site_id=supervisor.site_id
   AND r.effective_from<=? AND (r.effective_to IS NULL OR r.effective_to>?)
   AND NOT EXISTS(SELECT 1 FROM penalty_rules newer WHERE newer.rule_code=r.rule_code AND newer.effective_from>r.effective_from AND newer.effective_from<=?)
- LIMIT 1`).bind(actor.userId,ruleId,monthKey,employeeId,incidentDate,incidentDate,incidentDate).first<ProposalTarget>();
+ LIMIT 1`).bind(actor.userId,ruleId,monthKey,employeeId,incidentDate,incidentDate,incidentDate,incidentDate).first<ProposalTarget>();
  if(!target)return json({error:"PENALTY_NOT_ELIGIBLE_OR_PAYROLL_SNAPSHOT_MISSING"},409);
  const proposalId=uuid(),deductionId=uuid(),requestId=uuid(),at=now();
  const response={ok:true,request_id:requestId,penalty_request_id:proposalId,deduction_id:deductionId,status:"pending_ops",amount_piasters:target.amount_piasters};
