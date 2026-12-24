@@ -19,7 +19,7 @@ A `general_supervisor` account is not attached to a work site and does not requi
 - Updated `src/index.ts`: exposes the assignment endpoints under the Ops-only admin route gate.
 - Updated `src/employees.ts`, `src/attendance.ts`, `src/expenses.ts`, `src/weekly-rest.ts`, `src/extra-shifts.ts`, and `src/penalties.ts` to use `session.userId` / `actor.userId` and active assignment rows, without site equality predicates. Site filters narrow the assigned set; they never widen it. GS may read the site catalog but is not assigned a home site.
 - Updated `src/organization.ts`: GS accounts do not infer a home site; employee creation/update rejects the legacy `supervisor_employee_id` field and requires the new assignment endpoint.
-- Added D1 regression tests for a GS with no employee link, assignments spanning two sites, exclusion of unassigned employees, single active supervisor per employee, Ops-only assignment/removal, audit events, immediate access removal after assignment deactivation, and migration backfill/detachment.
+- Added D1 regression tests for a GS with no employee link, assignments spanning two sites, exclusion of unassigned employees in the real employee-directory handler, site filters that only narrow assignment scope, single active supervisor per employee, Ops-only assignment/removal, audit events, immediate access removal after assignment deactivation, and migration backfill/detachment.
 
 ## API contract added
 - `GET /admin/general-supervisor-assignments` — Ops only; lists active and inactive assignment records.
