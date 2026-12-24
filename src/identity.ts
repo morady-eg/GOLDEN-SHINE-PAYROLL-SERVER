@@ -20,7 +20,7 @@ export async function login(request:Request,env:Env):Promise<Response>{
   // Atomic fixed-window counter. Any database failure fails closed.
   const rate=await env.DB.prepare(`INSERT INTO auth_rate_limits(rate_key,window_started_at,attempt_count,updated_at) VALUES(?,?,1,?)
     ON CONFLICT(rate_key) DO UPDATE SET
-    attempt_count=CASE WHEN auth_rate_limits.window_started_at <= datetime('now','-15 minutes') THEN 1 ELSE auth_rate_limits.attempt_count+1 END,
+    attempt_count=CASE WHEN datetime(auth_rate_limits.window_started_at) <= datetime('now','-15 minutes') THEN 1 ELSE auth_rate_limits.attempt_count+1 END,
     window_started_at=CASE WHEN auth_rate_limits.window_started_at <= datetime('now','-15 minutes') THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END,
     updated_at=excluded.updated_at RETURNING attempt_count`).bind(rateKey,stamp,stamp).first<{attempt_count:number}>();
   if(!rate||rate.attempt_count>8)return reply({error:"RATE_LIMITED"},429);
