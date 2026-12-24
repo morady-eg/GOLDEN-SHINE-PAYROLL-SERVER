@@ -51,6 +51,7 @@ export async function updateUser(req:Request,env:Env,actor:Session){
  const old=await env.DB.prepare("SELECT role,is_active,employee_id FROM users WHERE id=?").bind(userId).first<{role:string;is_active:number;employee_id:string|null}>();
  if(!old)return reply({error:"NOT_FOUND"},404);
  const nextRole=(role as string|undefined)??old.role;
+ if(data.employee_id===null&&nextRole!=="general_supervisor")return reply({error:"INVALID_REQUEST"},400);
  const nextActive=active===undefined?old.is_active:active?1:0;
  const nextEmployeeId=data.employee_id===null?null:old.employee_id;
  if(nextRole==="general_supervisor"&&nextEmployeeId!==null)return reply({error:"GENERAL_SUPERVISOR_MUST_NOT_HAVE_EMPLOYEE_LINK"},409);
