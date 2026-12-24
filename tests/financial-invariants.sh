@@ -869,6 +869,37 @@ VALUES('bonus-self','p1','pe1','emp',100,'Self award','employee_user','bonus-sel
 "
 sql "UPDATE users SET role='employee' WHERE id='employee_user';"
 
+# Manual payroll disbursement: one full, source-derived payment record per employee/month.
+# The actual handover is manual; this table records Ops confirmation only.
+sql "
+INSERT INTO payroll_manual_disbursements(
+ id,final_pay_snapshot_id,payroll_period_id,payroll_period_employee_id,employee_id,
+ amount_piasters,paid_at,recorded_by_user_id,request_id
+) VALUES('manual-pay-p2','final-pe2','p2','pe2','emp',11986,CURRENT_TIMESTAMP,'ops','manual-pay-p2-0001');
+"
+assert_eq "SELECT amount_piasters FROM payroll_manual_disbursements WHERE id='manual-pay-p2';" "11986" "manual payout must equal final net pay exactly"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_manual_disbursements' AND target_id='manual-pay-p2' AND action='payroll.manual_disbursement.recorded';" "1" "manual payout is audited"
+expect_fail "UNIQUE constraint failed" "
+INSERT INTO payroll_manual_disbursements(
+ id,final_pay_snapshot_id,payroll_period_id,payroll_period_employee_id,employee_id,
+ amount_piasters,paid_at,recorded_by_user_id,request_id
+) VALUES('manual-pay-duplicate','final-pe2','p2','pe2','emp',11986,CURRENT_TIMESTAMP,'ops','manual-pay-duplicate-0001');
+"
+expect_fail "MANUAL_DISBURSEMENT_SOURCE_ACTOR_OR_AMOUNT_INVALID" "
+INSERT INTO payroll_manual_disbursements(
+ id,final_pay_snapshot_id,payroll_period_id,payroll_period_employee_id,employee_id,
+ amount_piasters,paid_at,recorded_by_user_id,request_id
+) VALUES('manual-pay-wrong-amount','final-pe2','p2','pe2','emp',11985,CURRENT_TIMESTAMP,'ops','manual-pay-wrong-amount-0001');
+"
+expect_fail "MANUAL_DISBURSEMENT_SOURCE_ACTOR_OR_AMOUNT_INVALID" "
+INSERT INTO payroll_manual_disbursements(
+ id,final_pay_snapshot_id,payroll_period_id,payroll_period_employee_id,employee_id,
+ amount_piasters,paid_at,recorded_by_user_id,request_id
+) VALUES('manual-pay-self','final-pe2','p2','pe2','emp',11986,CURRENT_TIMESTAMP,'employee_user','manual-pay-self-0001');
+"
+expect_fail "MANUAL_DISBURSEMENT_IMMUTABLE" "UPDATE payroll_manual_disbursements SET amount_piasters=1 WHERE id='manual-pay-p2';"
+expect_fail "MANUAL_DISBURSEMENT_IMMUTABLE" "DELETE FROM payroll_manual_disbursements WHERE id='manual-pay-p2';"
+
 if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
   echo "FAIL: foreign-key violations after financial behavior tests" >&2
   exit 1
