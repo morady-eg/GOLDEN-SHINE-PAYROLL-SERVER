@@ -226,13 +226,13 @@ expect_fail "CHECK constraint failed" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('zero','p1','pe1','emp','penalty','penalty','zero',0,'pending_supervisor','employee_user','test-request-0002');
+) VALUES('zero','p1','pe1','emp','lateness','attendance','zero',0,'pending_supervisor','employee_user','test-request-0002');
 "
 expect_fail "CHECK constraint failed" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('fraction','p1','pe1','emp','penalty','penalty','fraction',1.5,'pending_supervisor','employee_user','test-request-0003');
+) VALUES('fraction','p1','pe1','emp','lateness','attendance','fraction',1.5,'pending_supervisor','employee_user','test-request-0003');
 "
 
 sql "
