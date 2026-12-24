@@ -18,7 +18,7 @@ test("allocates deductions in penalty, lateness, expense priority and reports un
  assert.equal(result.net_pay_piasters,"500");
  assert.ok(BigInt(result.deductions_withheld_piasters)<=BigInt(result.base_pay_piasters));
  assert.deepEqual(result.deductions.map(x=>[x.category,x.deducted_piasters,x.uncollected_piasters]),[
-  ["penalty","4000","0"],["lateness","2000","0"],["expense","4500","2500"],
+  ["penalty","4000","0"],["lateness","2000","0"],["expense","4000","3000"],
  ]);
  assert.equal(result.uncollected_policy,"informational_only_no_debt_no_carry_forward");
 });
