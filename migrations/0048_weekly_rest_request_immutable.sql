@@ -21,10 +21,3 @@ BEGIN SELECT RAISE(ABORT,'WEEKLY_REST_REQUEST_IMMUTABLE'); END;
 CREATE TRIGGER IF NOT EXISTS trg_weekly_rest_request_no_delete
 BEFORE DELETE ON weekly_rest_requests
 BEGIN SELECT RAISE(ABORT,'WEEKLY_REST_REQUEST_IMMUTABLE'); END;
-
--- An approved extra-shift request is the source of a permanent payroll earning.
--- Deleting even a rejected/pending request would erase workflow evidence and can
--- release the active-request deduplication key for a previously paid application.
-CREATE TRIGGER IF NOT EXISTS trg_extra_shift_request_no_delete
-BEFORE DELETE ON extra_shift_requests
-BEGIN SELECT RAISE(ABORT,'EXTRA_SHIFT_REQUEST_IMMUTABLE'); END;
