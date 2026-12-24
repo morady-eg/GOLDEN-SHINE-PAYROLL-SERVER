@@ -1,5 +1,5 @@
 import type { Env, Session } from "./identity";
-import { loadPermissions } from "./authorization";
+import { loadPermissions } from "./authorization.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const idOk=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f-]{36}$/i.test(v);
