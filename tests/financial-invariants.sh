@@ -353,40 +353,6 @@ sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_us
 sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='approve-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='apply-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 
-# Employee-origin expenses have their own monthly cap, separate from final-pay allocation.
-# The exact base-salary boundary is allowed; the next piastre is rejected.
-add_expense_source 'exp-cap-boundary' 'pe-cap' 'cap_emp' 3000 'cap_employee_user' 'employee-expense-cap-boundary-0001'
-sql "
-INSERT INTO deduction_ledger(
- id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d-cap-boundary','p-cap','pe-cap','cap_emp','expense','expense','exp-cap-boundary',3000,'pending_supervisor','cap_employee_user','employee-expense-cap-boundary-0001');
-UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='employee-expense-cap-handoff-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-cap-boundary';
-UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='employee-expense-cap-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-cap-boundary';
-"
-assert_eq "SELECT SUM(d.amount_piasters) FROM deduction_ledger d JOIN expense_request_origin_roles o ON o.expense_request_id=d.source_id WHERE d.payroll_period_employee_id='pe-cap' AND d.category='expense' AND d.status IN ('approved','applied') AND o.created_by_role='employee';" "10000" "employee-origin approved expense cap allows exact base salary"
-add_expense_source 'exp-cap-over' 'pe-cap' 'cap_emp' 1 'cap_employee_user' 'employee-expense-cap-over-0001'
-sql "
-INSERT INTO deduction_ledger(
- id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d-cap-over','p-cap','pe-cap','cap_emp','expense','expense','exp-cap-over',1,'pending_supervisor','cap_employee_user','employee-expense-cap-over-0001');
-UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='employee-expense-over-handoff-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-cap-over';
-"
-expect_fail "EMPLOYEE_MONTHLY_APPROVED_EXPENSE_CAP_EXCEEDED" "
-UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='employee-expense-over-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-cap-over';
-"
-assert_eq "SELECT status FROM deduction_ledger WHERE id='d-cap-over';" "pending_ops" "employee expense over monthly cap stays pending"
-# Ops-origin admin expenses do not consume the employee-origin request cap.
-add_expense_source 'exp-admin-outside-cap' 'pe-cap' 'cap_emp' 4000 'ops' 'admin-expense-outside-cap-0001'
-sql "
-INSERT INTO deduction_ledger(
- id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
- amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('d-admin-outside-cap','p-cap','pe-cap','cap_emp','expense','expense','exp-admin-outside-cap',4000,'pending_ops','ops','admin-expense-outside-cap-0001');
-UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops_other',last_request_id='admin-expense-outside-cap-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-admin-outside-cap';
-"
-assert_eq "SELECT created_by_role FROM expense_request_origin_roles WHERE expense_request_id='exp-admin-outside-cap';" "ops_manager" "admin expense origin role is snapshotted and excluded from employee cap"
 expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='invalid-reopen-0001' WHERE id='d1';
 "
@@ -458,6 +424,41 @@ INSERT INTO deduction_ledger(
 ) VALUES('d4','p-cap','pe-cap','cap_emp','penalty','penalty','pen-4',2999,'pending_ops','sup_user','penalty-source-pen-4');
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "13002" "rejected reservation released while over-entitlement requests remain recorded"
+
+# Employee-origin expenses have their own monthly cap, separate from final-pay allocation.
+# The exact base-salary boundary is allowed; the next piastre is rejected.
+add_expense_source 'exp-cap-boundary' 'pe-cap' 'cap_emp' 3000 'cap_employee_user' 'employee-expense-cap-boundary-0001'
+sql "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('d-cap-boundary','p-cap','pe-cap','cap_emp','expense','expense','exp-cap-boundary',3000,'pending_supervisor','cap_employee_user','employee-expense-cap-boundary-0001');
+UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='employee-expense-cap-handoff-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-cap-boundary';
+UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='employee-expense-cap-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-cap-boundary';
+"
+assert_eq "SELECT SUM(d.amount_piasters) FROM deduction_ledger d JOIN expense_request_origin_roles o ON o.expense_request_id=d.source_id WHERE d.payroll_period_employee_id='pe-cap' AND d.category='expense' AND d.status IN ('approved','applied') AND o.created_by_role='employee';" "10000" "employee-origin approved expense cap allows exact base salary"
+add_expense_source 'exp-cap-over' 'pe-cap' 'cap_emp' 1 'cap_employee_user' 'employee-expense-cap-over-0001'
+sql "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('d-cap-over','p-cap','pe-cap','cap_emp','expense','expense','exp-cap-over',1,'pending_supervisor','cap_employee_user','employee-expense-cap-over-0001');
+UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='employee-expense-over-handoff-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-cap-over';
+"
+expect_fail "EMPLOYEE_MONTHLY_APPROVED_EXPENSE_CAP_EXCEEDED" "
+UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='employee-expense-over-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-cap-over';
+"
+assert_eq "SELECT status FROM deduction_ledger WHERE id='d-cap-over';" "pending_ops" "employee expense over monthly cap stays pending"
+# Ops-origin admin expenses do not consume the employee-origin request cap.
+add_expense_source 'exp-admin-outside-cap' 'pe-cap' 'cap_emp' 4000 'ops' 'admin-expense-outside-cap-0001'
+sql "
+INSERT INTO deduction_ledger(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+ amount_piasters,status,created_by_user_id,last_request_id
+) VALUES('d-admin-outside-cap','p-cap','pe-cap','cap_emp','expense','expense','exp-admin-outside-cap',4000,'pending_ops','ops','admin-expense-outside-cap-0001');
+UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops_other',last_request_id='admin-expense-outside-cap-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-admin-outside-cap';
+"
+assert_eq "SELECT created_by_role FROM expense_request_origin_roles WHERE expense_request_id='exp-admin-outside-cap';" "ops_manager" "admin expense origin role is snapshotted and excluded from employee cap"
 
 
 expect_fail "PAYROLL_SNAPSHOT_OPS_REQUEST_OR_OPEN_PERIOD_REQUIRED" "
