@@ -36,7 +36,7 @@ export async function freezePayrollRoster(req:Request,env:Env,actor:Session):Pro
  const unresolved=await env.DB.prepare("SELECT COUNT(*) AS n FROM employees WHERE (employment_status IN ('active','suspended') AND hired_at IS NULL) OR (employment_status='terminated' AND (hired_at IS NULL OR terminated_at IS NULL))").first<{n:number}>();
  if((unresolved?.n||0)>0)return json({error:"EMPLOYEE_SERVICE_DATES_REQUIRED",unresolved_count:unresolved!.n},409);
  const first=period.month_key+"-01",last=monthEnd(period.month_key),at=new Date().toISOString(),requestId=crypto.randomUUID();
- const responseSql="json_object('ok',json('true'),'period_id',?,'month_key',?,'roster_employee_count',(SELECT COUNT(*) FROM payroll_period_roster WHERE payroll_period_id=?),'roster_frozen_at',?)";
+ const responseSql="json_object('ok',json('true'),'period_id',?,'month_key',?,'roster_employee_count',(SELECT COUNT(*) FROM payroll_period_roster WHERE payroll_period_id=?),'roster_frozen_at',?,'request_id',?)";
  try{
   const results=await env.DB.batch([
    env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(crypto.randomUUID(),actor.userId,key,requestHash),
@@ -47,7 +47,7 @@ export async function freezePayrollRoster(req:Request,env:Env,actor:Session):Pro
      AND e.hired_at<=? AND (e.employment_status<>'terminated' OR e.terminated_at>=?)
     ORDER BY e.id`).bind(periodId,last,first),
    env.DB.prepare("UPDATE payroll_periods SET roster_frozen_at=?,roster_employee_count=(SELECT COUNT(*) FROM payroll_period_roster WHERE payroll_period_id=?),roster_request_id=? WHERE id=? AND status='open' AND roster_frozen_at IS NULL").bind(at,periodId,requestId,periodId),
-   env.DB.prepare(`UPDATE idempotency_keys SET status='completed',response_json=${responseSql},completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'`).bind(periodId,period.month_key,periodId,at,at,actor.userId,key,requestHash)
+   env.DB.prepare(`UPDATE idempotency_keys SET status='completed',response_json=${responseSql},completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'`).bind(periodId,period.month_key,periodId,at,requestId,at,actor.userId,key,requestHash)
   ]);
   if(results[0].meta.changes!==1||results[2].meta.changes!==1||results[3].meta.changes!==1)throw new Error("ROSTER_FREEZE_CONFLICT");
   const saved=await env.DB.prepare("SELECT roster_employee_count,roster_frozen_at FROM payroll_periods WHERE id=?").bind(periodId).first<{roster_employee_count:number;roster_frozen_at:string}>();
