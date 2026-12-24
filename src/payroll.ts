@@ -338,14 +338,15 @@ type ReconciliationPeriodRow={
  id:string;month_key:string;status:string;roster_frozen_at:string|null;roster_employee_count:number|null;
  roster_count:number;snapshot_count:number;calculation_count:number;
  missing_snapshots:number;missing_calculations:number;extra_snapshots:number;
- salary_snapshot_total:string;base_pay_total:string;
 };
-type ReconciliationLedgerRow={status:string;category:string;item_count:number;amount_total:string};
+type ReconciliationMoneyRow={amount_piasters:string};
+type ReconciliationLedgerRow={status:string;category:string;amount_piasters:string};
+type ReconciliationCalculationRow={source_snapshot_json:string};
 export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Promise<Response>{
  if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
  const periodId=url.searchParams.get("period_id")||"";
  if(!idOk(periodId))return json({error:"INVALID_FILTER"},400);
- const period=await env.DB.prepare(`SELECT p.id,p.month_key,p.status,m.roster_frozen_at,m.roster_employee_count,
+ const period=await env.DB.prepare(\`SELECT p.id,p.month_key,p.status,m.roster_frozen_at,m.roster_employee_count,
   (SELECT COUNT(*) FROM payroll_period_roster r WHERE r.payroll_period_id=p.id) AS roster_count,
   (SELECT COUNT(*) FROM payroll_period_employees pe WHERE pe.payroll_period_id=p.id) AS snapshot_count,
   (SELECT COUNT(*) FROM payroll_day_calculations c WHERE c.payroll_period_id=p.id) AS calculation_count,
@@ -358,24 +359,47 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
     WHERE r.payroll_period_id=p.id AND pe.id IS NOT NULL AND c.id IS NULL) AS missing_calculations,
   (SELECT COUNT(*) FROM payroll_period_employees pe LEFT JOIN payroll_period_roster r
     ON r.payroll_period_id=pe.payroll_period_id AND r.employee_id=pe.employee_id
-    WHERE pe.payroll_period_id=p.id AND r.employee_id IS NULL) AS extra_snapshots,
-  CAST(COALESCE((SELECT SUM(pe.base_salary_piasters) FROM payroll_period_employees pe WHERE pe.payroll_period_id=p.id),0) AS TEXT) AS salary_snapshot_total,
-  CAST(COALESCE((SELECT SUM(c.base_pay_piasters) FROM payroll_day_calculations c WHERE c.payroll_period_id=p.id),0) AS TEXT) AS base_pay_total
+    WHERE pe.payroll_period_id=p.id AND r.employee_id IS NULL) AS extra_snapshots
  FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id
- WHERE p.id=?`).bind(periodId).first<ReconciliationPeriodRow>();
+ WHERE p.id=?\`).bind(periodId).first<ReconciliationPeriodRow>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
- const ledger=await env.DB.prepare(`SELECT status,category,COUNT(*) AS item_count,
-  CAST(COALESCE(SUM(amount_piasters),0) AS TEXT) AS amount_total
-  FROM deduction_ledger WHERE payroll_period_id=? GROUP BY status,category ORDER BY status,category`).bind(periodId).all<ReconciliationLedgerRow>();
+ const [salaryRows,calculationRows,ledgerRows]=await Promise.all([
+  env.DB.prepare("SELECT CAST(base_salary_piasters AS TEXT) AS amount_piasters FROM payroll_period_employees WHERE payroll_period_id=?")
+   .bind(periodId).all<ReconciliationMoneyRow>(),
+  env.DB.prepare("SELECT source_snapshot_json FROM payroll_day_calculations WHERE payroll_period_id=?")
+   .bind(periodId).all<ReconciliationCalculationRow>(),
+  env.DB.prepare("SELECT status,category,CAST(amount_piasters AS TEXT) AS amount_piasters FROM deduction_ledger WHERE payroll_period_id=?")
+   .bind(periodId).all<ReconciliationLedgerRow>()
+ ]);
+ const salaryItems=salaryRows.results||[],calculationItems=calculationRows.results||[],ledgerItems=ledgerRows.results||[];
+ // Never aggregate money through SQLite SUM/REAL: aggregate exact integer-piastre strings with BigInt.
+ const sumMoney=(rows:ReconciliationMoneyRow[])=>rows.reduce((sum,row)=>sum+BigInt(row.amount_piasters||"0"),0n);
+ const salaryTotal=sumMoney(salaryItems);
+ let basePayTotal=0n,totalLateMinutes=0n,lateAttendanceDays=0;
+ for(const row of calculationItems){
+  try{
+   const source=JSON.parse(row.source_snapshot_json) as {base_pay_piasters?:unknown;attendance?:unknown};
+   if(!Number.isSafeInteger(source.base_pay_piasters)||Number(source.base_pay_piasters)<0)throw new Error("invalid base pay");
+   basePayTotal+=BigInt(Number(source.base_pay_piasters));
+   if(!Array.isArray(source.attendance))throw new Error("missing attendance source");
+   for(const item of source.attendance){
+    if(!item||typeof item!=="object")throw new Error("invalid attendance source");
+    const late=(item as {late_minutes?:unknown}).late_minutes;
+    if(late===null||late===undefined)continue;
+    if(!Number.isSafeInteger(late)||Number(late)<0)throw new Error("invalid late minutes");
+    if(Number(late)>0){totalLateMinutes+=BigInt(Number(late));lateAttendanceDays++;}
+   }
+  }catch{return json({error:"PAYROLL_CALCULATION_SOURCE_SNAPSHOT_INVALID"},409);}
+ }
  const byStatus:Record<string,{item_count:number;amount_piasters:string}>={};
  const byCategory:Record<string,{item_count:number;amount_piasters:string}>={};
  let pending=0n,approved=0n,applied=0n,rejected=0n,cancelled=0n;
- for(const row of ledger.results||[]){
-  const amount=BigInt(row.amount_total||"0");
+ for(const row of ledgerItems){
+  const amount=BigInt(row.amount_piasters||"0");
   const status=byStatus[row.status]||{item_count:0,amount_piasters:"0"};
-  status.item_count+=row.item_count;status.amount_piasters=(BigInt(status.amount_piasters)+amount).toString();byStatus[row.status]=status;
+  status.item_count++;status.amount_piasters=(BigInt(status.amount_piasters)+amount).toString();byStatus[row.status]=status;
   const category=byCategory[row.category]||{item_count:0,amount_piasters:"0"};
-  category.item_count+=row.item_count;category.amount_piasters=(BigInt(category.amount_piasters)+amount).toString();byCategory[row.category]=category;
+  category.item_count++;category.amount_piasters=(BigInt(category.amount_piasters)+amount).toString();byCategory[row.category]=category;
   if(row.status==="pending_supervisor"||row.status==="pending_ops")pending+=amount;
   else if(row.status==="approved")approved+=amount;
   else if(row.status==="applied")applied+=amount;
@@ -390,15 +414,23 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
  if(period.extra_snapshots>0)blockers.push("PAYROLL_SNAPSHOTS_OUTSIDE_ROSTER");
  if(pending>0n)blockers.push("PAYROLL_DEDUCTIONS_PENDING");
  if(approved>0n)blockers.push("PAYROLL_DEDUCTIONS_APPROVED_NOT_APPLIED");
+ const netPayBlockers:string[]=[];
+ if(totalLateMinutes>0n)netPayBlockers.push("PAYROLL_LATENESS_AMOUNT_RULE_NOT_CONFIGURED");
+ netPayBlockers.push("PAYROLL_BONUS_SOURCE_NOT_IMPLEMENTED");
+ netPayBlockers.push("PAYROLL_EXTRA_SHIFT_SOURCE_NOT_IMPLEMENTED");
+ netPayBlockers.push("PAYROLL_CARRYOVER_SOURCE_NOT_IMPLEMENTED");
+ netPayBlockers.push("PAYROLL_FINAL_NET_PAY_ENGINE_NOT_IMPLEMENTED");
  return json({
   period:{id:period.id,month_key:period.month_key,status:period.status,roster_frozen_at:period.roster_frozen_at},
   coverage:{roster_count:period.roster_count,snapshot_count:period.snapshot_count,calculation_count:period.calculation_count,
    missing_snapshots:period.missing_snapshots,missing_calculations:period.missing_calculations,extra_snapshots:period.extra_snapshots},
-  base:{salary_snapshot_total_piasters:period.salary_snapshot_total,calculated_base_pay_total_piasters:period.base_pay_total},
+  base:{salary_snapshot_total_piasters:salaryTotal.toString(),calculated_base_pay_total_piasters:basePayTotal.toString()},
   deductions:{by_status:byStatus,by_category:byCategory,pending_total_piasters:pending.toString(),
    approved_unapplied_total_piasters:approved.toString(),applied_total_piasters:applied.toString(),
    rejected_total_piasters:rejected.toString(),cancelled_total_piasters:cancelled.toString()},
+  attendance:{late_attendance_days:lateAttendanceDays,total_late_minutes:totalLateMinutes.toString()},
   structural_reconciliation_ready:blockers.length===0,blockers,
+  final_net_pay_ready:false,final_net_pay_blockers:netPayBlockers,
   final_net_pay_available:false
  });
 }
