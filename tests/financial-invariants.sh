@@ -636,7 +636,8 @@ INSERT INTO payroll_final_pay_snapshots(
  deductions_uncollected_piasters,net_pay_piasters,source_hash,calculation_json,created_by_user_id,request_id
 ) VALUES('final-pe2','p2','pe2','emp',12000,0,12000,14,14,0,11986,lower(printf('%064d',0)),
  json_object(
- 'base_pay_piasters','12000','earnings_total_piasters','0','gross_entitlement_piasters','12000',
+ 'base_pay_piasters','12000','monthly_salary_piasters','12000','deduction_limit_piasters','12000',
+ 'earnings_total_piasters','0','gross_entitlement_piasters','12000',
  'deductions_requested_piasters','14','deductions_withheld_piasters','14',
  'deductions_uncollected_piasters','0','net_pay_piasters','11986',
  'allocation_policy','penalty_then_lateness_then_expense',
