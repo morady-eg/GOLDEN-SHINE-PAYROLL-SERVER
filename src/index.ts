@@ -7,6 +7,7 @@ import { createShift, listShifts, assignShift, setSiteGeofence, punch, myAttenda
 import { requestWeeklyRest, listWeeklyRest, decideWeeklyRest } from "./weekly-rest";
 import { createPenalty, listPenalties, decidePenalty, listPenaltyRules, createPenaltyRule } from "./penalties";
 import { createExpense, listDeductions, decideDeduction } from "./expenses";
+import { createSalaryHistory } from "./salary-history";
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
@@ -39,6 +40,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="POST"&&url.pathname==="/leave/weekly-rest")return await requestWeeklyRest(request,env,session);
   if(request.method==="GET"&&(url.pathname==="/leave/mine"||url.pathname==="/leave/team"))return await listWeeklyRest(url,env,session);
   if(request.method==="POST"&&url.pathname==="/leave/weekly-rest/review")return await decideWeeklyRest(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/employee-salaries")return await createSalaryHistory(request,env,session);
   if(request.method==="GET"&&url.pathname==="/finance/deductions")return await listDeductions(url,env,session);
   if(request.method==="POST"&&url.pathname==="/finance/expenses")return await createExpense(request,env,session);
   if(request.method==="POST"&&url.pathname==="/finance/deductions/decision")return await decideDeduction(request,env,session);
