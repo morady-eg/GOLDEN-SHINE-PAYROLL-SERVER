@@ -477,6 +477,28 @@ sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last
 sql "INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id) VALUES('d7','p2','pe2','emp','expense','expense','exp-7',1,'pending_supervisor','employee_user','test-request-0012');"
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d7-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d7';"
 sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='approve-d7-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d7';"
+# Persist an immutable, source-linked day calculation before closing this test period.
+sql "
+INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,status)
+VALUES('calc-att','emp','2026-02-10','shift-1','09:00','17:00',15,'site','accepted');
+INSERT INTO payroll_calculation_locks(payroll_period_employee_id,payroll_period_id,employee_id,status,lease_until_ms,actor_user_id,request_id)
+VALUES('pe2','p2','emp','processing',CAST(strftime('%s','now') AS INTEGER)*1000+60000,'ops','payroll-calc-pe2-0001');
+INSERT INTO payroll_day_calculations(
+ id,payroll_period_id,payroll_period_employee_id,employee_id,payable_days,absence_days,base_pay_piasters,
+ source_hash,source_snapshot_json,calculation_version,created_by_user_id,request_id
+) VALUES(
+ 'calc-pe2','p2','pe2','emp',30,0,12000,lower(printf('%064d',0)),
+ '{"payable_days":30,"absence_days":0,"base_pay_piasters":12000,"monthly_salary_piasters":12000}',
+ 'payable-days-v1','ops','payroll-calc-pe2-0001'
+);
+UPDATE payroll_calculation_locks SET status='completed',lease_until_ms=0,updated_at=CURRENT_TIMESTAMP
+WHERE payroll_period_employee_id='pe2' AND request_id='payroll-calc-pe2-0001';
+"
+expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "UPDATE attendance_days SET status='rejected' WHERE id='calc-att';"
+expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "
+INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status)
+VALUES('rest-after-calc','emp','2026-02-11','2026-02-09','employee_user','employee','pending_ops');
+"
 sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0002' WHERE id='p2';"
 expect_fail "SALARY_HISTORY_PERIOD_IMMUTABLE" "
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
@@ -487,6 +509,9 @@ INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary
 VALUES('salary-future','emp','2026-07-01',13000,'ops','salary-future-create-0001');
 "
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_periods' AND target_id='p2';" "2" "payroll period creation and close are audited"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_day_calculations' AND target_id='calc-pe2';" "1" "saved payroll day calculation is audited"
+expect_fail "PAYROLL_DAY_CALCULATION_IMMUTABLE" "UPDATE payroll_day_calculations SET payable_days=1 WHERE id='calc-pe2';"
+expect_fail "PAYROLL_DAY_CALCULATION_IMMUTABLE" "DELETE FROM payroll_day_calculations WHERE id='calc-pe2';"
 expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
