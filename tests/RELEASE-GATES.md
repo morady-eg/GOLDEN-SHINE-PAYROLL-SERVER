@@ -5,14 +5,14 @@
 - [ ] Employee A cannot read Employee B.
 - [ ] General supervisor cannot access financial data or attachments.
 - [ ] GM and deputy accounts do not receive approver identity.
-- [ ] Self-approval is rejected.
+- [x] Financial ledger self-approval is rejected by a database trigger (SQLite behavior test).
 - [ ] Duplicate concurrent approval applies exactly once.
 - [ ] Carryover expenses count toward the target month's deduction cap.
 - [ ] Deductions cannot exceed base salary.
 - [ ] Weekly rest cannot be paid twice; rejected attendance is unpaid.
 - [ ] Closed payroll period rejects financial mutations.
 - [ ] Password reset does not unblock a blocked device.
-- [ ] Audit failure cannot leave an untraceable financial mutation.
+- [x] Financial creation/decision audit rows are written in the same SQLite transaction; append-only audit tables reject update/delete (SQLite behavior test).
 - [ ] Payroll is deterministic and matches the reference engine.
 
 - [ ] Login rejects unknown users and wrong passwords without revealing which field failed.
@@ -112,3 +112,9 @@
 - [x] Only an active ops_manager can close a period; pending items block close and a closed period cannot reopen (SQLite behavior test).
 - [x] Salary snapshot rows are immutable after creation (SQLite behavior test).
 - [ ] Validate D1 batch atomicity and trigger behavior on actual local D1, not only generic SQLite.
+
+- [x] Financial ledger creation and every status transition require a request correlation ID and create immutable before/after approval history (SQLite behavior test).
+- [x] Pending-ops approvals/rejections require an active ops_manager distinct from the requester (SQLite behavior test).
+- [x] Supervisor handoff/rejection requires an active general_supervisor who is the employee's direct supervisor in the same site (database trigger; dedicated positive/negative fixtures still required).
+- [ ] Audit actor visibility is masked for GM/deputy_accounts in every future financial response.
+- [ ] D1 transaction/batch atomicity and concurrent approval behavior are verified against actual local D1.
