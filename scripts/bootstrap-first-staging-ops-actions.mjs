@@ -41,7 +41,7 @@ async function hashPassword(password) {
   const saltBytes = webcrypto.getRandomValues(new Uint8Array(16));
   const key = await webcrypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await webcrypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:saltBytes,iterations:310000},key,256);
-  return {salt:b64url(saltBytes), hash:"pbkdf2-sha256$310000$"+b64url(bits)};
+  return {salt:Buffer.from(saltBytes).toString("base64"), hash:"pbkdf2-sha256$310000$"+b64url(bits)};
 }
 async function main() {
   const mode = process.env.BOOTSTRAP_MODE;
