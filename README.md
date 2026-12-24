@@ -52,6 +52,16 @@ CI runs TypeScript checks, payroll/authorization/identity Node unit tests, local
 An isolated staging Worker and staging D1 database are deployed for validation. No production deployment or production Cloudflare resource changes are part of this work.
 
 
+## Month-end approval workflow
+
+1. Ops Manager completes the frozen roster, daily calculations, deduction decisions, lateness reservations, and final-pay snapshots.
+2. Deputy Accounts reviews the payroll period and close report, then approves it through `POST /admin/payroll-periods/approve`.
+3. The approval is audited and immutable. Payroll sources are frozen after approval.
+4. Ops Manager alone closes the month through `POST /admin/payroll-periods/close`. The database rejects a close without a distinct active Deputy Accounts approver.
+5. After close, payroll records remain immutable. Payment and receipt handling remain outside this system.
+
+Deputy Accounts has payroll review, close-report, and approval permissions; it cannot calculate payroll, decide expenses, or perform the final close. The approval API does not reveal approver identity in payroll listing/report responses.
+
 ## Employee payslips
 
 `GET /me/payroll` returns only the authenticated employee's own closed-period payslips. It never exposes open payroll periods, approver identities, or internal source UUIDs.
