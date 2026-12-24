@@ -67,7 +67,10 @@ export async function logout(request:Request,env:Env):Promise<Response>{
  const token=tokenFrom(request);if(!token)return reply({error:"UNAUTHORIZED"},401);const hash=await sha(token);
  const session=await env.DB.prepare("SELECT id,user_id FROM sessions WHERE token_hash=? AND revoked_at IS NULL").bind(hash).first<{id:string;user_id:string}>();
  if(!session)return reply({ok:true});const at=now();
- await env.DB.batch([env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL").bind(at,session.id),env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,request_id) VALUES(?,?,?,?,?,?,?)").bind(uuid(),session.user_id,"system","auth.logout","session",session.id,uuid())]);
+ await env.DB.batch([
+  env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL").bind(at,session.id),
+  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,request_id) SELECT ?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),session.user_id,"system","auth.logout","session",session.id,uuid())
+ ]);
  return reply({ok:true});
 }
 export async function changePassword(request:Request,env:Env,session:Session):Promise<Response>{
@@ -102,13 +105,16 @@ export async function decideDevice(request:Request,env:Env,actor:Session):Promis
  if(decision==="approve"&&device.status!=="pending")return reply({error:"INVALID_STATE"},409);
  if(decision==="unblock"&&device.status!=="blocked")return reply({error:"INVALID_STATE"},409);
  if(decision==="block"&&device.status==="blocked")return reply({error:"INVALID_STATE"},409);
- const at=now();const status=decision==="block"?"blocked":"approved";
+ const at=now();const status=decision==="block"?"blocked":"approved";const requestId=uuid();
  const update=decision==="block"
  ?env.DB.prepare("UPDATE devices SET status='blocked',blocked_by=?,blocked_at=? WHERE id=? AND status<>'blocked'").bind(actor.userId,at,deviceId)
  :env.DB.prepare("UPDATE devices SET status='approved',approved_by=?,approved_at=?,blocked_by=NULL,blocked_at=NULL WHERE id=? AND status=?").bind(actor.userId,at,deviceId,decision==="approve"?"pending":"blocked");
  const proofColumn=decision==="block"?"blocked_at":"approved_at";
- const results=await env.DB.batch([update,
- env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM devices WHERE id=? AND status=? AND "+proofColumn+"=? AND "+(decision==="block"?"blocked_by":"approved_by")+"=?)").bind(at,deviceId,deviceId,status,at,actor.userId)]);
+ const results=await env.DB.batch([
+ update,
+ env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"device."+decision,"device",deviceId,JSON.stringify({status:device.status}),JSON.stringify({status}),requestId),
+ env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM devices WHERE id=? AND status=? AND "+proofColumn+"=? AND "+(decision==="block"?"blocked_by":"approved_by")+"=?)").bind(at,deviceId,deviceId,status,at,actor.userId)
+ ]);
  if(!results[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
  return reply({ok:true,device_id:deviceId,status});
 }
