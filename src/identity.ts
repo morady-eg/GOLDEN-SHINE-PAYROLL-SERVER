@@ -1,3 +1,5 @@
+import { isSelfApproval } from "./authorization";
+
 export interface Env { DB: D1Database }
 type User = {id:string;username:string;password_hash:string;password_salt:string;role:string;employee_id:string|null;is_active:number;token_version:number;must_change_password:number};
 export type Session = {userId:string;role:string;employeeId:string|null;mustChangePassword:boolean;tokenVersion:number};
@@ -96,7 +98,7 @@ export async function decideDevice(request:Request,env:Env,actor:Session):Promis
  const deviceId=typeof data.device_id==="string"?data.device_id:"";const decision=data.decision;
  if(!/^[0-9a-f-]{36}$/i.test(deviceId)||!["approve","block","unblock"].includes(String(decision)))return reply({error:"INVALID_REQUEST"},400);
  const device=await env.DB.prepare("SELECT d.id,d.user_id,d.status,u.employee_id FROM devices d JOIN users u ON u.id=d.user_id WHERE d.id=?").bind(deviceId).first<{id:string;user_id:string;status:string;employee_id:string|null}>();
- if(!device)return reply({error:"NOT_FOUND"},404);if(device.user_id===actor.userId||(actor.employeeId!==null&&device.employee_id===actor.employeeId))return reply({error:"SELF_APPROVAL_FORBIDDEN"},403);
+ if(!device)return reply({error:"NOT_FOUND"},404);if(isSelfApproval(actor,device.employee_id??"",device.user_id))return reply({error:"SELF_APPROVAL_FORBIDDEN"},403);
  if(decision==="approve"&&device.status!=="pending")return reply({error:"INVALID_STATE"},409);
  if(decision==="unblock"&&device.status!=="blocked")return reply({error:"INVALID_STATE"},409);
  if(decision==="block"&&device.status==="blocked")return reply({error:"INVALID_STATE"},409);
