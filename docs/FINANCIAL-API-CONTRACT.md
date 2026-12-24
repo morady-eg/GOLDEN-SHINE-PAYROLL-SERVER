@@ -147,6 +147,12 @@ These are blockers, not optional polish:
 - Final net pay is still unavailable. Bonuses, extra shifts, lateness deductions, carryover, and the atomic application of approved deductions into an immutable final-pay result still require their own source-backed rules and engine. Do not infer net pay from base pay minus the currently visible ledger.
 
 
+### Company-wide lateness grace rule
+- Attendance clock-in now applies a fixed 15-minute grace period, regardless of the shift catalog's legacy grace setting. The attendance row stores the grace value used for that punch.
+- The persisted `late_minutes` field remains minutes beyond the captured shift grace. Payroll reconstructs actual lateness as `late_minutes + grace_minutes_snapshot` before applying the company rule: 0–15 actual minutes = 0 chargeable minutes; above 15 = charge all actual minutes from minute one.
+- A legacy row with zero stored late minutes and a captured grace greater than 15 is ambiguous: the old counter may have discarded lateness between 16 minutes and that larger grace. Payroll reconciliation flags it and refuses to price it rather than guessing.
+- Reconciliation reports actual late minutes and chargeable late minutes separately. The lateness monetary amount remains blocked pending a defined integer-piastre rounding rule; the daily-rate ÷ 480 minute rate alone does not settle rounding.
+
 ### Reconciliation hardening
 - The reconciliation endpoint no longer uses SQLite `SUM()` for monetary totals. It reads integer-piastre values as decimal strings and aggregates them with JavaScript `BigInt`, avoiding SQLite 64-bit aggregate overflow and floating-point loss.
 - It inspects the immutable attendance snapshots already embedded in day calculations and reports total late minutes and late-attendance days. This is visibility only: until a lateness-to-money rule is explicitly approved, any positive late-minute total blocks final net-pay readiness.
