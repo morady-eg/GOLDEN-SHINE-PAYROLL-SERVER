@@ -87,12 +87,31 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="POST"&&url.pathname==="/admin/employees")return await saveEmployee(request,env,session,false);
   if(request.method==="POST"&&url.pathname==="/admin/employees/update")return await saveEmployee(request,env,session,true);
   if(session.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
-  if(request.method==="GET"&&url.pathname==="/admin/permissions/catalog")return json({permissions:PERMISSIONS});
-  if(request.method==="GET"&&url.pathname==="/admin/users")return await listUsers(env);
-  if(request.method==="POST"&&url.pathname==="/admin/users")return await createUser(request,env,session);
-  if(request.method==="POST"&&url.pathname==="/admin/users/update")return await updateUser(request,env,session);
-  if(request.method==="GET"&&url.pathname==="/admin/devices")return await listDevices(env);
-  if(request.method==="POST"&&url.pathname==="/admin/devices/decision")return await decideDevice(request,env,session);
+  const adminPermissions=await loadPermissions(env,session);
+  if(request.method==="GET"&&url.pathname==="/admin/permissions/catalog"){
+   if(!adminPermissions.includes("permissions.read"))return json({error:"FORBIDDEN"},403);
+   return json({permissions:PERMISSIONS});
+  }
+  if(request.method==="GET"&&url.pathname==="/admin/users"){
+   if(!adminPermissions.includes("users.read"))return json({error:"FORBIDDEN"},403);
+   return await listUsers(env);
+  }
+  if(request.method==="POST"&&url.pathname==="/admin/users"){
+   if(!adminPermissions.includes("users.manage"))return json({error:"FORBIDDEN"},403);
+   return await createUser(request,env,session);
+  }
+  if(request.method==="POST"&&url.pathname==="/admin/users/update"){
+   if(!adminPermissions.includes("users.manage"))return json({error:"FORBIDDEN"},403);
+   return await updateUser(request,env,session);
+  }
+  if(request.method==="GET"&&url.pathname==="/admin/devices"){
+   if(!adminPermissions.includes("devices.manage"))return json({error:"FORBIDDEN"},403);
+   return await listDevices(env);
+  }
+  if(request.method==="POST"&&url.pathname==="/admin/devices/decision"){
+   if(!adminPermissions.includes("devices.manage"))return json({error:"FORBIDDEN"},403);
+   return await decideDevice(request,env,session);
+  }
   return json({error:"NOT_FOUND"},404);
  }catch{return json({error:"INTERNAL_ERROR"},500);}
 }};
