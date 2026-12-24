@@ -70,6 +70,8 @@ expect_fail() {
 sql "
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('ops','ops','x','x','ops_manager',1);
+INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
+VALUES('deputy','deputy','x','x','deputy_accounts',1);
 INSERT INTO sites(id,code,name) VALUES('site','S1','Site');
 INSERT INTO jobs(id,code,title) VALUES('job','J1','Worker');
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
@@ -478,10 +480,10 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('d5','p2','pe2','emp','expense','expense','exp-5',100,'pending_supervisor','employee_user','test-request-0010');
 "
-expect_fail "PAYROLL_DEPUTY_APPROVAL_REQUIRED" "
+expect_fail "PAYROLL_PERIOD_CLOSE_REQUEST_REQUIRED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='employee_user',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-bad-0001' WHERE id='p2';
 "
-expect_fail "PAYROLL_DEPUTY_APPROVAL_REQUIRED" "
+expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0001' WHERE id='p2';
 "
 expect_fail "PAYROLL_PERIOD_CLOSE_REQUEST_REQUIRED" "
@@ -579,7 +581,7 @@ INSERT INTO payroll_final_pay_snapshots(
  deductions_uncollected_piasters,net_pay_piasters,source_hash,calculation_json,created_by_user_id,request_id
 ) VALUES('bad-final-pe2','p2','pe2','emp',11999,0,11999,14,14,0,11985,lower(printf('%064d',0)),
  json_object(
- 'base_pay_piasters','12000','earnings_total_piasters','0','gross_entitlement_piasters','12000',
+ 'base_pay_piasters','12000','deduction_limit_piasters','12000','earnings_total_piasters','0','gross_entitlement_piasters','12000',
  'deductions_requested_piasters','14','deductions_withheld_piasters','14',
  'deductions_uncollected_piasters','0','net_pay_piasters','11986',
  'allocation_policy','penalty_then_lateness_then_expense',
@@ -654,7 +656,11 @@ INSERT INTO payroll_final_pay_snapshots(
  )
 ),'ops','final-pay-pe2-0001');
 "
-sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-test-0001' WHERE id='p2';"
+sql "
+INSERT INTO payroll_period_approvals(id,payroll_period_id,approved_by_user_id,approved_at,approval_hash,request_id)
+VALUES('approval-p2','p2','deputy',CURRENT_TIMESTAMP,lower(printf('%064d',1)),'deputy-approval-p2-0001');
+UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-test-0001' WHERE id='p2';
+"
 expect_fail "SALARY_HISTORY_PERIOD_IMMUTABLE" "
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('salary-rewrite-closed','emp','2026-02-15',13000,'ops','salary-rewrite-closed-0001');
@@ -663,21 +669,21 @@ sql "
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
 VALUES('salary-future','emp','2026-07-01',13000,'ops','salary-future-create-0001');
 "
-assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_periods' AND target_id='p2';" "2" "payroll period creation and close are audited"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_periods' AND target_id='p2';" "3" "payroll period creation and close are audited"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_day_calculations' AND target_id='calc-pe2';" "1" "saved payroll day calculation is audited"
-expect_fail "PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE" "UPDATE payroll_day_calculations SET payable_days=1 WHERE id='calc-pe2';"
-expect_fail "PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE" "DELETE FROM payroll_day_calculations WHERE id='calc-pe2';"
-expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
+expect_fail "PAYROLL_APPROVED_IMMUTABLE" "UPDATE payroll_day_calculations SET payable_days=1 WHERE id='calc-pe2';"
+expect_fail "PAYROLL_APPROVED_IMMUTABLE" "DELETE FROM payroll_day_calculations WHERE id='calc-pe2';"
+expect_fail "PAYROLL_APPROVED_IMMUTABLE" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('d6','p2','pe2','emp','expense','expense','exp-6',1,'pending_ops','ops','test-request-0011');
 "
-expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "UPDATE deduction_ledger SET amount_piasters=2 WHERE id='d7';"
-expect_fail "PAYROLL_PERIOD_CLOSED_IMMUTABLE" "
+expect_fail "PAYROLL_APPROVED_IMMUTABLE" "UPDATE deduction_ledger SET amount_piasters=2 WHERE id='d7';"
+expect_fail "PAYROLL_APPROVED_IMMUTABLE" "
 UPDATE payroll_periods SET status='open',closed_by_user_id=NULL,closed_at=NULL WHERE id='p2';
 "
-expect_fail "PAYROLL_PERIOD_CLOSED_IMMUTABLE" "
+expect_fail "PAYROLL_APPROVED_IMMUTABLE" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe3','p2','emp',5000,'{}','salary-v1','ops','snapshot-pe3-closed-0001');
