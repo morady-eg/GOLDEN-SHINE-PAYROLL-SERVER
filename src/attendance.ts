@@ -201,8 +201,7 @@ export async function reviewAttendance(req:Request,env:Env,actor:Session){
  if(decision==="accept"&&(!row.clock_in_at||!row.clock_out_at))return json({error:"BOTH_PUNCHES_REQUIRED"},409);
  const status=decision==="accept"?"accepted":"rejected",at=now();
  const r=await env.DB.batch([
-  env.DB.prepare("UPDATE attendance_days SET status=?,review_reason=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status,reason||null,actor.userId,at,at,id),
-  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"attendance."+decision,"attendance",id,JSON.stringify({status:"pending_review"}),JSON.stringify({status,reason:reason||null}),uuid())
+  env.DB.prepare("UPDATE attendance_days SET status=?,review_reason=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status,reason||null,actor.userId,at,at,id)
  ]);
  if(!r[0].meta.changes)return json({error:"CONCURRENT_REVIEW"},409);
  return json({ok:true,attendance_id:id,status});
