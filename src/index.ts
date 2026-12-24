@@ -10,6 +10,7 @@ import { createPenalty, listPenalties, decidePenalty, listPenaltyRules, createPe
 import { createExpense, createAdminExpense, listDeductions, decideDeduction } from "./expenses";
 import { createPayrollPeriod, listPayrollPeriods, createPayrollSnapshots, createPayrollDayCalculations, listPayrollDayCalculations, getPayrollReconciliation, createPayrollFinalPaySnapshots } from "./payroll";
 import { closePayrollPeriod } from "./payroll-close";
+import { approvePayrollPeriod } from "./payroll-approval";
 import { createSalaryHistory } from "./salary-history";
 import { freezePayrollRoster, listPayrollRoster } from "./payroll-roster";
 import { createExtraShiftRequest, confirmExtraShiftRequest, decideExtraShiftRequest, createExtraShiftCatalog, addExtraShiftPrice, createBonusAward, listExtraShiftRequests, listBonusAwards, listExtraShiftCatalog } from "./extra-shifts";
@@ -55,9 +56,10 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/snapshots")return await createPayrollSnapshots(request,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/calculate")return await createPayrollDayCalculations(request,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/final-pay")return await createPayrollFinalPaySnapshots(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/approve")return await approvePayrollPeriod(request,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/close")return await closePayrollPeriod(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/payroll-periods/calculations")return await listPayrollDayCalculations(url,env,session);
-  if(request.method==="GET"&&url.pathname==="/admin/payroll-periods/reconciliation")return await getPayrollReconciliation(url,env,session);
+  if(request.method==="GET"&&(url.pathname==="/admin/payroll-periods/reconciliation"||url.pathname==="/admin/payroll-periods/close-report"))return await getPayrollReconciliation(url,env,session);
   if(request.method==="GET"&&url.pathname==="/finance/deductions")return await listDeductions(url,env,session);
   if(request.method==="POST"&&url.pathname==="/finance/extra-shifts")return await createExtraShiftRequest(request,env,session);
   if(request.method==="POST"&&url.pathname==="/finance/extra-shifts/confirm")return await confirmExtraShiftRequest(request,env,session);
