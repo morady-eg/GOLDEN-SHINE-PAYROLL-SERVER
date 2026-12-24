@@ -494,6 +494,26 @@ INSERT INTO payroll_period_employees(
 ) VALUES('pe3','p2','emp',5000,'{}','salary-v1','ops','snapshot-pe3-closed-0001');
 "
 
+# Exercise the exact TypeScript base-pay implementation (integer piastres, 30-day month, half-up once).
+pay_math_tmp="$(mktemp -d)"
+trap 'rm -rf "$pay_math_tmp"' EXIT
+./node_modules/.bin/tsc src/payroll-math.ts --target ES2022 --module commonjs --strict --outDir "$pay_math_tmp"
+node - "$pay_math_tmp/payroll-math.js" <<'NODE'
+const assert = require("node:assert/strict");
+const { calculateBasePayPiasters } = require(process.argv[2]);
+assert.equal(calculateBasePayPiasters(500000, 17), 283333); // EGP 2,833.33
+assert.equal(calculateBasePayPiasters(600000, 17), 340000); // EGP 3,400.00
+assert.equal(calculateBasePayPiasters(1, 15), 1); // exact half-piastre rounds up
+assert.equal(calculateBasePayPiasters(1, 14), 0);
+assert.equal(calculateBasePayPiasters(Number.MAX_SAFE_INTEGER, 30), Number.MAX_SAFE_INTEGER);
+assert.throws(() => calculateBasePayPiasters(0, 10), /INVALID_MONTHLY_SALARY/);
+assert.throws(() => calculateBasePayPiasters(100, 31), /INVALID_PAYABLE_DAYS/);
+assert.throws(() => calculateBasePayPiasters(100, 1.5), /INVALID_PAYABLE_DAYS/);
+console.log("PASS: integer-safe base-pay rounding tests");
+NODE
+rm -rf "$pay_math_tmp"
+trap - EXIT
+
 if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
   echo "FAIL: foreign-key violations after financial behavior tests" >&2
   exit 1
