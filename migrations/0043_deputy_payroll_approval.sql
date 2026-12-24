@@ -62,6 +62,34 @@ BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_IMMUTABLE'); END;
 CREATE TRIGGER IF NOT EXISTS trg_payroll_period_close_requires_deputy_approval
 BEFORE UPDATE OF status ON payroll_periods
 WHEN NEW.status='closed'
+ AND NEW.close_request_id IS NOT NULL
+ AND EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.closed_by_user_id AND u.role='ops_manager' AND u.is_active=1)
+ AND EXISTS(SELECT 1 FROM payroll_period_roster_manifests m
+  WHERE m.payroll_period_id=OLD.id AND m.roster_employee_count=(SELECT COUNT(*) FROM payroll_period_roster r WHERE r.payroll_period_id=OLD.id))
+ AND NOT EXISTS(SELECT 1 FROM deduction_ledger d WHERE d.payroll_period_id=OLD.id AND d.status IN ('pending_supervisor','pending_ops','approved'))
+ AND NOT EXISTS(
+  SELECT 1 FROM payroll_period_roster r
+  LEFT JOIN payroll_period_employees pe ON pe.payroll_period_id=r.payroll_period_id AND pe.employee_id=r.employee_id
+  LEFT JOIN payroll_day_calculations c ON c.payroll_period_employee_id=pe.id
+  WHERE r.payroll_period_id=OLD.id AND (pe.id IS NULL OR c.id IS NULL)
+ )
+ AND NOT EXISTS(
+  SELECT 1 FROM payroll_period_employees pe LEFT JOIN payroll_period_roster r
+   ON r.payroll_period_id=pe.payroll_period_id AND r.employee_id=pe.employee_id
+  WHERE pe.payroll_period_id=OLD.id AND r.employee_id IS NULL
+ )
+ AND NOT EXISTS(
+  SELECT 1 FROM payroll_period_roster r
+  JOIN payroll_period_employees pe ON pe.payroll_period_id=r.payroll_period_id AND pe.employee_id=r.employee_id
+  LEFT JOIN payroll_lateness_reservations lr ON lr.payroll_period_employee_id=pe.id
+  WHERE r.payroll_period_id=OLD.id AND (lr.id IS NULL OR lr.status<>'ready')
+ )
+ AND NOT EXISTS(
+  SELECT 1 FROM payroll_period_roster r
+  LEFT JOIN payroll_period_employees pe ON pe.payroll_period_id=r.payroll_period_id AND pe.employee_id=r.employee_id
+  LEFT JOIN payroll_final_pay_snapshots f ON f.payroll_period_employee_id=pe.id
+  WHERE r.payroll_period_id=OLD.id AND f.id IS NULL
+ )
  AND NOT EXISTS(SELECT 1 FROM payroll_period_approvals a
   WHERE a.payroll_period_id=OLD.id AND a.approved_by_user_id<>NEW.closed_by_user_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_DEPUTY_APPROVAL_REQUIRED'); END;
