@@ -37,6 +37,7 @@ test("full calendar month pays the 30-day basis when there are no absences",()=>
     assert.equal(result.payable_days,30);
     assert.equal(result.absence_days,0);
     assert.equal(result.paid_rest_dates.length,5);
+    assert.deepEqual(result.excluded_calendar_dates,["2026-01-31"]);
   }
 });
 
@@ -52,6 +53,37 @@ test("February still uses the full 30-day payroll basis",()=>{
     assert.equal(result.payable_days,30);
     assert.equal(result.absence_days,0);
     assert.equal(result.paid_rest_dates.length,4);
+    assert.deepEqual(result.excluded_calendar_dates,[]);
+  }
+});
+
+test("leap-year February also pays the full 30-day basis",()=>{
+  const input=structuredClone(base);
+  input.month_key="2028-02";
+  input.now_iso="2028-03-02T12:00:00Z";
+  input.rest_schedules=[{effective_from:"2028-02-01",day_of_week:5}];
+  acceptedForWorkingDays(input,"2028-02-01","2028-02-29");
+  const result=derivePayableDays(input);
+  assert.equal(result.ready,true);
+  if(result.ready) {
+    assert.equal(result.payable_days,30);
+    assert.equal(result.absence_days,0);
+    assert.deepEqual(result.excluded_calendar_dates,[]);
+  }
+});
+
+test("a partial hire in a 28-day February is prorated by actual payable dates over 30",()=>{
+  const input=structuredClone(base);
+  input.month_key="2026-02";
+  input.now_iso="2026-03-02T12:00:00Z";
+  input.hired_at="2026-02-15";
+  input.rest_schedules=[{effective_from:"2026-02-15",day_of_week:5}];
+  acceptedForWorkingDays(input,"2026-02-15","2026-02-28");
+  const result=derivePayableDays(input);
+  assert.equal(result.ready,true);
+  if(result.ready) {
+    assert.equal(result.mode,"partial_hire_attendance_plus_rest");
+    assert.equal(result.payable_days,14);
     assert.deepEqual(result.excluded_calendar_dates,[]);
   }
 });
