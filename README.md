@@ -1,57 +1,52 @@
 # Golden Shine Payroll Server
 
-New backend: Cloudflare Workers + D1 + TypeScript.
+Cloudflare Workers + D1 + TypeScript implementation of the Golden Shine payroll backend.
 
-The existing production backend remains untouched and authoritative during development. This repository is a development implementation, not approved for production use. It contains no live credentials.
+**Safety status:** isolated staging only. The existing production backend remains authoritative. A dedicated remote staging D1 database (`golden-shine-payroll-staging-20261224`) and a separate staging Worker are provisioned and deployed; the Worker is bound only to that staging database. Production D1 and production Workers have not been changed. The staging database currently contains no test users, employees, payroll periods, or financial records. The open pull request must not be merged or deployed to production until remote end-to-end validation and release review are complete.
 
-## Current modules
-- Identity: login, sessions, device approval and password changes.
-- Authorization: role ceilings and subtractive user permission overrides.
-- User administration: create/update accounts and revoke sessions.
-- Organization directory: sites, jobs, employees, direct supervisor assignment.
-- Weekly rest requests and ops-only decisions; no payroll effect yet.
-- Financial control schema: monthly salary snapshots, integer-piastre deduction reservations, cap enforcement and irreversible period closure; no financial API is enabled yet.
-- Employee directory: permission-gated reads with general-supervisor site isolation.
+## Current implementation
+
+- Identity, session security, role ceilings and subtractive permission overrides.
+- Employee, site, job, shift and attendance workflows.
+- Weekly-rest requests and effective-dated employee rest schedules.
+- Frozen monthly payroll roster and immutable salary/day-pay calculations.
+- Monthly lateness reservation: 15-minute company grace; once exceeded, all actual minutes are chargeable; monthly amount is rounded once using integer-piastre arithmetic.
+- Source-backed expense and penalty ledgers with supervisor handoff, Ops financial decisions and audit.
+- Immutable extra-shift price versions and bonus earnings.
+- Immutable final-net-pay snapshots with database source reconciliation and deduction priority: penalties, lateness, expenses. Uncollected deductions do not become debt or carry forward.
+- Closing a payroll period is the final system action for that month. The system does not record, confirm, or track later employee payment or receipt; those arrangements are outside the payroll system.
+- Guarded payroll-period close API. Database triggers remain the final authority for roster, calculation, lateness, deduction and final-pay completeness.
+
+## Payroll API
+
+- `POST /admin/payroll-periods` — create a month.
+- `POST /admin/payroll-periods/roster`, `GET /admin/payroll-periods/roster` — freeze/read the eligible employee roster.
+- `POST /admin/payroll-periods/snapshots` — create salary snapshots.
+- `POST /admin/payroll-periods/calculate` — calculate immutable payable days/base pay and lateness reservation.
+- `POST /admin/payroll-periods/final-pay` — create immutable final-pay snapshots.
+- `GET /admin/payroll-periods/reconciliation` — read reconciliation and blockers.
+- `POST /admin/payroll-periods/close` — close a month only if all database close guards pass.
+
+Cash/bank handover and employee receipt are entirely outside this system. After Ops closes the payroll period, the system performs no payment, disbursement, receipt, or post-close follow-up recording.
 
 ## Migrations
-Apply in numeric order to a disposable local D1 database first:
-1. `0001_security_foundation.sql`
-2. `0002_identity_rate_limit.sql`
-3. `0003_user_permissions.sql`
-4. `0004_organization_employees.sql`
-5. `0005_organization_invariants.sql`
-6. `0006_supervisor_site_scope.sql`
-7. `0007_supervisor_employee_link.sql`
-8. `0008_attendance_foundation.sql`
-9. `0009_weekly_rest_workflow.sql`
-10. `0010_weekly_rest_invariants.sql`
-11. `0011_financial_controls_foundation.sql`
 
-Do not apply migrations to a remote or production database without separate explicit approval.
+Apply migrations `0001` through `0040` in numeric order to a disposable local D1 database first. The full-chain CI test verifies that all migrations apply to a clean local Miniflare D1 database; it does not apply migrations to any remote Cloudflare database. Do not apply them to remote or production D1 without separate explicit approval.
 
-## Local checks
-- `npm install`
+## Validation
+
 - `npm run typecheck`
+- `npm run test:payroll-days`
+- `bash tests/financial-invariants.sh`
+- `npm run test:d1` (local Miniflare D1 runtime tests; no remote database)
 
-The typecheck command has been configured but has not yet been executed in this workspace. Runtime tests, migration execution, and payroll parity tests are still pending.
+CI runs TypeScript checks, Node unit tests, local Miniflare D1 runtime tests, and SQLite migration/financial-invariant tests. The D1 runtime tests currently use focused test schemas and selected migrations; they do not prove that the entire production migration chain and deployed Worker operate correctly against the remote staging database. The staging Worker health endpoint has returned HTTP 200, and its deployed D1 binding has been verified to point only to the isolated staging database. The staging database schema has been provisioned, but the end-to-end payroll workflow has not yet been exercised with authenticated synthetic users and employees. Remote transactional rollback under failure, real concurrent duplicate requests against the remote staging D1, and end-to-end payroll parity remain release blockers.
 
-## API outline
-- `GET /employees`, `GET /sites`, `GET /jobs`
-- `POST /admin/employees`, `POST /admin/employees/update`
-- `POST /admin/sites`, `POST /admin/sites/update`
-- `POST /admin/jobs`, `POST /admin/jobs/update`
-- `GET/POST /admin/users`, `POST /admin/users/update`
-- `GET /shifts`, `POST /admin/shifts`, `POST /admin/shifts/update`, `POST /admin/shift-assignments`
-- `POST /admin/sites/geofence`
-- `POST /attendance/punch`, `GET /attendance/me`, `GET /attendance/team`, `POST /attendance/review`
-- `POST /leave/weekly-rest`, `GET /leave/mine`, `GET /leave/team`, `POST /leave/weekly-rest/review`
+## Repository layout
 
-All business routes must continue to enforce both permission and row/site scope on the server.
+- `docs/`: architecture, security baseline and financial API contract.
+- `migrations/`: local-first D1 schema and invariants.
+- `src/`: Worker handlers and payroll logic.
+- `tests/`: unit tests and SQLite financial invariants.
 
-## Layout
-- docs/: architecture and security baseline
-- migrations/: local-first D1 schema
-- src/: Worker modules
-- tests/: release gates
-
-No remote Cloudflare resources have been created or changed, and no Worker has been deployed.
+An isolated staging Worker and staging D1 database are deployed for validation. No production deployment or production Cloudflare resource changes are part of this work.

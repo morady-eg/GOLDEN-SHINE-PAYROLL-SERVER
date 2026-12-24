@@ -118,3 +118,14 @@
 - [x] Supervisor handoff/rejection requires an active general_supervisor who is the employee's direct supervisor in the same site (database trigger; dedicated positive/negative fixtures still required).
 - [ ] Audit actor visibility is masked for GM/deputy_accounts in every future financial response.
 - [ ] D1 transaction/batch atomicity and concurrent approval behavior are verified against actual local D1.
+
+## Remote D1 / staging isolation gates
+- [ ] A dedicated disposable Cloudflare D1 database exists for this repository's new schema; it is not the existing payroll production database or a legacy test Worker binding.
+- [ ] The staging Worker is bound only to that disposable D1 database; verify the deployed binding through the Cloudflare API before any write test.
+- [ ] Apply migrations 0001–0040 to the disposable remote D1 database and verify the complete schema plus `PRAGMA foreign_key_check`.
+- [ ] Exercise Worker endpoints against that staging binding: payroll period creation, roster freeze, salary snapshots, day calculation, lateness reservation, final-pay snapshot, reconciliation and close.
+- [ ] Verify D1 batch rollback with a deliberately failing statement in a disposable transaction/batch and confirm no earlier statement committed.
+- [ ] Verify concurrent duplicate requests and concurrent financial approvals against the same staging D1 database; assert exactly one durable state transition and one audit event.
+- [ ] Verify closed-period write guards against direct D1 writes after a successful close.
+- [ ] Confirm no staging test uses a Worker whose D1 binding points to a production database.
+

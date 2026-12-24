@@ -28,11 +28,15 @@ function timeMinute(s:string){const [h,m]=s.split(":").map(Number);return h*60+m
 
 type ShiftRow={shift_id:string;code:string;name:string;start_time:string;end_time:string;grace_minutes:number;site_id:string;latitude:number|null;longitude:number|null;geofence_radius_m:number;timezone:string;effective_from:string;effective_to:string|null};
 async function assignmentForDate(env:Env,employeeId:string,workDate:string){
- return env.DB.prepare(`SELECT a.shift_id,a.effective_from,a.effective_to,sh.code,sh.name,sh.start_time,sh.end_time,sh.grace_minutes,
- e.site_id,s.latitude,s.longitude,s.geofence_radius_m,s.timezone
- FROM employee_shift_assignments a JOIN shifts sh ON sh.id=a.shift_id
- JOIN employees e ON e.id=a.employee_id JOIN sites s ON s.id=e.site_id
- WHERE a.employee_id=? AND sh.is_active=1 AND a.effective_from<=? AND (a.effective_to IS NULL OR a.effective_to>=?)
+ return env.DB.prepare(`SELECT a.shift_id,a.site_id_snapshot AS site_id,a.timezone_snapshot AS timezone,a.effective_from,COALESCE(cl.effective_to,a.effective_to) AS effective_to,
+ a.shift_code_snapshot AS code,a.shift_name_snapshot AS name,
+ a.start_time_snapshot AS start_time,a.end_time_snapshot AS end_time,
+ 15 AS grace_minutes, -- Company-wide payroll grace period; shift-specific values do not override it.
+ s.latitude,s.longitude,s.geofence_radius_m
+ FROM employee_shift_assignments a
+ JOIN sites s ON s.id=a.site_id_snapshot
+ LEFT JOIN employee_shift_assignment_closures cl ON cl.assignment_id=a.id
+ WHERE a.employee_id=? AND a.effective_from<=? AND (COALESCE(cl.effective_to,a.effective_to) IS NULL OR COALESCE(cl.effective_to,a.effective_to)>=?)
  ORDER BY a.effective_from DESC LIMIT 1`).bind(employeeId,workDate,workDate).first<ShiftRow>();
 }
 export async function createShift(req:Request,env:Env,actor:Session,update=false){
@@ -41,7 +45,7 @@ export async function createShift(req:Request,env:Env,actor:Session,update=false
  const code=typeof d.code==="string"?d.code.trim().toUpperCase():"",name=typeof d.name==="string"?d.name.trim():"";
  const start=typeof d.start_time==="string"?d.start_time:"",end=typeof d.end_time==="string"?d.end_time:"",grace=d.grace_minutes;
  const active=d.is_active;
- if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>120||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(start)||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(end)||!Number.isInteger(grace)||Number(grace)<0||Number(grace)>180||(update&&(!idOk(d.shift_id)||typeof active!=="boolean"))||(!update&&active!==undefined))return json({error:"INVALID_REQUEST"},400);
+ if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>120||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(start)||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(end)||!Number.isInteger(grace)||Number(grace)!==15||(update&&(!idOk(d.shift_id)||typeof active!=="boolean"))||(!update&&active!==undefined))return json({error:"INVALID_REQUEST"},400);
  const id=update?d.shift_id as string:uuid(),at=now();
  const old=update?await env.DB.prepare("SELECT code,name,start_time,end_time,grace_minutes,is_active,updated_at FROM shifts WHERE id=?").bind(id).first<{code:string;name:string;start_time:string;end_time:string;grace_minutes:number;is_active:number;updated_at:string}>():null;
  if(update&&!old)return json({error:"NOT_FOUND"},404);
@@ -59,7 +63,7 @@ export async function createShift(req:Request,env:Env,actor:Session,update=false
 }
 export async function listShifts(env:Env,session:Session){
  if(!(await has(env,session,"shifts.manage"))&&!(await has(env,session,"attendance.read")))return json({error:"FORBIDDEN"},403);
- const r=await env.DB.prepare("SELECT id,code,name,start_time,end_time,grace_minutes,is_active FROM shifts ORDER BY code LIMIT 300").all();
+ const r=await env.DB.prepare("SELECT id,code,name,start_time,end_time,15 AS grace_minutes,is_active FROM shifts ORDER BY code LIMIT 300").all();
  return json({shifts:r.results||[]});
 }
 export async function assignShift(req:Request,env:Env,actor:Session){
@@ -67,14 +71,28 @@ export async function assignShift(req:Request,env:Env,actor:Session){
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const employee=d.employee_id,shift=d.shift_id,from=d.effective_from,to=d.effective_to??null;
  if(!idOk(employee)||!idOk(shift)||typeof from!=="string"||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(from)||(to!==null&&(typeof to!=="string"||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(to)||to<from)))return json({error:"INVALID_REQUEST"},400);
- const id=uuid();
+ const id=uuid(),requestId=uuid();
  try{
-  const r=await env.DB.batch([
-   env.DB.prepare("INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=? AND employment_status='active') AND EXISTS(SELECT 1 FROM shifts WHERE id=? AND is_active=1)").bind(id,employee,shift,from,to,actor.userId,employee,shift),
-   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"shift.assigned","employee",employee,JSON.stringify({assignment_id:id,shift_id:shift,effective_from:from,effective_to:to}),uuid())
-  ]);
-  if(!r[0].meta.changes)return json({error:"INVALID_EMPLOYEE_OR_SHIFT"},400);
-  return json({ok:true,assignment_id:id});
+  const current=await env.DB.prepare(`SELECT a.id,a.effective_from
+   FROM employee_shift_assignments a
+   LEFT JOIN employee_shift_assignment_closures cl ON cl.assignment_id=a.id
+   WHERE a.employee_id=? AND COALESCE(cl.effective_to,a.effective_to) IS NULL
+    AND a.effective_from<?
+   ORDER BY a.effective_from DESC LIMIT 1`).bind(employee,from).first<{id:string;effective_from:string}>();
+  const statements=[];
+  if(current){
+   const closeDate=addDays(from,-1);
+   if(closeDate<current.effective_from)return json({error:"SHIFT_ASSIGNMENT_CONFLICT"},409);
+   statements.push(env.DB.prepare(`INSERT INTO employee_shift_assignment_closures(
+    assignment_id,employee_id,effective_to,created_by_user_id,request_id
+   ) VALUES(?,?,?,?,?)`).bind(current.id,employee,closeDate,actor.userId,requestId));
+  }
+  statements.push(env.DB.prepare("INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot,site_id_snapshot,timezone_snapshot,snapshot_provenance) SELECT ?,?,?,?,?,?,sh.code,sh.name,sh.start_time,sh.end_time,sh.grace_minutes,e.site_id,s.timezone,'captured_at_assignment' FROM employees e JOIN sites s ON s.id=e.site_id JOIN shifts sh ON sh.id=? AND sh.is_active=1 WHERE e.id=? AND e.employment_status='active'").bind(id,employee,shift,from,to,actor.userId,shift,employee));
+  statements.push(env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"shift.assigned","employee",employee,JSON.stringify({assignment_id:id,shift_id:shift,effective_from:from,effective_to:to,closed_assignment_id:current?.id??null}),requestId));
+  const r=await env.DB.batch(statements);
+  const assignmentResult=r[current?1:0];
+  if(!assignmentResult.meta.changes)return json({error:"INVALID_EMPLOYEE_OR_SHIFT"},400);
+  return json({ok:true,assignment_id:id,closed_assignment_id:current?.id??null});
  }catch{return json({error:"SHIFT_ASSIGNMENT_CONFLICT"},409)}
 }
 export async function setSiteGeofence(req:Request,env:Env,actor:Session){
@@ -119,6 +137,7 @@ export async function punch(req:Request,env:Env,actor:Session){
  if(workDate<assignment.effective_from||(assignment.effective_to!==null&&workDate>assignment.effective_to))return json({error:"SHIFT_NOT_ASSIGNED_FOR_WORK_DATE"},409);
  const shiftStart=timeMinute(assignment.start_time),shiftEnd=timeMinute(assignment.end_time)+(overnight?1440:0);
  const relativeMinute=local.minute+(workDate!==local.date?1440:0);
+ if(assignment.site_id!==employee.site_id||assignment.timezone!==site.timezone)return json({error:"SHIFT_SITE_ASSIGNMENT_MISMATCH"},409);
  const dist=distanceM(lat,lon,site.latitude,site.longitude);
  const locationFlag=accuracy>50||dist>site.geofence_radius_m;
  const windowFlag=relativeMinute<shiftStart-240||relativeMinute>shiftEnd+360;

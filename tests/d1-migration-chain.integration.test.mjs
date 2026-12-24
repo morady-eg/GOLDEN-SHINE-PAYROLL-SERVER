@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { Miniflare } from "miniflare";
+
+const mf = new Miniflare({ workers: [{ config: {
+  name: "migration-chain-d1-integration",
+  compatibilityDate: "2026-12-24",
+  manifest: { mainModule: "worker.js", modules: { "worker.js": { type: "esm", contents: "export default {};" } } },
+  env: { DB: { type: "d1", id: "migration-chain-d1-integration", name: "migration-chain-d1-integration" } }
+} }] });
+const db = await mf.getD1Database("DB");
+
+async function applyMigration(path) {
+  const source = await readFile(path, "utf8");
+  const lines = source.split("\n").filter(line =>
+    !line.trimStart().startsWith("--") && !/^\s*PRAGMA\s+/i.test(line)
+  );
+  let statement = "";
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    statement += line + "\n";
+    const isTrigger = /^\s*CREATE\s+TRIGGER\b/i.test(statement.trim());
+    if (isTrigger ? /\bEND;\s*$/.test(line.trim()) : /;\s*$/.test(line.trim())) {
+      await db.prepare(statement.trim()).run();
+      statement = "";
+    }
+  }
+  if (statement.trim()) throw new Error("Unterminated SQL in " + path);
+}
+
+test("all repository migrations apply in order to a clean local D1 database", async () => {
+  try {
+    const names = (await readdir(new URL("../migrations/", import.meta.url)))
+      .filter(name => /^\d+_.+\.sql$/.test(name)).sort();
+    assert.ok(names.length >= 40, `Expected complete migration chain, found ${names.length}`);
+    for (const name of names) await applyMigration(new URL("../migrations/" + name, import.meta.url));
+    const fk = await db.prepare("PRAGMA foreign_key_check").all();
+    assert.deepEqual(fk.results, []);
+    const requiredTables = [
+      "payroll_periods", "payroll_period_roster", "payroll_period_roster_manifests",
+      "payroll_day_calculations", "payroll_lateness_reservations",
+      "payroll_final_pay_snapshots"
+    ];
+    for (const name of requiredTables) {
+      const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").bind(name).first();
+      assert.ok(row, "Missing table after migrations: " + name);
+    }
+    const removedDisbursementTable = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='payroll_manual_disbursements'").first();
+    assert.equal(removedDisbursementTable, null, "Payroll must not track post-close employee payment/receipt");
+    const requiredTriggers = [
+      "trg_payroll_period_close_requires_complete_roster",
+      "trg_payroll_period_close_requires_applied_deductions",
+      "trg_payroll_period_close_requires_lateness_reservations",
+      "trg_payroll_period_close_requires_final_pay_engine",
+      "trg_payroll_period_no_reopen",
+      "trg_payroll_earnings_frozen_update",
+      "trg_lateness_frozen_delete",
+      "trg_deduction_frozen_delete",
+      "trg_period_employee_closed_insert",
+      "trg_payroll_day_calc_closed_insert",
+      "trg_payroll_earnings_closed_insert",
+      "trg_payroll_period_closed_row_immutable",
+      "trg_payroll_period_closed_no_delete"
+    ];
+    for (const name of requiredTriggers) {
+      const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();
+      assert.ok(row, "Missing close guard trigger after migrations: " + name);
+    }
+  } finally {
+    await mf.dispose();
+  }
+});
