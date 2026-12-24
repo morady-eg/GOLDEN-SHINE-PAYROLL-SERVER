@@ -510,8 +510,8 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
    reserved_lateness_deduction_total_piasters:(period.missing_lateness_reservations>0||reservationBlocked||reservationMismatch)?null:reservedLatenessTotal.toString(),
    lateness_rounding:"monthly_per_employee_nearest_piastre_half_up"},
   structural_reconciliation_ready:blockers.length===0,blockers,
-  final_net_pay_ready:false,final_net_pay_blockers:netPayBlockers,
-  final_net_pay_available:false
+  final_net_pay_ready:blockers.length===0&&netPayBlockers.length===0,final_net_pay_blockers:[...blockers,...netPayBlockers],
+  final_net_pay_available:blockers.length===0&&netPayBlockers.length===0
  });
 }
 
@@ -530,9 +530,10 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
  const sortedIds=[...employeeIds].sort();
  const requestHash=await sha256(JSON.stringify({period_id:periodId,employee_ids:sortedIds,calculation_version:"final-pay-v1"}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
- const period=await env.DB.prepare("SELECT id,month_key,status FROM payroll_periods WHERE id=?").bind(periodId).first<{id:string;month_key:string;status:string}>();
+ const period=await env.DB.prepare("SELECT p.id,p.month_key,p.status,m.roster_frozen_at FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id WHERE p.id=?").bind(periodId).first<{id:string;month_key:string;status:string;roster_frozen_at:string|null}>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
+ if(!period.roster_frozen_at)return json({error:"PAYROLL_ROSTER_REQUIRED"},409);
  const roster=await env.DB.prepare(`SELECT COUNT(*) AS n FROM payroll_period_roster WHERE payroll_period_id=? AND employee_id IN (${sortedIds.map(()=>"?").join(",")})`).bind(periodId,...sortedIds).first<{n:number}>();
  if((roster?.n||0)!==sortedIds.length)return json({error:"PAYROLL_EMPLOYEE_NOT_IN_FROZEN_ROSTER"},409);
  const placeholders=sortedIds.map(()=>"?").join(",");
