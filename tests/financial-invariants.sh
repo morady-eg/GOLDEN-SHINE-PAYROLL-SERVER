@@ -120,6 +120,10 @@ INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe-report','p1','report_emp',10000,'{\"month_key\":\"2026-01\",\"salary_history_id\":\"salary-report\",\"monthly_salary_piasters\":10000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-report','ops','snapshot-report-0001');
 "
+expect_fail "SALARY_HISTORY_PERIOD_IMMUTABLE" "
+INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
+VALUES('salary-rewrite-snapshot','emp','2025-12-15',11000,'ops','salary-rewrite-snapshot-0001');
+"
 add_expense_source 'x' 'pe1' 'emp' 100 'ops' 'test-request-0001'
 add_expense_source 'sup-exp' 'pe-report' 'report_emp' 100 'report_user' 'supervisor-create-0001'
 add_expense_source 'skip-supervisor' 'pe1' 'emp' 100 'employee_user' 'test-skip-supervisor-0001'
