@@ -44,7 +44,7 @@ async function applyMigration(path){
 before(async()=>{
  await db.exec(`
  CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT NOT NULL,is_active INTEGER NOT NULL,employee_id TEXT);
- CREATE TABLE employees(id TEXT PRIMARY KEY);
+ CREATE TABLE employees(id TEXT PRIMARY KEY,supervisor_employee_id TEXT,employment_status TEXT NOT NULL DEFAULT 'active',site_id TEXT);
  CREATE TABLE payroll_periods(id TEXT PRIMARY KEY,month_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',created_by_user_id TEXT,request_id TEXT,closed_by_user_id TEXT,closed_at TEXT,close_request_id TEXT);
  CREATE TABLE payroll_period_employees(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,employee_id TEXT NOT NULL,base_salary_piasters INTEGER NOT NULL,UNIQUE(id,employee_id,payroll_period_id));
  CREATE TABLE payroll_period_roster(payroll_period_id TEXT NOT NULL,employee_id TEXT NOT NULL,PRIMARY KEY(payroll_period_id,employee_id));
@@ -53,7 +53,7 @@ before(async()=>{
  CREATE TABLE payroll_lateness_reservations(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,payroll_day_calculation_id TEXT NOT NULL,status TEXT NOT NULL,amount_piasters INTEGER NOT NULL,source_hash TEXT NOT NULL);
  CREATE TABLE deduction_ledger(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,category TEXT NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,amount_piasters INTEGER NOT NULL,status TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
  CREATE TABLE payroll_earnings(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,earning_type TEXT NOT NULL,source_id TEXT NOT NULL,amount_piasters INTEGER NOT NULL);
- CREATE TABLE audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,actor_role TEXT NOT NULL,action TEXT NOT NULL,target_type TEXT NOT NULL,target_id TEXT NOT NULL,after_json TEXT,request_id TEXT NOT NULL);
+ CREATE TABLE audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,actor_role TEXT NOT NULL,action TEXT NOT NULL,target_type TEXT NOT NULL,target_id TEXT NOT NULL,before_json TEXT,after_json TEXT,reason TEXT,request_id TEXT NOT NULL);
  CREATE TABLE idempotency_keys(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,request_hash TEXT NOT NULL,status TEXT NOT NULL,response_json TEXT,completed_at TEXT,UNIQUE(actor_user_id,idempotency_key));
  CREATE TABLE user_permission_overrides(user_id TEXT NOT NULL,permission_key TEXT NOT NULL,effect TEXT NOT NULL);
  CREATE TABLE extra_shift_requests(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'approved');
@@ -92,6 +92,13 @@ before(async()=>{
  await db.prepare("INSERT INTO payroll_earnings VALUES(?,?,?,?,?,?,500)")
   .bind("bonus-final-0001",period,pe,employee,"bonus","bonus-source-1").run();
  await db.prepare("INSERT INTO bonus_awards(id,payroll_period_id) VALUES('bonus-award-fixture',?)").bind(period).run();
+  // Exercise real D1 approval/audit triggers. A different Ops actor approves
+  // this Ops-originated expense; final-pay must apply it with the snapshot.
+  await applyMigration("migrations/0012_financial_approval_audit.sql");
+  await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at,last_request_id) VALUES(?,?,?,?,?,?,?,1000,'pending_ops',?,'2026-12-20T12:00:00.000Z','expense-approved-create-1')")
+   .bind("expense-approved-0001",period,pe,employee,"expense","expense","expense-approved-source",selfOps.userId).run();
+  await db.prepare("UPDATE deduction_ledger SET status='approved',last_actor_user_id=?,last_request_id='expense-approved-decision-1',updated_at=CURRENT_TIMESTAMP WHERE id='expense-approved-0001' AND status='pending_ops'")
+   .bind(ops.userId).run();
 });
 after(async()=>{await mf.dispose();});
 
@@ -118,12 +125,16 @@ test("actual final-pay endpoint reconciles and persists the complete snapshot on
  const s=first.body.snapshots[0];
  assert.deepEqual([s.gross_entitlement_piasters,s.deductions_withheld_piasters,s.deductions_uncollected_piasters,s.net_pay_piasters],[10500,10000,3000,500]);
  const row=await db.prepare("SELECT * FROM payroll_final_pay_snapshots WHERE id=?").bind(s.id).first();
- assert.deepEqual([row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters],[10000,500,10500,13000,10000,3000,500]);
+ assert.deepEqual([row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters],[10000,500,10500,14000,10000,4000,500]);
  assert.match(row.source_hash,/^[0-9a-f]{64}$/);
  const calc=JSON.parse(row.calculation_json);
- assert.deepEqual(calc.source_snapshot.deductions.map(x=>[x.category,x.deducted_piasters,x.uncollected_piasters]),[["penalty","4000","0"],["lateness","2000","0"],["expense","4000","3000"]]);
+ assert.deepEqual(calc.source_snapshot.deductions.map(x=>[x.category,x.deducted_piasters,x.uncollected_piasters]),[["penalty","4000","0"],["lateness","2000","0"],["expense","4000","3000"],["expense","0","1000"]]);
  const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.final_pay.created' AND target_id=?").bind(s.id).first();
  assert.equal(audit.n,1);
+  const applied=await db.prepare("SELECT status,last_actor_user_id,last_request_id FROM deduction_ledger WHERE id='expense-approved-0001'").first();
+  assert.deepEqual([applied.status,applied.last_actor_user_id,applied.last_request_id],["applied",ops.userId,first.body.request_id]);
+  const appliedAudit=await db.prepare("SELECT actor_user_id,request_id FROM deduction_approval_events WHERE deduction_id='expense-approved-0001' AND event_type='applied'").first();
+  assert.deepEqual([appliedAudit.actor_user_id,appliedAudit.request_id],[ops.userId,first.body.request_id]);
  const replay=await result(await createPayrollFinalPaySnapshots(req(winnerKey),env,ops));
  assert.equal(replay.status,200);assert.equal(replay.body.snapshots[0].id,s.id);
  const count=await db.prepare("SELECT COUNT(*) AS n FROM payroll_final_pay_snapshots").first();assert.equal(count.n,1);
