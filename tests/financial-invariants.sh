@@ -814,6 +814,8 @@ VALUES('app-duplicate-earning','p1','pe1','emp','extra_shift','app-req-employee'
 expect_fail "EXTRA_SHIFT_TRANSITION_ACTOR_OR_PRICE_INVALID" "
 UPDATE extra_shift_requests SET amount_piasters=900 WHERE id='app-req-employee';
 "
+expect_fail "EXTRA_SHIFT_REQUEST_IMMUTABLE" "DELETE FROM extra_shift_requests WHERE id='app-req-employee';"
+assert_eq "SELECT COUNT(*) FROM payroll_earnings WHERE earning_type='extra_shift' AND source_id='app-req-employee';" "1" "approved application earning remains after source deletion is rejected"
 
 # GS-created-on-behalf requests carry automatic administrative confirmation, but still need Ops approval.
 sql "
