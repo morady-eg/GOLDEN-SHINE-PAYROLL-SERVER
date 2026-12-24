@@ -51,6 +51,14 @@ OR EXISTS(
   WHERE pe.employee_id=NEW.employee_id
     AND NEW.effective_from<=date(p.month_key||'-01','+1 month','-1 day')
 )
+OR EXISTS(
+  SELECT 1 FROM attendance_days a
+  WHERE a.employee_id=NEW.employee_id AND a.work_date>=NEW.effective_from
+)
+OR EXISTS(
+  SELECT 1 FROM weekly_rest_requests w
+  WHERE w.employee_id=NEW.employee_id AND w.rest_date>=NEW.effective_from
+)
 BEGIN SELECT RAISE(ABORT,'WEEKLY_REST_SCHEDULE_ACTOR_DATE_OR_HISTORY_INVALID'); END;
 
 -- A payroll snapshot must have a schedule effective at the first eligible day.
