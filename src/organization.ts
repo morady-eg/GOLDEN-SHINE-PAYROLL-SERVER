@@ -94,6 +94,12 @@ export async function saveEmployee(req:Request,env:Env,actor:Session,update=fals
  const old=update?await env.DB.prepare("SELECT employee_code,full_name,job_id,site_id,supervisor_employee_id,employment_status,hired_at,terminated_at,updated_at FROM employees WHERE id=?").bind(id).first<{employee_code:string;full_name:string;job_id:string;site_id:string;supervisor_employee_id:string|null;employment_status:string;hired_at:string|null;terminated_at:string|null;updated_at:string}>():null;
  if(update&&!old)return json({error:"NOT_FOUND"},404);
  const hiredAt=update?(d.hired_at===undefined?old!.hired_at:d.hired_at as string|null):(d.hired_at??null) as string|null;
+ const terminatedAt=update?(d.terminated_at===undefined?old!.terminated_at:d.terminated_at as string|null):null;
+ if((status==="terminated"&&(!terminatedAt||!dateOnly(terminatedAt)))||(status!=="terminated"&&terminatedAt!==null)||(terminatedAt!==null&&hiredAt!==null&&terminatedAt<hiredAt))return json({error:"EMPLOYEE_TERMINATION_DATE_REQUIRED_OR_INVALID"},400);
+ if(update&&terminatedAt!==old!.terminated_at){
+  const frozen=await env.DB.prepare("SELECT 1 FROM payroll_period_employees WHERE employee_id=? LIMIT 1").bind(id).first();
+  if(frozen)return json({error:"EMPLOYEE_TERMINATION_DATE_IMMUTABLE_AFTER_PAYROLL_SNAPSHOT"},409);
+ }
  if(update&&hiredAt!==old!.hired_at){
   const history=await env.DB.prepare("SELECT 1 FROM employee_salary_history WHERE employee_id=? UNION ALL SELECT 1 FROM payroll_period_employees WHERE employee_id=? UNION ALL SELECT 1 FROM attendance_days WHERE employee_id=? UNION ALL SELECT 1 FROM weekly_rest_requests WHERE employee_id=? LIMIT 1").bind(id,id,id,id).first();
   if(history)return json({error:"EMPLOYEE_HIRE_DATE_IMMUTABLE"},409);
