@@ -17,9 +17,9 @@ test("expense approval cap uses immutable creator role after role changes", asyn
     let statement = "";
     for (const line of lines) {
       if (!line.trim()) continue;
-      statement += line + "\\n";
-      const trigger = /^\\s*CREATE\\s+TRIGGER\\b/i.test(statement.trim());
-      if (trigger ? /\\bEND;\\s*$/.test(line.trim()) : /;\\s*$/.test(line.trim())) {
+      statement += line + "\n";
+      const trigger = /^\s*CREATE\s+TRIGGER\b/i.test(statement.trim());
+      if (trigger ? /\bEND;\s*$/.test(line.trim()) : /;\s*$/.test(line.trim())) {
         await db.prepare(statement.trim()).run();
         statement = "";
       }
