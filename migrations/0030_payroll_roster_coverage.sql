@@ -86,22 +86,44 @@ BEGIN SELECT RAISE(ABORT,'PAYROLL_ROSTER_EMPLOYEE_SET_FROZEN'); END;
 
 CREATE TRIGGER trg_employee_eligibility_update_after_roster_freeze
 BEFORE UPDATE OF hired_at,terminated_at,employment_status ON employees
-WHEN (NEW.hired_at IS NOT OLD.hired_at OR NEW.terminated_at IS NOT OLD.terminated_at OR NEW.employment_status IS NOT OLD.employment_status)
- AND EXISTS(
- SELECT 1 FROM payroll_periods p
- JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id
- WHERE p.status='open'
-  AND (
-   ((OLD.hired_at IS NULL OR OLD.hired_at<=date(p.month_key||'-01','+1 month','-1 day'))
-    AND (OLD.employment_status<>'terminated' OR OLD.terminated_at IS NULL OR OLD.terminated_at>=p.month_key||'-01'))
+WHEN (
+ (NEW.hired_at IS NOT OLD.hired_at AND EXISTS(
+  SELECT 1 FROM payroll_periods p JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id
+  WHERE p.status='open' AND (
+   (OLD.hired_at IS NULL OR OLD.hired_at<=date(p.month_key||'-01','+1 month','-1 day'))
+   AND (OLD.employment_status<>'terminated' OR OLD.terminated_at IS NULL OR OLD.terminated_at>=p.month_key||'-01')
    OR
-   ((NEW.hired_at IS NULL OR NEW.hired_at<=date(p.month_key||'-01','+1 month','-1 day'))
-    AND (NEW.employment_status<>'terminated' OR NEW.terminated_at IS NULL OR NEW.terminated_at>=p.month_key||'-01'))
+   (NEW.hired_at IS NULL OR NEW.hired_at<=date(p.month_key||'-01','+1 month','-1 day'))
+   AND (NEW.employment_status<>'terminated' OR NEW.terminated_at IS NULL OR NEW.terminated_at>=p.month_key||'-01')
   )
+ ))
+ OR
+ (NEW.terminated_at IS NOT OLD.terminated_at AND EXISTS(
+  SELECT 1 FROM payroll_periods p JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id
+  WHERE p.status='open' AND (
+   (OLD.hired_at IS NULL OR OLD.hired_at<=date(p.month_key||'-01','+1 month','-1 day'))
+   AND (OLD.employment_status<>'terminated' OR OLD.terminated_at IS NULL OR OLD.terminated_at>=p.month_key||'-01')
+   OR
+   (NEW.hired_at IS NULL OR NEW.hired_at<=date(p.month_key||'-01','+1 month','-1 day'))
+   AND (NEW.employment_status<>'terminated' OR NEW.terminated_at IS NULL OR NEW.terminated_at>=p.month_key||'-01')
+  )
+ ))
+ OR
+ ((OLD.employment_status='terminated')<>(NEW.employment_status='terminated')
+  AND EXISTS(
+   SELECT 1 FROM payroll_periods p JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id
+   WHERE p.status='open'
+    AND (
+     ((OLD.hired_at IS NOT NULL AND OLD.hired_at<=date(p.month_key||'-01','+1 month','-1 day'))
+      AND (OLD.employment_status<>'terminated' OR OLD.terminated_at>=p.month_key||'-01'))
+     <>
+     ((NEW.hired_at IS NOT NULL AND NEW.hired_at<=date(p.month_key||'-01','+1 month','-1 day'))
+      AND (NEW.employment_status<>'terminated' OR NEW.terminated_at>=p.month_key||'-01'))
+    )
+  ))
 )
 BEGIN SELECT RAISE(ABORT,'PAYROLL_ROSTER_EMPLOYEE_SET_FROZEN'); END;
 
--- Snapshot writes must belong to the frozen roster.
 CREATE TRIGGER trg_payroll_snapshot_must_be_in_frozen_roster
 BEFORE INSERT ON payroll_period_employees
 WHEN EXISTS(
