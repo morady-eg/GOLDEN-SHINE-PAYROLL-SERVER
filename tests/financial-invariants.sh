@@ -464,6 +464,8 @@ INSERT INTO deduction_ledger(
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops_other',last_request_id='admin-expense-outside-cap-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-admin-outside-cap';
 "
 assert_eq "SELECT created_by_role FROM expense_request_origin_roles WHERE expense_request_id='exp-admin-outside-cap';" "ops_manager" "admin expense origin role is snapshotted and excluded from employee cap"
+expect_fail_any "INSERT OR REPLACE INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id,updated_at) VALUES('d-admin-outside-cap','p-cap','pe-cap','cap_emp','expense','expense','exp-admin-outside-cap',4000,'pending_ops','ops','admin-expense-reopen-0001',CURRENT_TIMESTAMP);" "DEDUCTION_LEDGER_IMMUTABLE" "DEDUCTION_MUST_START_PENDING_ACTIVE_ACTOR"
+assert_eq "SELECT status FROM deduction_ledger WHERE id='d-admin-outside-cap';" "approved" "REPLACE cannot reset an approved deduction"
 
 
 expect_fail "PAYROLL_SNAPSHOT_OPS_REQUEST_OR_OPEN_PERIOD_REQUIRED" "
@@ -641,6 +643,8 @@ sql "UPDATE attendance_days SET status='accepted',reviewed_by='ops',reviewed_at=
 expect_fail "ATTENDANCE_REVIEW_IMMUTABLE" "UPDATE attendance_days SET status='rejected' WHERE id='reviewed-att';"
 expect_fail "ATTENDANCE_REVIEW_IMMUTABLE" "UPDATE attendance_days SET reviewed_by='cap_employee_user' WHERE id='reviewed-att';"
 expect_fail "ATTENDANCE_REVIEW_IMMUTABLE" "DELETE FROM attendance_days WHERE id='reviewed-att';"
+expect_fail_any "INSERT OR REPLACE INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,clock_in_at,clock_out_at,status,late_minutes) VALUES('reviewed-att','cap_emp','2098-01-03','shift-1','09:00','17:00',15,'site','2098-01-03T09:00:00Z','2098-01-03T17:00:00Z','pending_review',0);" "ATTENDANCE_REVIEW_IMMUTABLE" "ATTENDANCE_REVIEW_METADATA_FORBIDDEN"
+assert_eq "SELECT status||'|'||reviewed_by FROM attendance_days WHERE id='reviewed-att';" "accepted|ops" "REPLACE cannot reopen reviewed attendance"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='attendance' AND target_id='reviewed-att' AND action='attendance.accept';" "1" "attendance review decision is audited by D1 trigger"
 sql "INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,clock_in_at,clock_out_at,status,late_minutes) VALUES('rejected-att','cap_emp','2098-01-04','shift-1','09:00','17:00',15,'site','2098-01-04T09:00:00Z','2098-01-04T17:00:00Z','pending_review',0);"
 expect_fail "ATTENDANCE_REVIEW_METADATA_INVALID" "UPDATE attendance_days SET status='rejected',reviewed_by='ops',reviewed_at='2099-01-01T00:00:00.000Z',updated_at='2099-01-01T00:00:00.000Z',review_reason=NULL WHERE id='rejected-att';"
@@ -661,6 +665,8 @@ sql "UPDATE weekly_rest_requests SET status='approved',decided_by_user_id='ops',
 expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "UPDATE weekly_rest_requests SET rest_date='2026-12-30' WHERE id='immutable-rest';"
 expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "UPDATE weekly_rest_requests SET decision_reason='rewritten after approval' WHERE id='immutable-rest';"
 expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "DELETE FROM weekly_rest_requests WHERE id='immutable-rest';"
+expect_fail_any "INSERT OR REPLACE INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status) VALUES('immutable-rest','emp','2026-12-29','2026-12-28','employee_user','employee','pending_ops');" "WEEKLY_REST_REQUEST_IMMUTABLE" "INVALID_WEEKLY_REST_REQUESTER"
+assert_eq "SELECT status||'|'||decided_by_user_id FROM weekly_rest_requests WHERE id='immutable-rest';" "approved|ops" "REPLACE cannot reopen an approved weekly-rest request"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='weekly_rest' AND target_id='immutable-rest';" "2" "weekly rest request and Ops decision are audited by D1 triggers"
 
 sql "INSERT INTO devices(id,user_id,device_fingerprint_hash,status) VALUES('audit-device','employee_user',lower(hex(randomblob(32))),'pending');"
@@ -911,6 +917,8 @@ expect_fail "EXTRA_SHIFT_TRANSITION_ACTOR_OR_PRICE_INVALID" "
 UPDATE extra_shift_requests SET amount_piasters=900 WHERE id='app-req-employee';
 "
 expect_fail "EXTRA_SHIFT_REQUEST_IMMUTABLE" "DELETE FROM extra_shift_requests WHERE id='app-req-employee';"
+expect_fail_any "INSERT OR REPLACE INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,source_kind,status,created_by_user_id,created_by_role,request_id) VALUES('app-req-employee','p1','pe1','emp','app-clean','2026-01-10','employee','pending_gs','employee_user','employee','app-replace-request-0001');" "EXTRA_SHIFT_REQUEST_IMMUTABLE" "EXTRA_SHIFT_REQUEST_ACTOR_SCOPE_OR_PERIOD_INVALID"
+assert_eq "SELECT status||'|'||amount_piasters FROM extra_shift_requests WHERE id='app-req-employee';" "approved|500" "REPLACE cannot reopen an approved extra-shift request"
 assert_eq "SELECT COUNT(*) FROM payroll_earnings WHERE earning_type='extra_shift' AND source_id='app-req-employee';" "1" "approved application earning remains after source deletion is rejected"
 
 # GS-created-on-behalf requests carry automatic administrative confirmation, but still need Ops approval.
