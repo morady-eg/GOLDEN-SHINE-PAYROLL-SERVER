@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS general_supervisor_assignments (
   supervisor_user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
   employee_id TEXT NOT NULL REFERENCES employees(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
   assigned_by_user_id TEXT REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
+  updated_by_user_id TEXT REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -250,3 +251,9 @@ WHEN NEW.id<>OLD.id OR NEW.payroll_period_id<>OLD.payroll_period_id
   )
  )
 BEGIN SELECT RAISE(ABORT,'EXTRA_SHIFT_TRANSITION_ACTOR_OR_PRICE_INVALID'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_gs_assignment_deactivate_ops_only
+BEFORE UPDATE OF is_active ON general_supervisor_assignments
+WHEN NEW.is_active=0
+ AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id=NEW.updated_by_user_id AND u.role='ops_manager' AND u.is_active=1)
+BEGIN SELECT RAISE(ABORT,'GS_ASSIGNMENT_REMOVE_OPS_ONLY'); END;
