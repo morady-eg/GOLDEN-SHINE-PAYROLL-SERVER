@@ -10,7 +10,7 @@ const mf = new Miniflare({ workers: [{ config: {
   env: { DB: { type: "d1", id: "golden-shine-payroll-local-d1-tests", name: "golden-shine-payroll-local-d1-tests" } }
 } }] });
 const db = await mf.getD1Database("DB");
-const env = { DB };
+const env = { DB: db };
 const id = n => "10000000-0000-4000-8000-" + String(n).padStart(12,"0");
 const eid = n => "20000000-0000-4000-8000-" + String(n).padStart(12,"0");
 const pid = id(20), peid = id(30), sid = id(40);
