@@ -83,11 +83,11 @@ export async function setSiteGeofence(req:Request,env:Env,actor:Session){
  const id=d.site_id,lat=d.latitude,lon=d.longitude,radius=d.geofence_radius_m??150,tz=typeof d.timezone==="string"?d.timezone:"Africa/Cairo";
  if(!idOk(id)||typeof lat!=="number"||!Number.isFinite(lat)||lat< -90||lat>90||typeof lon!=="number"||!Number.isFinite(lon)||lon< -180||lon>180||!Number.isInteger(radius)||Number(radius)<50||Number(radius)>1000||typeof tz!=="string"||tz.length>80)return json({error:"INVALID_REQUEST"},400);
  try{new Intl.DateTimeFormat("en",{timeZone:tz});}catch{return json({error:"INVALID_TIMEZONE"},400)}
- const old=await env.DB.prepare("SELECT latitude,longitude,geofence_radius_m,timezone FROM sites WHERE id=?").bind(id).first<{latitude:number|null;longitude:number|null;geofence_radius_m:number;timezone:string}>();
+ const old=await env.DB.prepare("SELECT latitude,longitude,geofence_radius_m,timezone,updated_at FROM sites WHERE id=?").bind(id).first<{latitude:number|null;longitude:number|null;geofence_radius_m:number;timezone:string;updated_at:string}>();
  if(!old)return json({error:"NOT_FOUND"},404);
  const at=now();
  const r=await env.DB.batch([
-  env.DB.prepare("UPDATE sites SET latitude=?,longitude=?,geofence_radius_m=?,timezone=?,updated_at=? WHERE id=?").bind(lat,lon,radius,tz,at,id),
+  env.DB.prepare("UPDATE sites SET latitude=?,longitude=?,geofence_radius_m=?,timezone=?,updated_at=? WHERE id=? AND updated_at=?").bind(lat,lon,radius,tz,at,id,old.updated_at),
   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"site.geofence_updated","site",id,JSON.stringify(old),JSON.stringify({latitude:lat,longitude:lon,geofence_radius_m:radius,timezone:tz}),uuid())
  ]);
  if(!r[0].meta.changes)return json({error:"CONCURRENT_UPDATE"},409);

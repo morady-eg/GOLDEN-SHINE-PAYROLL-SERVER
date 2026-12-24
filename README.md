@@ -20,6 +20,7 @@ Apply in numeric order to a disposable local D1 database first:
 5. `0005_organization_invariants.sql`
 6. `0006_supervisor_site_scope.sql`
 7. `0007_supervisor_employee_link.sql`
+8. `0008_attendance_foundation.sql`
 
 Do not apply migrations to a remote or production database without separate explicit approval.
 
@@ -35,6 +36,9 @@ The typecheck command has been configured but has not yet been executed in this 
 - `POST /admin/sites`, `POST /admin/sites/update`
 - `POST /admin/jobs`, `POST /admin/jobs/update`
 - `GET/POST /admin/users`, `POST /admin/users/update`
+- `GET /shifts`, `POST /admin/shifts`, `POST /admin/shifts/update`, `POST /admin/shift-assignments`
+- `POST /admin/sites/geofence`
+- `POST /attendance/punch`, `GET /attendance/me`, `GET /attendance/team`, `POST /attendance/review`
 
 All business routes must continue to enforce both permission and row/site scope on the server.
 
