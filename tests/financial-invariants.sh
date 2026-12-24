@@ -263,7 +263,7 @@ expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='rejected',last_actor_user_id='sup_user',last_request_id='gs-reject-0001',decision_reason='Rejected by GS'
 WHERE id='supervisor-flow';
 "
-expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_LATENESS_RESERVATION_OR_PERIOD_CLOSED" "
+expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='ops-early-approve-0001'
 WHERE id='supervisor-flow';
 "
@@ -327,7 +327,7 @@ INSERT INTO deduction_ledger(
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d1-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='approve-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='apply-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
-expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_LATENESS_RESERVATION_OR_PERIOD_CLOSED" "
+expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='invalid-reopen-0001' WHERE id='d1';
 "
 expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
@@ -549,7 +549,7 @@ WHERE payroll_period_employee_id='pe2' AND request_id='payroll-calc-pe2-0001';
 "
 expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "UPDATE attendance_days SET status='rejected' WHERE id='calc-att';"
 add_expense_source 'expense-late-cap' 'pe2' 'emp' 11987 'employee_user' 'expense-late-cap-0001'
-expect_fail "DEDUCTION_CAP_OR_LATENESS_RESERVATION_OR_PERIOD_CLOSED" "
+expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
 INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id)
 VALUES('expense-late-cap-ledger','p2','pe2','emp','expense','expense','expense-late-cap',11987,'pending_supervisor','employee_user','expense-late-cap-0001');
 "
