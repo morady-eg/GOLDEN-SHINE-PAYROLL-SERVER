@@ -14,7 +14,7 @@ CREATE TABLE extra_shift_catalog (
 CREATE TABLE extra_shift_prices (
  id TEXT PRIMARY KEY,
  catalog_id TEXT NOT NULL REFERENCES extra_shift_catalog(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
- price_piasters INTEGER NOT NULL CHECK(typeof(price_piasters)='integer' AND price_piasters>0),
+ price_piasters INTEGER NOT NULL CHECK(typeof(price_piasters)='integer' AND price_piasters>0 AND price_piasters<=9007199254740991),
  effective_from TEXT NOT NULL CHECK(length(effective_from)=10 AND date(effective_from)=effective_from),
  created_by_user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
  request_id TEXT NOT NULL CHECK(length(trim(request_id))>=8),
@@ -82,7 +82,7 @@ CREATE TABLE extra_shift_requests (
  confirmation_mode TEXT CHECK(confirmation_mode IN ('gs_manual','gs_creator_auto')),
  confirmed_at TEXT,
  price_version_id TEXT REFERENCES extra_shift_prices(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
- amount_piasters INTEGER CHECK(amount_piasters IS NULL OR (typeof(amount_piasters)='integer' AND amount_piasters>0)),
+ amount_piasters INTEGER CHECK(amount_piasters IS NULL OR (typeof(amount_piasters)='integer' AND amount_piasters>0 AND amount_piasters<=9007199254740991)),
  decided_by_user_id TEXT REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
  decided_at TEXT,
  decision_reason TEXT,
