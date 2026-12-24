@@ -766,12 +766,9 @@ VALUES('bonus-overflow','p1','pe1','emp',9007199254740992,'Overflow bonus','ops'
 sql "
 UPDATE users SET role='ops_manager' WHERE id='employee_user';
 INSERT INTO extra_shift_requests(id,payroll_period_id,payroll_period_employee_id,employee_id,catalog_id,application_date,
- source_kind,status,created_by_user_id,created_by_role,request_id)
+ source_kind,status,created_by_user_id,created_by_role,confirmed_by_user_id,confirmation_mode,confirmed_at,request_id)
 VALUES('app-req-self-approval','p1','pe1','emp','app-clean','2026-01-12',
- 'employee','pending_gs','employee_user','employee','app-self-approval-create-0001');
-UPDATE extra_shift_requests SET status='pending_ops',confirmed_by_user_id='sup_user',
- confirmation_mode='gs_manual',confirmed_at=CURRENT_TIMESTAMP
-WHERE id='app-req-self-approval';
+ 'gs_on_behalf','pending_ops','sup_user','general_supervisor','sup_user','gs_creator_auto',CURRENT_TIMESTAMP,'app-self-approval-create-0001');
 "
 expect_fail "EXTRA_SHIFT_TRANSITION_ACTOR_OR_PRICE_INVALID" "
 UPDATE extra_shift_requests SET status='approved',decided_by_user_id='employee_user',decided_at=CURRENT_TIMESTAMP,
