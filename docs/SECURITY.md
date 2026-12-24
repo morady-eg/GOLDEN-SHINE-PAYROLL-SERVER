@@ -21,3 +21,11 @@
 - Password changes require the current password, enforce a minimum policy, rotate token_version, revoke all sessions and audit the change.
 - A forced password change blocks administrative routes until the password is changed.
 - Bootstrap the first ops_manager through a controlled, one-time local/secure administrative procedure; never expose a public first-admin setup endpoint.
+
+## Role and account administration
+- ops_manager receives every permission in the current server permission catalog. This does not bypass financial invariants, self-approval prevention, closed-period locks, or mandatory audit.
+- Current user-level overrides are subtractive only. A stored "grant" cannot elevate a user beyond the role ceiling; explicit role-matrix changes require a code-reviewed server change.
+- New accounts are created active with must_change_password=1. The initial password is hashed with a unique random salt and is never returned by the API.
+- Role/status changes rotate token_version and revoke all sessions. An operator cannot change their own account through the user update route.
+- One login account per employee_id is enforced by a partial unique index.
+- The permission catalog is a role matrix foundation; each business endpoint must still enforce its required permission and data scope before being exposed.

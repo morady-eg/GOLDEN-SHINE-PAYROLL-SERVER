@@ -25,3 +25,13 @@
 - [ ] Forced password change blocks protected routes except password change and logout.
 - [ ] Password change requires current password, rotates token_version, revokes all sessions and audits atomically.
 - [ ] Device fingerprint spoofing is not considered prevented until platform attestation is integrated.
+
+- [ ] Ops Manager receives every permission in the current server catalog.
+- [ ] General supervisor receives no financial or attachment permissions.
+- [ ] User permission overrides cannot elevate outside the role ceiling.
+- [ ] User creation requires valid role, unique username, unique employee link and strong initial password.
+- [ ] Newly created accounts are forced to change password.
+- [ ] User role/status changes rotate token_version and revoke all sessions.
+- [ ] An operator cannot change their own role or deactivate their own account.
+- [ ] User create/update audit entries exist only after successful state changes.
+- [ ] Every future business endpoint enforces permission AND row/site scope; returning a permission list alone is not authorization.
