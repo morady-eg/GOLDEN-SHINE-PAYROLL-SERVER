@@ -76,6 +76,37 @@ async function main() {
   const db = walk(listed, (x) => (x.uuid === EXPECTED_DB_ID || x.database_id === EXPECTED_DB_ID) && x.name === EXPECTED_DB_NAME);
   if (!db) throw new Error("The exact pinned Staging database was not found in your Cloudflare account. No write was attempted.");
 
+  // Second phase: after the first Ops user logs in once, approve exactly its one pending device.
+  if (process.argv[2] === "--approve-device") {
+    const username = (process.argv[3] || "").trim().toLowerCase();
+    if (!/^[a-z0-9._@-]{3,100}$/.test(username)) throw new Error("Usage: node scripts/bootstrap-first-staging-ops.mjs --approve-device <ops-username>");
+    const pendingOutput = parseJson(run([
+      "d1", "execute", EXPECTED_DB_NAME, "--remote", "--json", "--command",
+      `SELECT d.id AS device_id, u.id AS user_id, u.username FROM users u JOIN devices d ON d.user_id=u.id WHERE u.username=${sqlString(username)} AND u.role='ops_manager' AND u.is_active=1 AND u.must_change_password=1 AND d.status='pending' AND NOT EXISTS (SELECT 1 FROM devices other WHERE other.user_id=u.id AND other.status='approved')`,
+    ]), "pending device lookup");
+    const matches = [];
+    const collect = (value) => {
+      if (Array.isArray(value)) { for (const item of value) collect(item); return; }
+      if (value && typeof value === "object") {
+        if (typeof value.device_id === "string" && value.user_id && value.username === username) matches.push(value);
+        for (const child of Object.values(value)) collect(child);
+      }
+    };
+    collect(pendingOutput);
+    if (matches.length !== 1) throw new Error("Expected exactly one pending device for this first Ops user and no approved device. Refusing to approve.");
+    const deviceId = matches[0].device_id;
+    const at = new Date().toISOString();
+    const requestId = randomUUID();
+    const auditId = randomUUID();
+    const update = `UPDATE devices SET status='approved',approved_by=NULL,approved_at=${sqlString(at)},blocked_by=NULL,blocked_at=NULL WHERE id=${sqlString(deviceId)} AND status='pending' AND user_id=${sqlString(matches[0].user_id)}`;
+    run(["d1", "execute", EXPECTED_DB_NAME, "--remote", "--command", update]);
+    const audit = `INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id,created_at)
+      VALUES(${sqlString(auditId)},NULL,'system','bootstrap.first_ops_device_approved','device',${sqlString(deviceId)},'{"status":"pending"}','{"status":"approved","approved_by":null}','One-time first Ops device bootstrap on isolated Staging database',${sqlString(requestId)},${sqlString(at)})`;
+    run(["d1", "execute", EXPECTED_DB_NAME, "--remote", "--command", audit]);
+    stdout.write(`Approved the single pending device for first Ops user ${username} on STAGING. Device ID: ${deviceId}\\n`);
+    return;
+  }
+
   const countsOutput = parseJson(run([
     "d1", "execute", EXPECTED_DB_NAME, "--remote", "--json",
     "--command",
