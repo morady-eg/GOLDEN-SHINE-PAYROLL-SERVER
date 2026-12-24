@@ -191,7 +191,7 @@ CREATE TABLE payroll_earnings (
  employee_id TEXT NOT NULL,
  earning_type TEXT NOT NULL CHECK(earning_type IN ('extra_shift','bonus')),
  source_id TEXT NOT NULL,
- amount_piasters INTEGER NOT NULL CHECK(typeof(amount_piasters)='integer' AND amount_piasters>0),
+ amount_piasters INTEGER NOT NULL CHECK(typeof(amount_piasters)='integer' AND amount_piasters>0 AND amount_piasters<=9007199254740991),
  description TEXT NOT NULL CHECK(length(trim(description)) BETWEEN 2 AND 500),
  created_by_user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
  request_id TEXT NOT NULL CHECK(length(trim(request_id))>=8),
