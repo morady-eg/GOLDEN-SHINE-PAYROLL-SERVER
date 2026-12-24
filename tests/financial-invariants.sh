@@ -90,7 +90,7 @@ UPDATE employees SET supervisor_employee_id='supemp' WHERE id IN ('emp','cap_emp
 -- A first salary may be effective on the hire date, but never before it.
 expect_fail "SALARY_HISTORY_HIRE_DATE_REQUIRED" "
 INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id)
-VALUES('salary-before-hire','new_hire_emp','2026-05-14',9000,'ops','salary-before-hire-0001');
+VALUES('salary-before-hire','emp','2025-11-30',9000,'ops','salary-before-hire-0001');
 "
 INSERT INTO employee_salary_history(
  id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id
