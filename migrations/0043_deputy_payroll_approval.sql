@@ -1,6 +1,6 @@
 -- Deputy Accounts reviews and approves the completed payroll before Ops closes the month.
 -- Approval is a one-time, immutable checkpoint over the frozen roster and final-pay snapshots.
-CREATE TABLE payroll_period_approvals (
+CREATE TABLE IF NOT EXISTS payroll_period_approvals (
  id TEXT PRIMARY KEY,
  payroll_period_id TEXT NOT NULL UNIQUE REFERENCES payroll_periods(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
  approved_by_user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
@@ -10,7 +10,7 @@ CREATE TABLE payroll_period_approvals (
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TRIGGER trg_payroll_period_approval_insert_guard
+CREATE TRIGGER IF NOT EXISTS trg_payroll_period_approval_insert_guard
 BEFORE INSERT ON payroll_period_approvals
 WHEN NOT EXISTS(SELECT 1 FROM payroll_periods p WHERE p.id=NEW.payroll_period_id AND p.status='open')
  OR NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.approved_by_user_id AND u.role='deputy_accounts' AND u.is_active=1)
@@ -42,7 +42,7 @@ WHEN NOT EXISTS(SELECT 1 FROM payroll_periods p WHERE p.id=NEW.payroll_period_id
  )
 BEGIN SELECT RAISE(ABORT,'PAYROLL_DEPUTY_APPROVAL_REQUIREMENTS_NOT_MET'); END;
 
-CREATE TRIGGER trg_payroll_period_approval_audit
+CREATE TRIGGER IF NOT EXISTS trg_payroll_period_approval_audit
 AFTER INSERT ON payroll_period_approvals
 BEGIN
  INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id)
@@ -52,14 +52,14 @@ BEGIN
  FROM users u WHERE u.id=NEW.approved_by_user_id;
 END;
 
-CREATE TRIGGER trg_payroll_period_approval_no_update
+CREATE TRIGGER IF NOT EXISTS trg_payroll_period_approval_no_update
 BEFORE UPDATE ON payroll_period_approvals
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_IMMUTABLE'); END;
-CREATE TRIGGER trg_payroll_period_approval_no_delete
+CREATE TRIGGER IF NOT EXISTS trg_payroll_period_approval_no_delete
 BEFORE DELETE ON payroll_period_approvals
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_IMMUTABLE'); END;
 
-CREATE TRIGGER trg_payroll_period_close_requires_deputy_approval
+CREATE TRIGGER IF NOT EXISTS trg_payroll_period_close_requires_deputy_approval
 BEFORE UPDATE OF status ON payroll_periods
 WHEN NEW.status='closed'
  AND NOT EXISTS(SELECT 1 FROM payroll_period_approvals a
@@ -67,77 +67,77 @@ WHEN NEW.status='closed'
 BEGIN SELECT RAISE(ABORT,'PAYROLL_DEPUTY_APPROVAL_REQUIRED'); END;
 
 -- Freeze all payroll sources after Deputy Accounts approval.
-CREATE TRIGGER trg_approved_roster_no_insert BEFORE INSERT ON payroll_period_roster
+CREATE TRIGGER IF NOT EXISTS trg_approved_roster_no_insert BEFORE INSERT ON payroll_period_roster
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
-CREATE TRIGGER trg_approved_roster_no_update BEFORE UPDATE ON payroll_period_roster
+CREATE TRIGGER IF NOT EXISTS trg_approved_roster_no_update BEFORE UPDATE ON payroll_period_roster
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
  OR EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
-CREATE TRIGGER trg_approved_roster_no_delete BEFORE DELETE ON payroll_period_roster
+CREATE TRIGGER IF NOT EXISTS trg_approved_roster_no_delete BEFORE DELETE ON payroll_period_roster
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
 
-CREATE TRIGGER trg_approved_period_employee_no_insert BEFORE INSERT ON payroll_period_employees
+CREATE TRIGGER IF NOT EXISTS trg_approved_period_employee_no_insert BEFORE INSERT ON payroll_period_employees
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
-CREATE TRIGGER trg_approved_period_employee_no_update BEFORE UPDATE ON payroll_period_employees
+CREATE TRIGGER IF NOT EXISTS trg_approved_period_employee_no_update BEFORE UPDATE ON payroll_period_employees
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
  OR EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
-CREATE TRIGGER trg_approved_period_employee_no_delete BEFORE DELETE ON payroll_period_employees
+CREATE TRIGGER IF NOT EXISTS trg_approved_period_employee_no_delete BEFORE DELETE ON payroll_period_employees
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
 
-CREATE TRIGGER trg_approved_calculation_no_insert BEFORE INSERT ON payroll_day_calculations
+CREATE TRIGGER IF NOT EXISTS trg_approved_calculation_no_insert BEFORE INSERT ON payroll_day_calculations
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
-CREATE TRIGGER trg_approved_calculation_no_update BEFORE UPDATE ON payroll_day_calculations
-WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
- OR EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
-BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
-CREATE TRIGGER trg_approved_calculation_no_delete BEFORE DELETE ON payroll_day_calculations
-WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
-BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
-
-CREATE TRIGGER trg_approved_lateness_no_insert BEFORE INSERT ON payroll_lateness_reservations
-WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
-BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
-CREATE TRIGGER trg_approved_lateness_no_update BEFORE UPDATE ON payroll_lateness_reservations
+CREATE TRIGGER IF NOT EXISTS trg_approved_calculation_no_update BEFORE UPDATE ON payroll_day_calculations
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
  OR EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
-CREATE TRIGGER trg_approved_lateness_no_delete BEFORE DELETE ON payroll_lateness_reservations
+CREATE TRIGGER IF NOT EXISTS trg_approved_calculation_no_delete BEFORE DELETE ON payroll_day_calculations
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
 
-CREATE TRIGGER trg_approved_deduction_no_insert BEFORE INSERT ON deduction_ledger
+CREATE TRIGGER IF NOT EXISTS trg_approved_lateness_no_insert BEFORE INSERT ON payroll_lateness_reservations
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
-CREATE TRIGGER trg_approved_deduction_no_update BEFORE UPDATE ON deduction_ledger
+CREATE TRIGGER IF NOT EXISTS trg_approved_lateness_no_update BEFORE UPDATE ON payroll_lateness_reservations
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
  OR EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
-CREATE TRIGGER trg_approved_deduction_no_delete BEFORE DELETE ON deduction_ledger
+CREATE TRIGGER IF NOT EXISTS trg_approved_lateness_no_delete BEFORE DELETE ON payroll_lateness_reservations
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
 
-CREATE TRIGGER trg_approved_earning_no_insert BEFORE INSERT ON payroll_earnings
+CREATE TRIGGER IF NOT EXISTS trg_approved_deduction_no_insert BEFORE INSERT ON deduction_ledger
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_approved_deduction_no_update BEFORE UPDATE ON deduction_ledger
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
+ OR EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_approved_deduction_no_delete BEFORE DELETE ON deduction_ledger
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_approved_earning_no_insert BEFORE INSERT ON payroll_earnings
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
 
-CREATE TRIGGER trg_approved_final_pay_no_insert BEFORE INSERT ON payroll_final_pay_snapshots
+CREATE TRIGGER IF NOT EXISTS trg_approved_final_pay_no_insert BEFORE INSERT ON payroll_final_pay_snapshots
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
 
-CREATE TRIGGER trg_approved_extra_shift_no_insert BEFORE INSERT ON extra_shift_requests
+CREATE TRIGGER IF NOT EXISTS trg_approved_extra_shift_no_insert BEFORE INSERT ON extra_shift_requests
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
-CREATE TRIGGER trg_approved_bonus_no_insert BEFORE INSERT ON bonus_awards
+CREATE TRIGGER IF NOT EXISTS trg_approved_bonus_no_insert BEFORE INSERT ON bonus_awards
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
 
-CREATE TRIGGER trg_approved_period_update_guard
+CREATE TRIGGER IF NOT EXISTS trg_approved_period_update_guard
 BEFORE UPDATE ON payroll_periods
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.id)
  AND NOT (
@@ -148,9 +148,9 @@ WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.i
  )
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
 
-CREATE TRIGGER trg_approved_extra_shift_no_update BEFORE UPDATE ON extra_shift_requests
+CREATE TRIGGER IF NOT EXISTS trg_approved_extra_shift_no_update BEFORE UPDATE ON extra_shift_requests
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
-CREATE TRIGGER trg_approved_extra_shift_no_delete BEFORE DELETE ON extra_shift_requests
+CREATE TRIGGER IF NOT EXISTS trg_approved_extra_shift_no_delete BEFORE DELETE ON extra_shift_requests
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
