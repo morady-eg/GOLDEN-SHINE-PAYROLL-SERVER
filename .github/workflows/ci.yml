@@ -15,6 +15,8 @@ jobs:
         with:
           node-version: 22
       - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Bundle Worker with the staging D1 configuration (dry run only)
+        run: npm run worker:dry-run
       - run: npm run typecheck
       - run: npm run test:payroll-days
       - name: Test Cloudflare D1 runtime transactions and concurrency (local only)
