@@ -31,7 +31,7 @@ Actual cash/bank handover occurs outside the Worker. The system records Ops conf
 
 ## Migrations
 
-Apply migrations `0001` through `0036` in numeric order to a disposable local D1 database first. Do not apply them to remote or production D1 without separate explicit approval.
+Apply migrations `0001` through `0040` in numeric order to a disposable local D1 database first. The full-chain CI test verifies that all migrations apply to a clean local Miniflare D1 database; it does not apply migrations to any remote Cloudflare database. Do not apply them to remote or production D1 without separate explicit approval.
 
 ## Validation
 
