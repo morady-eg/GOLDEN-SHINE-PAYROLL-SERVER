@@ -8,7 +8,8 @@ import { requestWeeklyRest, listWeeklyRest, decideWeeklyRest } from "./weekly-re
 import { listEmployeeWeeklyRest, setEmployeeWeeklyRest } from "./weekly-rest-schedule";
 import { createPenalty, listPenalties, decidePenalty, listPenaltyRules, createPenaltyRule } from "./penalties";
 import { createExpense, createAdminExpense, listDeductions, decideDeduction } from "./expenses";
-import { createPayrollPeriod, listPayrollPeriods, createPayrollSnapshots, createPayrollDayCalculations, listPayrollDayCalculations, getPayrollReconciliation, createPayrollFinalPaySnapshots, recordManualPayrollDisbursement, listManualPayrollDisbursements, closePayrollPeriod } from "./payroll";
+import { createPayrollPeriod, listPayrollPeriods, createPayrollSnapshots, createPayrollDayCalculations, listPayrollDayCalculations, getPayrollReconciliation, createPayrollFinalPaySnapshots, recordManualPayrollDisbursement, listManualPayrollDisbursements } from "./payroll";
+import { closePayrollPeriod } from "./payroll-close";
 import { createSalaryHistory } from "./salary-history";
 import { freezePayrollRoster, listPayrollRoster } from "./payroll-roster";
 import { createExtraShiftRequest, confirmExtraShiftRequest, decideExtraShiftRequest, createExtraShiftCatalog, addExtraShiftPrice, createBonusAward, listExtraShiftRequests, listBonusAwards, listExtraShiftCatalog } from "./extra-shifts";
