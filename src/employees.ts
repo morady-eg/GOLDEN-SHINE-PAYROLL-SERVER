@@ -1,5 +1,5 @@
 import type { Env, Session } from "./identity";
-import { loadPermissions } from "./authorization";
+import { loadPermissions } from "./authorization.ts";
 
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
