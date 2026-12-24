@@ -299,6 +299,9 @@ INSERT INTO payroll_period_employees(
 ) VALUES('pe2','p2','emp',5000,'{}','salary-v1','ops','snapshot-pe2-0001');
 "
 add_expense_source 'exp-5' 'pe2' 'emp' 100 'employee_user' 'test-request-0010'
+# Prepare the matching immutable source while the period is still open.
+# The later d6 insert must reach the closed-period guard, not fail earlier on source mismatch.
+add_expense_source 'exp-6' 'pe2' 'emp' 1 'ops' 'test-request-0011'
 sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
