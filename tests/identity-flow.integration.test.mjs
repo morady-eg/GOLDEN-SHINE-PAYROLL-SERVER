@@ -15,6 +15,7 @@ const db = await mf.getD1Database("DB");
 const env = { DB: db };
 const password = "Initial-Password-123";
 const fingerprint = "golden-shine-test-device-fingerprint";
+const legacyFingerprint = "golden-shine-legacy-device-fingerprint";
 
 const b64url = value => Buffer.from(value).toString("base64url");
 async function passwordRecord(value) {
@@ -46,7 +47,6 @@ before(async () => {
   await applyMigration("migrations/0001_security_foundation.sql");
   await applyMigration("migrations/0002_identity_rate_limit.sql");
   await db.exec("CREATE TABLE employees(id TEXT PRIMARY KEY, employment_status TEXT NOT NULL);");
-  await applyMigration("migrations/0054_device_decision_audit.sql");
   const record = await passwordRecord(password);
   for (const [id, username, role] of [
     ["ops-user", "ops-user", "ops_manager"],
@@ -55,6 +55,12 @@ before(async () => {
     await db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,is_active,must_change_password) VALUES(?,?,?,?,?,1,0)")
       .bind(id, username, record.hash, record.salt, role).run();
   }
+  // Simulate a device created by the old Worker before migration 0054. Its
+  // base64url fingerprint must remain discoverable after new inserts switch to hex.
+  const legacyDigest = await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode(legacyFingerprint));
+  await db.prepare("INSERT INTO devices(id,user_id,device_fingerprint_hash,status) VALUES(?,?,?,'approved')")
+    .bind("legacy-device-id","employee-user",b64url(legacyDigest)).run();
+  await applyMigration("migrations/0054_device_decision_audit.sql");
 });
 
 after(async () => { await mf.dispose(); });
@@ -106,4 +112,15 @@ test("device enrollment, Ops approval, login, session validation and logout work
   const audit = await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE target_type='device' AND target_id=? AND action IN ('device.requested','device.approve')")
     .bind(device.id).first();
   assert.equal(audit.n, 2);
+
+  // A pre-migration base64url fingerprint must still resolve to the existing
+  // approved device; the login must not create a duplicate pending device.
+  const legacyLogin = await login(new Request("https://local.test/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", "CF-Connecting-IP": "192.0.2.10" },
+    body: JSON.stringify({ username: "employee-user", password, device_fingerprint: legacyFingerprint })
+  }), env);
+  assert.equal(legacyLogin.status, 200);
+  const deviceCount = await db.prepare("SELECT COUNT(*) AS n FROM devices WHERE user_id=?").bind("employee-user").first();
+  assert.equal(deviceCount.n, 2);
 });
