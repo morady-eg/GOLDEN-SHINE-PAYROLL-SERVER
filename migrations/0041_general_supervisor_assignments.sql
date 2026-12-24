@@ -257,3 +257,38 @@ BEFORE UPDATE OF is_active ON general_supervisor_assignments
 WHEN NEW.is_active=0
  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id=NEW.updated_by_user_id AND u.role='ops_manager' AND u.is_active=1)
 BEGIN SELECT RAISE(ABORT,'GS_ASSIGNMENT_REMOVE_OPS_ONLY'); END;
+
+-- Penalty source creation must use the same user-based cross-site assignment.
+DROP TRIGGER IF EXISTS trg_penalty_request_create_guard;
+CREATE TRIGGER IF NOT EXISTS trg_penalty_request_create_guard
+BEFORE INSERT ON penalty_requests
+WHEN NOT EXISTS(
+ SELECT 1
+ FROM payroll_period_employees pe
+ JOIN payroll_periods p ON p.id=pe.payroll_period_id
+ JOIN employees target ON target.id=NEW.employee_id
+ JOIN users actor ON actor.id=NEW.created_by_user_id
+ JOIN general_supervisor_assignments gsa ON gsa.supervisor_user_id=actor.id AND gsa.employee_id=target.id AND gsa.is_active=1
+ JOIN penalty_rules r ON r.id=NEW.rule_id
+ WHERE pe.id=NEW.payroll_period_employee_id
+  AND pe.employee_id=NEW.employee_id
+  AND p.status='open'
+  AND substr(p.month_key,1,7)=substr(NEW.incident_date,1,7)
+  AND target.employment_status='active'
+  AND target.hired_at IS NOT NULL
+  AND NEW.incident_date>=substr(target.hired_at,1,10)
+  AND actor.role='general_supervisor'
+  AND actor.is_active=1
+  AND r.rule_code=NEW.rule_code
+  AND r.version=NEW.rule_version
+  AND r.amount_piasters=NEW.amount_piasters
+  AND NEW.incident_date>=r.effective_from
+  AND (r.effective_to IS NULL OR NEW.incident_date<r.effective_to)
+  AND NOT EXISTS(
+   SELECT 1 FROM penalty_rules newer
+   WHERE newer.rule_code=r.rule_code
+    AND newer.effective_from>r.effective_from
+    AND newer.effective_from<=NEW.incident_date
+  )
+)
+BEGIN SELECT RAISE(ABORT,'PENALTY_SOURCE_ACTOR_SCOPE_RULE_OR_PERIOD_INVALID'); END;
