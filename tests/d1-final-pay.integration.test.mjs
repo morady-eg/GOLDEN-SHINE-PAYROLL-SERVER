@@ -58,6 +58,7 @@ before(async()=>{
  await applyMigration("migrations/0034_final_pay_allocation_and_snapshots.sql");
  await applyMigration("migrations/0035_final_pay_source_reconciliation.sql");
  await applyMigration("migrations/0036_manual_payroll_disbursements.sql");
+ await applyMigration("migrations/0037_remove_manual_disbursement_tracking.sql");
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(ops.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'deputy_accounts',1,NULL)").bind(deputy.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'general_supervisor',1,NULL)").bind(gs.userId).run();
@@ -125,7 +126,9 @@ test("duplicate final-pay request is rejected and snapshot inputs become immutab
  await assert.rejects(()=>db.prepare("INSERT INTO payroll_earnings VALUES('late-bonus',?,?,?,'bonus','late-bonus-source',1)").bind(period,pe,employee).run(),/PAYROLL_FINAL_PAY_ALREADY_SNAPSHOTTED/);
 });
 
-test("actual close endpoint closes after final-pay coverage and replays idempotently",async()=>{
+test("actual close endpoint closes after complete roster final-pay coverage and replays idempotently",async()=>{
+ const second=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-employee2",[employee2]),env,ops));
+ assert.equal(second.status,201,JSON.stringify(second.body));
  const closed=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-complete-final-pay"})}),env,ops));
  assert.equal(closed.status,200,JSON.stringify(closed.body));
  assert.equal(closed.body.period.status,"closed");
