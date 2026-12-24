@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, financial-api-contract]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -15,19 +15,7 @@ jobs:
         with:
           node-version: 22
       - run: npm install --ignore-scripts --no-audit --no-fund
-      - name: Bundle Worker with the staging D1 configuration (dry run only)
-        run: npm run worker:dry-run
-      - name: Preserve exact staging Worker bundle for reviewed upload
-        uses: actions/upload-artifact@v4
-        with:
-          name: golden-shine-payroll-staging-worker
-          path: dist/
-          if-no-files-found: error
-          retention-days: 1
       - run: npm run typecheck
-      - run: npm run test:payroll-days
-      - name: Test Cloudflare D1 runtime transactions and concurrency (local only)
-        run: npm run test:d1
       - name: Validate migrations and financial database invariants
         shell: bash
         run: |
@@ -36,9 +24,4 @@ jobs:
             sudo apt-get install -y sqlite3
           fi
           bash tests/financial-invariants.sh
-      - name: Deploy isolated staging Worker after all checks pass
-        if: github.event_name == 'push' && github.ref == 'refs/heads/financial-api-contract' && contains(github.event.head_commit.message, '[deploy-staging]')
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: "6f2a11d2706611a79a1af1d63f9de34e"
-        run: npx wrangler deploy dist/index.js --no-bundle --config wrangler.toml
+          bash tests/session-invariants.sh

@@ -1,0 +1,62 @@
+name: Deploy Staging
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: golden-shine-payroll-staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out reviewed main
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Install SQLite for invariant tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sqlite3
+
+      - name: Run database invariant tests
+        run: |
+          bash tests/financial-invariants.sh
+          bash tests/session-invariants.sh
+
+      - name: Deploy Worker to the fixed Staging target
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "6f2a11d2706611a79a1af1d63f9de34e"
+        run: npx --yes wrangler@4.177.0 deploy --config wrangler.toml
+
+      - name: Apply only migration 0013 to the fixed Staging D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "6f2a11d2706611a79a1af1d63f9de34e"
+        run: npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0013_one_active_session_per_device.sql
+
+      - name: Verify Staging health
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if curl --fail --silent --show-error https://golden-shine-payroll-staging-20261224.morady-eg.workers.dev/health; then
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1

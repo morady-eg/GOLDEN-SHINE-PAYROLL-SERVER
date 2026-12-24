@@ -1,6 +1,5 @@
 name = "golden-shine-payroll-staging-20261224"
 main = "src/index.ts"
-account_id = "6f2a11d2706611a79a1af1d63f9de34e"
 compatibility_date = "2026-12-24"
 workers_dev = true
 
