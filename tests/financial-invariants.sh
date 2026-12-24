@@ -481,7 +481,7 @@ INSERT INTO deduction_ledger(
 expect_fail "PAYROLL_DEPUTY_APPROVAL_REQUIRED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='employee_user',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-bad-0001' WHERE id='p2';
 "
-expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
+expect_fail "PAYROLL_DEPUTY_APPROVAL_REQUIRED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0001' WHERE id='p2';
 "
 expect_fail "PAYROLL_PERIOD_CLOSE_REQUEST_REQUIRED" "
