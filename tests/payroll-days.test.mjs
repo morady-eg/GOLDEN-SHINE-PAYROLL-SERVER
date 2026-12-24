@@ -268,3 +268,51 @@ test("an approved rest day overlapping fixed rest is paid once",()=>{
     assert.equal(result.paid_rest_dates.filter(d=>d==="2026-01-02").length,1);
   }
 });
+
+
+test("termination date is included as the final service day and later dates are excluded",()=>{
+  const input=structuredClone(base);
+  input.month_key="2026-04";
+  input.now_iso="2026-05-03T12:00:00Z";
+  input.end_of_service_at="2026-04-15";
+  input.rest_schedules=[{effective_from:"2026-04-01",day_of_week:5}];
+  acceptedForWorkingDays(input,"2026-04-01","2026-04-15");
+  const result=derivePayableDays(input);
+  assert.equal(result.ready,true);
+  if(result.ready) {
+    assert.equal(result.mode,"partial_hire_attendance_plus_rest");
+    assert.equal(result.payable_days,15);
+    assert.equal(result.absence_days,0);
+    assert.equal(result.present_dates.some(d=>d>"2026-04-15"),false);
+  }
+});
+
+test("absence on the final service day is deducted, but dates after termination are not assessed",()=>{
+  const input=structuredClone(base);
+  input.month_key="2026-04";
+  input.now_iso="2026-05-03T12:00:00Z";
+  input.end_of_service_at="2026-04-15";
+  input.rest_schedules=[{effective_from:"2026-04-01",day_of_week:5}];
+  acceptedForWorkingDays(input,"2026-04-01","2026-04-15");
+  input.attendance.find(x=>x.work_date==="2026-04-15").status="rejected";
+  const result=derivePayableDays(input);
+  assert.equal(result.ready,true);
+  if(result.ready) {
+    assert.equal(result.payable_days,14);
+    assert.deepEqual(result.absence_dates,["2026-04-15"]);
+  }
+});
+
+test("attendance after termination is rejected as inconsistent source data",()=>{
+  const input=structuredClone(base);
+  input.end_of_service_at="2026-01-20";
+  input.attendance=[{work_date:"2026-01-21",status:"accepted"}];
+  const result=derivePayableDays(input);
+  assert.deepEqual(result,{ready:false,reason:"INVALID_INPUT",dates:["2026-01-21"]});
+});
+
+test("termination date before hire date is invalid",()=>{
+  const input=structuredClone(base);
+  input.end_of_service_at="2025-11-30";
+  assert.deepEqual(derivePayableDays(input),{ready:false,reason:"INVALID_INPUT",dates:[]});
+});
