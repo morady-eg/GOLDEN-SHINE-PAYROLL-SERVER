@@ -674,7 +674,7 @@ INSERT INTO deduction_ledger(
 ) VALUES('d6','p2','pe2','emp','expense','expense','exp-6',1,'pending_ops','ops','test-request-0011');
 "
 expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "UPDATE deduction_ledger SET amount_piasters=2 WHERE id='d7';"
-expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
+expect_fail "PAYROLL_PERIOD_CLOSED_IMMUTABLE" "
 UPDATE payroll_periods SET status='open',closed_by_user_id=NULL,closed_at=NULL WHERE id='p2';
 "
 expect_fail "PAYROLL_SNAPSHOT_OPS_REQUEST_OR_OPEN_PERIOD_REQUIRED" "
