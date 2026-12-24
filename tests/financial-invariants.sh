@@ -81,8 +81,8 @@ VALUES('report_emp','E2','Report','job','site','supemp');
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('report_user','report','x','x','employee','report_emp',1);
 
-INSERT INTO payroll_periods(id,month_key,created_by_user_id)
-VALUES('p1','2026-01','ops');
+INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
+VALUES('p1','2026-01','ops','period-create-p1-0001');
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe1','p1','emp',10000,'{}','salary-v1','ops','snapshot-pe1-0001');
@@ -189,7 +189,7 @@ UPDATE deduction_ledger SET created_at='2000-01-01 00:00:00' WHERE id='d1';
 expect_fail "DEDUCTION_LEDGER_IMMUTABLE" "DELETE FROM deduction_ledger WHERE id='d1';"
 # Self-approval is rejected even for an active ops_manager, on an isolated period.
 sql "
-INSERT INTO payroll_periods(id,month_key,created_by_user_id) VALUES('p3','2026-03','ops');
+INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id) VALUES('p3','2026-03','ops','period-create-p3-0001');
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe3','p3','emp',10000,'{}','salary-v1','ops','snapshot-pe3-0001');
@@ -246,8 +246,8 @@ expect_fail "PAYROLL_SALARY_SNAPSHOT_IMMUTABLE" "DELETE FROM payroll_period_empl
 expect_fail "PAYROLL_PERIOD_IMMUTABLE" "DELETE FROM payroll_periods WHERE id='p1';"
 
 sql "
-INSERT INTO payroll_periods(id,month_key,created_by_user_id)
-VALUES('p2','2026-02','ops');
+INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
+VALUES('p2','2026-02','ops','period-create-p2-0001');
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe2','p2','emp',5000,'{}','salary-v1','ops','snapshot-pe2-0001');
@@ -257,14 +257,18 @@ INSERT INTO deduction_ledger(
 ) VALUES('d5','p2','pe2','emp','expense','expense','exp-5',100,'pending_supervisor','employee_user','test-request-0010');
 "
 expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
-UPDATE payroll_periods SET status='closed',closed_by_user_id='employee_user',closed_at=CURRENT_TIMESTAMP WHERE id='p2';
+UPDATE payroll_periods SET status='closed',closed_by_user_id='employee_user',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-bad-0001' WHERE id='p2';
 "
 expect_fail "PAYROLL_CLOSE_OPS_ONLY_PENDING_ITEMS_OR_ALREADY_CLOSED" "
-UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP WHERE id='p2';
+UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0001' WHERE id='p2';
+"
+expect_fail "PAYROLL_PERIOD_CLOSE_REQUEST_REQUIRED" "
+UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id=NULL WHERE id='p2';
 "
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d5-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d5';"
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-d5-0001',decision_reason='Invalid request',updated_at=CURRENT_TIMESTAMP WHERE id='d5';"
-sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP WHERE id='p2';"
+sql "UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0002' WHERE id='p2';"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_periods' AND target_id='p2';" "2" "payroll period creation and close are audited"
 expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
