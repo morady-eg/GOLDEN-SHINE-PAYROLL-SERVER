@@ -85,7 +85,10 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
  if((rows.results||[]).length!==sortedIds.length)return json({error:"EMPLOYEE_NOT_FOUND"},404);
  const sources=rows.results||[];
  if(sources.some(x=>!x.hired_at||!/^\d{4}-\d{2}-\d{2}$/.test(x.hired_at.slice(0,10))||Number.isNaN(Date.parse(x.hired_at.slice(0,10)+"T00:00:00Z"))))return json({error:"EMPLOYEE_HIRE_DATE_REQUIRED"},409);
- if(sources.some(x=>x.hired_at!.slice(0,10)>lastDay))return json({error:"EMPLOYEE_NOT_ELIGIBLE_FOR_PERIOD"},409);
+ if(sources.some(x=>x.hired_at!.slice(0,10)>lastDay ||
+   (x.terminated_at!==null && (!/^\d{4}-\d{2}-\d{2}$/.test(x.terminated_at) ||
+    Number.isNaN(Date.parse(x.terminated_at+"T00:00:00Z")) || x.terminated_at<firstDay))))
+  return json({error:"EMPLOYEE_NOT_ELIGIBLE_FOR_PERIOD"},409);
  if(sources.some(x=>x.has_midmonth_change===1))return json({error:"PAYROLL_SALARY_PRORATION_RULE_REQUIRED"},409);
  if(sources.some(x=>!x.salary_history_id||!Number.isSafeInteger(x.monthly_salary_piasters)||Number(x.monthly_salary_piasters)<1))return json({error:"SALARY_HISTORY_NOT_FOUND"},409);
  if(sources.some(x=>x.has_snapshot===1))return json({error:"PAYROLL_SNAPSHOT_ALREADY_EXISTS"},409);
@@ -100,7 +103,7 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
  const requestId=uuid(),at=now();
  const snapshots=sources.map(x=>({
   id:uuid(),employee_id:x.employee_id,salary_history_id:x.salary_history_id as string,
-  base_salary_piasters:x.monthly_salary_piasters as number
+  base_salary_piasters:x.monthly_salary_piasters as number,terminated_at:x.terminated_at
  }));
  const response={ok:true,period_id:periodId,month_key:period.month_key,request_id:requestId,snapshots};
  try{
@@ -234,7 +237,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
    const restRows=restsByEmployee.get(snapshot.employee_id)||[];
    const weeklyRestRequests:WeeklyRestRequestInput[]=restRows.map(x=>({rest_date:x.rest_date,status:x.status as WeeklyRestRequestInput["status"]}));
    const derived=derivePayableDays({
-    month_key:period.month_key,hired_at:snapshot.hired_at.slice(0,10),now_iso:now(),timezone,
+    month_key:period.month_key,hired_at:snapshot.hired_at.slice(0,10),end_of_service_at:typeof salarySnapshot.terminated_at==="string"?salarySnapshot.terminated_at:null,now_iso:now(),timezone,
     rest_schedules:schedules,shift_assignments:shiftInputs,attendance,weekly_rest_requests:weeklyRestRequests
    });
    if(!derived.ready){
@@ -245,7 +248,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
    try{basePay=calculateBasePayPiasters(snapshot.base_salary_piasters,derived.payable_days);}
    catch{await release();return json({error:"PAYROLL_BASE_PAY_INVALID",employee_id:snapshot.employee_id},409);}
    const sourceSnapshot={
-    month_key:period.month_key,employee_id:snapshot.employee_id,hired_at:snapshot.hired_at.slice(0,10),
+    month_key:period.month_key,employee_id:snapshot.employee_id,hired_at:snapshot.hired_at.slice(0,10),terminated_at:typeof salarySnapshot.terminated_at==="string"?salarySnapshot.terminated_at:null,
     salary_history_id:snapshot.salary_source_version,monthly_salary_piasters:snapshot.base_salary_piasters,
     timezone,weekly_rest_schedule:schedules,
     shift_assignments:employeeShifts.map(x=>({
