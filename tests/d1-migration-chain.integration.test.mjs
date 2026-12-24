@@ -52,7 +52,11 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_payroll_period_close_requires_complete_roster",
       "trg_payroll_period_close_requires_applied_deductions",
       "trg_payroll_period_close_requires_lateness_reservations",
-      "trg_payroll_period_close_requires_final_pay_engine",\n      "trg_payroll_period_no_reopen",\n      "trg_payroll_earnings_frozen_update",\n      "trg_lateness_frozen_delete",\n      "trg_deduction_frozen_delete",
+      "trg_payroll_period_close_requires_final_pay_engine",
+      "trg_payroll_period_no_reopen",
+      "trg_payroll_earnings_frozen_update",
+      "trg_lateness_frozen_delete",
+      "trg_deduction_frozen_delete",
       "trg_period_employee_closed_insert",
       "trg_payroll_day_calc_closed_insert",
       "trg_payroll_earnings_closed_insert"
