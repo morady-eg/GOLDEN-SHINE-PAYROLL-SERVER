@@ -125,3 +125,31 @@ export async function decideDeduction(req:Request,env:Env,actor:Session):Promise
   return json({ok:true,deduction_id:id,status:next,request_id:requestId});
  }catch{return json({error:"DECISION_REJECTED"},409);}
 }
+
+
+export async function createAdminExpense(req:Request,env:Env,actor:Session):Promise<Response>{
+ if(actor.role!=="ops_manager"||!(await permitted(env,actor,"expenses.admin")))return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const employeeId=d.employee_id,amount=d.amount_piasters,description=typeof d.description==="string"?d.description.trim():"";
+ const key=typeof d.idempotency_key==="string"?d.idempotency_key.trim():"";
+ if(!idOk(employeeId)||!Number.isSafeInteger(amount)||Number(amount)<1||Number(amount)>9000000000000000||description.length<3||description.length>500||!/^[A-Za-z0-9._:-]{8,128}$/.test(key))return json({error:"INVALID_REQUEST"},400);
+ const requestHash=await sha256(JSON.stringify({employee_id:employeeId,amount_piasters:amount,description}));
+ const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
+ const target=await env.DB.prepare("SELECT p.id AS period_id,pe.id AS period_employee_id,pe.employee_id FROM payroll_periods p JOIN payroll_period_employees pe ON pe.payroll_period_id=p.id JOIN employees e ON e.id=pe.employee_id JOIN users u ON u.id=? AND u.is_active=1 AND u.role='ops_manager' WHERE p.month_key=? AND p.status='open' AND pe.employee_id=? AND e.employment_status='active' LIMIT 1").bind(actor.userId,cairoMonth(),employeeId).first<{period_id:string;period_employee_id:string;employee_id:string}>();
+ if(!target)return json({error:"OPEN_PAYROLL_SNAPSHOT_NOT_FOUND"},409);
+ const sourceId=uuid(),deductionId=uuid(),requestId=uuid(),at=now();
+ const response={ok:true,request_id:requestId,expense_request_id:sourceId,deduction_id:deductionId,status:"pending_ops",amount_piasters:amount};
+ try{
+  const result=await env.DB.batch([
+   env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
+   env.DB.prepare("INSERT INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id) VALUES(?,?,?,?,?,?,?)").bind(sourceId,target.period_employee_id,target.employee_id,amount,description,actor.userId,requestId),
+   env.DB.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id,updated_at) VALUES(?,?,?,?,'expense','expense',?,?,'pending_ops',?,?,?)").bind(deductionId,target.period_id,target.period_employee_id,target.employee_id,sourceId,amount,actor.userId,requestId,at),
+   env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
+  ]);
+  if(result.some(x=>x.meta.changes!==1))return json({error:"ADMIN_EXPENSE_CREATE_CONFLICT"},409);
+  return json(response,201);
+ }catch{
+  const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
+  return json({error:"ADMIN_EXPENSE_CREATE_CONFLICT"},409);
+ }
+}
