@@ -6,7 +6,7 @@ import { listSites, listJobs, saveSite, saveJob, saveEmployee } from "./organiza
 import { createShift, listShifts, assignShift, setSiteGeofence, punch, myAttendance, teamAttendance, reviewAttendance } from "./attendance";
 import { requestWeeklyRest, listWeeklyRest, decideWeeklyRest } from "./weekly-rest";
 import { createPenalty, listPenalties, decidePenalty, listPenaltyRules, createPenaltyRule } from "./penalties";
-import { createExpense, listDeductions, decideDeduction } from "./expenses";
+import { createExpense, createAdminExpense, listDeductions, decideDeduction } from "./expenses";
 import { createPayrollPeriod, listPayrollPeriods, createPayrollSnapshots } from "./payroll";
 import { createSalaryHistory } from "./salary-history";
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
@@ -47,6 +47,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/snapshots")return await createPayrollSnapshots(request,env,session);
   if(request.method==="GET"&&url.pathname==="/finance/deductions")return await listDeductions(url,env,session);
   if(request.method==="POST"&&url.pathname==="/finance/expenses")return await createExpense(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/expenses")return await createAdminExpense(request,env,session);
   if(request.method==="POST"&&url.pathname==="/finance/deductions/decision")return await decideDeduction(request,env,session);
   if(request.method==="GET"&&url.pathname==="/finance/penalties")return await listPenalties(url,env,session);
   if(request.method==="GET"&&url.pathname==="/finance/penalty-rules")return await listPenaltyRules(url,env,session);
