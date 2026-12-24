@@ -21,7 +21,7 @@ The earlier sections in this document describe implementation stages when they w
 - Closing a period is the final action of this payroll system for that month. After closure, the system does not record or track payment/receipt, and does not reopen the month for later activity. Actual payment arrangements are outside the system.
 - The current CI suite covers TypeScript, payroll/authorization/identity unit tests, cross-site supervisor tests, local Miniflare D1 runtime and migration-chain tests, and SQLite financial/session invariants. The migration-chain test applies the complete chain and re-applies migrations 0057–0060 twice to verify repeatability.
 - The integration branch CI is green, but it is not a substitute for remote Staging end-to-end validation, real concurrent duplicate requests against the isolated remote D1, or a verified deployed Worker-to-D1 workflow. These remain release blockers.
-- The Staging workflow now includes migrations 0057–0060 and the new supervisor-account migration is repeatable. No workflow was dispatched; no remote database or Worker was changed or deployed.
+- The Staging workflow includes migrations 0057–0067, including the latest immutable-source and SQLite REPLACE protections. No workflow was dispatched; no remote database or Worker was changed or deployed.
 
 ---
 
