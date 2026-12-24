@@ -130,7 +130,8 @@ VALUES
  ('rule-1','RULE-1',1,'Test one piastre rule',1,'2026-01-01','ops','rule-create-0001'),
  ('rule-100','RULE-100',1,'Test 100 piastre rule',100,'2026-01-01','ops','rule-create-0002'),
  ('rule-2999','RULE-2999',1,'Test 2999 piastre rule',2999,'2026-01-01','ops','rule-create-0003'),
- ('rule-3001','RULE-3001',1,'Test 3001 piastre rule',3001,'2026-01-01','ops','rule-create-0004');
+ ('rule-3001','RULE-3001',1,'Test 3001 piastre rule',3001,'2026-01-01','ops','rule-create-0004'),
+ ('rule-1-v2','RULE-1',2,'Test second rule version',2,'2026-05-01','ops','rule-create-0005');
 "
 add_penalty_source 'pen-1' 'pe-cap' 'cap_emp' 'rule-3001' 3001 '2026-04-05' 'Test cap penalty' 'sup_user' 'penalty-source-pen-1'
 add_penalty_source 'unique-penalty-source' 'pe-cap' 'cap_emp' 'rule-1' 1 '2026-04-06' 'Test unique penalty' 'sup_user' 'penalty-source-unique'
@@ -147,13 +148,13 @@ VALUES('gs-expense','pe1','emp',100,'Unauthorized source','sup_user','gs-expense
 "
 expect_fail "EXPENSE_SOURCE_IMMUTABLE" "UPDATE expense_requests SET amount_piasters=1 WHERE id='exp-1';"
 expect_fail "EXPENSE_SOURCE_IMMUTABLE" "DELETE FROM expense_requests WHERE id='exp-1';"
-expect_fail "PENALTY_RULE_OPS_OR_OVERLAP_INVALID" "
+expect_fail "PENALTY_RULE_OPS_OR_VERSION_INVALID" "
 INSERT INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,created_by_user_id,request_id)
 VALUES('rule-gs','RULE-GS',1,'Unauthorized rule',100,'2026-01-01','sup_user','rule-gs-create-0001');
 "
 expect_fail "PENALTY_RULE_OPS_OR_OVERLAP_INVALID" "
 INSERT INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,created_by_user_id,request_id)
-VALUES('rule-overlap','RULE-1',2,'Overlapping rule',2,'2026-02-01','ops','rule-overlap-0001');
+VALUES('rule-out-of-order','RULE-1',3,'Out of order rule',3,'2026-04-15','ops','rule-out-of-order-0001');
 "
 expect_fail "PENALTY_RULE_IMMUTABLE" "UPDATE penalty_rules SET amount_piasters=2 WHERE id='rule-1';"
 expect_fail "PENALTY_RULE_IMMUTABLE" "DELETE FROM penalty_rules WHERE id='rule-1';"
@@ -175,7 +176,7 @@ VALUES('wrong-month-penalty','pe1','emp','rule-100','RULE-100',1,100,'2026-02-10
 "
 expect_fail "PENALTY_SOURCE_IMMUTABLE" "UPDATE penalty_requests SET amount_piasters=1 WHERE id='pen-1';"
 expect_fail "PENALTY_SOURCE_IMMUTABLE" "DELETE FROM penalty_requests WHERE id='pen-1';"
-assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='penalty_rules';" "4" "penalty rule versions are audited"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='penalty_rules';" "5" "penalty rule versions are audited"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='penalty_requests';" "5" "penalty proposals are audited"
 
 expect_fail "SALARY_HISTORY_OPS_ONLY_OR_NON_MONOTONIC" "
