@@ -453,11 +453,12 @@ INSERT INTO payroll_period_employees(
 ) VALUES('pe2','p2','emp',12000,'{\"month_key\":\"2026-02\",\"salary_history_id\":\"salary-2\",\"monthly_salary_piasters\":12000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-2','ops','snapshot-pe2-0001');
 INSERT INTO payroll_period_roster(payroll_period_id,employee_id,hired_at_snapshot,terminated_at_snapshot,employment_status_snapshot)
 VALUES('p2','emp','2025-12-01',NULL,'active');
-UPDATE payroll_periods SET roster_frozen_at=CURRENT_TIMESTAMP,roster_employee_count=1,roster_request_id='roster-freeze-p2-0001' WHERE id='p2';
+INSERT INTO payroll_period_roster_manifests(payroll_period_id,roster_frozen_at,roster_employee_count,roster_request_id,created_by_user_id)
+VALUES('p2',CURRENT_TIMESTAMP,1,'roster-freeze-p2-0001','ops');
 "
 expect_fail "PAYROLL_ROSTER_EMPLOYEE_SET_FROZEN" "UPDATE employees SET employment_status='suspended' WHERE id='emp';"
 expect_fail "PAYROLL_ROSTER_IMMUTABLE" "DELETE FROM payroll_period_roster WHERE payroll_period_id='p2' AND employee_id='emp';"
-expect_fail "PAYROLL_ROSTER_IMMUTABLE" "UPDATE payroll_periods SET roster_employee_count=2 WHERE id='p2';"
+expect_fail "PAYROLL_ROSTER_IMMUTABLE" "UPDATE payroll_period_roster_manifests SET roster_employee_count=2 WHERE payroll_period_id='p2';"
 expect_fail "PAYROLL_ROSTER_REQUIRED_OR_EMPLOYEE_NOT_IN_ROSTER" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
