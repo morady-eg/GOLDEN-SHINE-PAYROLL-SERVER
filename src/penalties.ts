@@ -27,7 +27,7 @@ async function replay(env:Env,actor:Session,key:string,hash:string){
 }
 
 export async function createPenalty(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="general_supervisor"||!actor.employeeId||!(await permitted(env,actor,"penalties.create")))return json({error:"FORBIDDEN"},403);
+ if(actor.role!=="general_supervisor"||!(await permitted(env,actor,"penalties.create")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const employeeId=d.employee_id,ruleId=d.rule_id,incidentDate=d.incident_date;
  const reason=typeof d.reason==="string"?d.reason.trim():"";
@@ -41,14 +41,14 @@ export async function createPenalty(req:Request,env:Env,actor:Session):Promise<R
  FROM payroll_periods p
  JOIN payroll_period_employees pe ON pe.payroll_period_id=p.id
  JOIN employees e ON e.id=pe.employee_id
- JOIN employees supervisor ON supervisor.id=e.supervisor_employee_id
- JOIN users actor_user ON actor_user.id=? AND actor_user.role='general_supervisor'
-  AND actor_user.is_active=1 AND actor_user.employee_id=supervisor.id
- JOIN penalty_rules r ON r.id=?
- WHERE p.month_key=? AND p.status='open'
-  AND e.id=? AND e.employment_status='active' AND e.hired_at IS NOT NULL
-  AND ? >= substr(e.hired_at,1,10)
-  AND supervisor.employment_status='active' AND e.site_id=supervisor.site_id
+  JOIN users actor_user ON actor_user.id=? AND actor_user.role='general_supervisor' AND actor_user.is_active=1
+  JOIN general_supervisor_assignments gsa ON gsa.supervisor_user_id=actor_user.id AND gsa.employee_id=e.id AND gsa.is_active=1
+  JOIN penalty_rules r ON r.id=?
+  WHERE p.month_key=? AND p.status='open'
+   AND e.id=? AND e.employment_status='active' AND e.hired_at IS NOT NULL
+   AND ? >= substr(e.hired_at,1,10)
+   AND r.effective_from<=? AND (r.effective_to IS NULL OR r.effective_to>?)
+   AND NOT EXISTS(SELECT 1 FROM penalty_rules newer WHERE newer.rule_code=r.rule_code AND newer.effective_from>r.effective_from AND newer.effective_from<=?)
   AND r.effective_from<=? AND (r.effective_to IS NULL OR r.effective_to>?)
   AND NOT EXISTS(SELECT 1 FROM penalty_rules newer WHERE newer.rule_code=r.rule_code AND newer.effective_from>r.effective_from AND newer.effective_from<=?)
  LIMIT 1`).bind(actor.userId,ruleId,monthKey,employeeId,incidentDate,incidentDate,incidentDate,incidentDate).first<ProposalTarget>();
@@ -90,9 +90,8 @@ export async function listPenalties(url:URL,env:Env,actor:Session):Promise<Respo
  AND (?='' OR d.status=?)`;
  const binds:(string|number)[]=[actor.role,month,month,status,status];
  if(actor.role==="general_supervisor"){
-  if(!actor.employeeId)return json({penalties:[]});
-  sql+=" AND e.supervisor_employee_id=? AND e.site_id=(SELECT site_id FROM employees WHERE id=? AND employment_status='active')";
-  binds.push(actor.employeeId,actor.employeeId);
+   sql+=" AND EXISTS(SELECT 1 FROM general_supervisor_assignments gsa WHERE gsa.supervisor_user_id=? AND gsa.employee_id=e.id AND gsa.is_active=1)";
+   binds.push(actor.userId);
  }
  sql+=" ORDER BY d.created_at DESC,d.id DESC LIMIT ?";
  binds.push(limitRaw);
