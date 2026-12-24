@@ -22,11 +22,7 @@ function dateOnly(v:unknown):v is string{return typeof v==="string"&&/^\d{4}-\d{
 
 export async function listSites(env:Env,session:Session){
  if(!(await allowed(env,session,"sites.read")))return json({error:"FORBIDDEN"},403);
- if(session.role==="general_supervisor"){
-  if(!session.employeeId)return json({sites:[]});
-  const r=await env.DB.prepare("SELECT s.id,s.code,s.name,s.is_active FROM sites s JOIN employees e ON e.site_id=s.id WHERE e.id=? AND e.employment_status='active' ORDER BY s.name LIMIT 1").bind(session.employeeId).all();
-  return json({sites:r.results||[]});
- }
+ if(session.role==="general_supervisor")return json({sites:[]});
  const r=await env.DB.prepare("SELECT id,code,name,is_active FROM sites ORDER BY name LIMIT 500").all();
  return json({sites:r.results||[]});
 }
@@ -77,9 +73,8 @@ export async function saveJob(req:Request,env:Env,actor:Session,update=false){
 }
 async function validSupervisor(env:Env,supervisorId:string|null,siteId:string){
  if(!supervisorId)return true;
- const r=await env.DB.prepare("SELECT 1 FROM employees e JOIN users u ON u.employee_id=e.id WHERE e.id=? AND e.site_id=? AND e.employment_status='active' AND u.role='general_supervisor' AND u.is_active=1 LIMIT 1").bind(supervisorId,siteId).first();
+ const r=await env.DB.prepare("SELECT 1 FROM employees e JOIN users u ON u.employee_id=e.id WHERE e.id=? AND e.employment_status='active' AND u.role='general_supervisor' AND u.is_active=1 LIMIT 1").bind(supervisorId).first();
  return !!r;
-}
 export async function saveEmployee(req:Request,env:Env,actor:Session,update=false){
  if(!(await allowed(env,actor,"employees.manage")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
