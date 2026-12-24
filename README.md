@@ -32,6 +32,7 @@ Apply in numeric order to a disposable local D1 database first:
 15. `0015_payroll_snapshot_write_guard.sql`
 16. `0016_payroll_period_audit.sql`
 17. `0017_expense_request_sources.sql`
+18. `0018_ops_visibility_and_supervisor_handoff.sql`
 
 Do not apply migrations to a remote or production database without separate explicit approval.
 
