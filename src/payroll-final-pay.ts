@@ -87,7 +87,7 @@ export function calculateFinalPay(input: {
   return {
     base_pay_piasters: base.toString(),
     monthly_salary_piasters: monthlySalary.toString(),
-    deduction_limit_piasters: (monthlySalary < gross ? monthlySalary : gross).toString(),
+    deduction_limit_piasters: monthlySalary.toString(),
     earnings_total_piasters: earningTotal.toString(),
     gross_entitlement_piasters: gross.toString(),
     deductions_requested_piasters: deductions.reduce((sum, item) => sum + item.amount, 0n).toString(),
