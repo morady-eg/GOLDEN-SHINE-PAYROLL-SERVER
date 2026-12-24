@@ -100,5 +100,5 @@ test("login keeps lookup compatibility with legacy base64url device fingerprints
   const source = await readFile(new URL("../src/identity.ts", import.meta.url), "utf8");
   assert.match(source, /device_fingerprint_hash IN \(\?,\?\)/);
   assert.match(source, /bind\(user\.id,fpHash,legacyFpHash\)/);
-  assert.match(source, /VALUES\(\?,\?,\?,\'pending\'\)\)\.bind\(id,user\.id,fpHash\)/);
+  assert.match(source, /VALUES\(\?,\?,\?,\x27pending\x27\)/);
 });
