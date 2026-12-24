@@ -107,7 +107,15 @@ WHEN NOT EXISTS(
   AND l.lease_until_ms>CAST(strftime('%s','now') AS INTEGER)*1000
   AND NEW.request_id=l.request_id
   AND NEW.base_pay_piasters=CAST((pe.base_salary_piasters*NEW.payable_days+15)/30 AS INTEGER)
-  AND NEW.source_hash=lower(NEW.source_hash) AND length(NEW.source_hash)=64 AND NEW.source_hash=lower(NEW.source_hash)
+  AND json_extract(NEW.source_snapshot_json,'$.employee_id')=NEW.employee_id
+  AND json_extract(NEW.source_snapshot_json,'$.month_key')=p.month_key
+  AND json_extract(NEW.source_snapshot_json,'$.salary_history_id')=pe.salary_source_version
+  AND json_extract(NEW.source_snapshot_json,'$.monthly_salary_piasters')=pe.base_salary_piasters
+  AND json_extract(NEW.source_snapshot_json,'$.payable_days')=NEW.payable_days
+  AND json_extract(NEW.source_snapshot_json,'$.absence_days')=NEW.absence_days
+  AND json_extract(NEW.source_snapshot_json,'$.base_pay_piasters')=NEW.base_pay_piasters
+  AND json_array_length(json_extract(NEW.source_snapshot_json,'$.derivation.absence_dates'))=NEW.absence_days
+  AND NEW.source_hash=lower(NEW.source_hash) AND length(NEW.source_hash)=64
   AND NEW.source_hash NOT GLOB '*[^0-9a-f]*'
 )
 BEGIN SELECT RAISE(ABORT,'PAYROLL_DAY_CALCULATION_SOURCE_OR_LOCK_INVALID'); END;
