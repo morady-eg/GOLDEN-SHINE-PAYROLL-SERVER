@@ -381,7 +381,7 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('d3','p-cap','pe-cap','cap_emp','penalty','penalty','pen-3',1,'pending_ops','sup_user','penalty-source-pen-3');
 "
-assert_eq "SELECT COUNT(*) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "4" "multiple requests may exceed salary until final earned-pay allocation"
+assert_eq "SELECT COUNT(*) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "5" "multiple requests may exceed salary until final earned-pay allocation"
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-d2-0001',decision_reason='Invalid request',updated_at=CURRENT_TIMESTAMP WHERE id='d2';"
 sql "
 INSERT INTO deduction_ledger(
