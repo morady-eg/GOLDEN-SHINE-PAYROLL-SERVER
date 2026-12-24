@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { Miniflare } from "miniflare";
 import { createPayrollFinalPaySnapshots } from "../src/payroll.ts";
 import { closePayrollPeriod } from "../src/payroll-close.ts";
+import { approvePayrollPeriod } from "../src/payroll-approval.ts";
 
 const mf=new Miniflare({workers:[{config:{
  name:"final-pay-d1-integration",compatibilityDate:"2026-12-24",
@@ -43,7 +44,7 @@ before(async()=>{
  await db.exec(`
  CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT NOT NULL,is_active INTEGER NOT NULL,employee_id TEXT);
  CREATE TABLE employees(id TEXT PRIMARY KEY);
- CREATE TABLE payroll_periods(id TEXT PRIMARY KEY,month_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',closed_by_user_id TEXT,closed_at TEXT,close_request_id TEXT);
+ CREATE TABLE payroll_periods(id TEXT PRIMARY KEY,month_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',created_by_user_id TEXT,request_id TEXT,closed_by_user_id TEXT,closed_at TEXT,close_request_id TEXT);
  CREATE TABLE payroll_period_employees(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,employee_id TEXT NOT NULL,base_salary_piasters INTEGER NOT NULL,UNIQUE(id,employee_id,payroll_period_id));
  CREATE TABLE payroll_period_roster(payroll_period_id TEXT NOT NULL,employee_id TEXT NOT NULL,PRIMARY KEY(payroll_period_id,employee_id));
  CREATE TABLE payroll_period_roster_manifests(payroll_period_id TEXT PRIMARY KEY,roster_employee_count INTEGER NOT NULL,roster_frozen_at TEXT NOT NULL);
@@ -54,6 +55,8 @@ before(async()=>{
  CREATE TABLE audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,actor_role TEXT NOT NULL,action TEXT NOT NULL,target_type TEXT NOT NULL,target_id TEXT NOT NULL,after_json TEXT,request_id TEXT NOT NULL);
  CREATE TABLE idempotency_keys(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,request_hash TEXT NOT NULL,status TEXT NOT NULL,response_json TEXT,completed_at TEXT,UNIQUE(actor_user_id,idempotency_key));
  CREATE TABLE user_permission_overrides(user_id TEXT NOT NULL,permission_key TEXT NOT NULL,effect TEXT NOT NULL);
+ CREATE TABLE extra_shift_requests(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL);
+ CREATE TABLE bonus_awards(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL);
  `);
  await applyMigration("migrations/0034_final_pay_allocation_and_snapshots.sql");
  await applyMigration("migrations/0035_final_pay_source_reconciliation.sql");
@@ -62,6 +65,7 @@ before(async()=>{
  await applyMigration("migrations/0038_closed_period_write_guards.sql");
  await applyMigration("migrations/0039_closed_period_insert_guards.sql");
  await applyMigration("migrations/0040_closed_period_record_immutable.sql");
+ await applyMigration("migrations/0043_deputy_payroll_approval.sql");
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(ops.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'deputy_accounts',1,NULL)").bind(deputy.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'general_supervisor',1,NULL)").bind(gs.userId).run();
@@ -93,7 +97,10 @@ after(async()=>{await mf.dispose();});
 test("actual close endpoint rejects a roster employee with no final-pay snapshot",async()=>{
  const blocked=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-missing-final-pay"})}),env,ops));
  assert.equal(blocked.status,409,JSON.stringify(blocked.body));
- assert.equal(blocked.body.error,"PAYROLL_PERIOD_CLOSE_BLOCKED");
+ assert.equal(blocked.body.error,"PAYROLL_DEPUTY_APPROVAL_REQUIRED");
+ const incompleteApproval=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"deputy-approval-incomplete"})}),env,deputy));
+ assert.equal(incompleteApproval.status,409);
+ assert.equal(incompleteApproval.body.error,"PAYROLL_APPROVAL_BLOCKED");
  const state=await db.prepare("SELECT status FROM payroll_periods WHERE id=?").bind(period).first();
  assert.equal(state.status,"open");
 });
@@ -132,6 +139,13 @@ test("duplicate final-pay request is rejected and snapshot inputs become immutab
 test("actual close endpoint closes after complete roster final-pay coverage and replays idempotently",async()=>{
  const second=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-employee2",[employee2]),env,ops));
  assert.equal(second.status,201,JSON.stringify(second.body));
+ const approved=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"deputy-approval-complete"})}),env,deputy));
+ assert.equal(approved.status,201,JSON.stringify(approved.body));
+ const replayApproval=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"deputy-approval-complete"})}),env,deputy));
+ assert.equal(replayApproval.status,200);
+ const approvedRow=await db.prepare("SELECT approved_by_user_id FROM payroll_period_approvals WHERE payroll_period_id=?").bind(period).first();
+ assert.equal(approvedRow.approved_by_user_id,deputy.userId);
+ await assert.rejects(()=>db.prepare("INSERT INTO bonus_awards(id,payroll_period_id) VALUES('late-bonus',?)").bind(period).run(),/PAYROLL_APPROVED_IMMUTABLE/);
  const closed=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-complete-final-pay"})}),env,ops));
  assert.equal(closed.status,200,JSON.stringify(closed.body));
  assert.equal(closed.body.period.status,"closed");
