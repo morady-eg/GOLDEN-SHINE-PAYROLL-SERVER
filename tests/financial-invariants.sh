@@ -474,7 +474,7 @@ INSERT INTO deduction_ledger(
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops_other',last_request_id='admin-expense-outside-cap-approve-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d-admin-outside-cap';
 "
 assert_eq "SELECT created_by_role FROM expense_request_origin_roles WHERE expense_request_id='exp-admin-outside-cap';" "ops_manager" "admin expense origin role is snapshotted and excluded from employee cap"
-expect_fail_any "INSERT OR REPLACE INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id,updated_at) VALUES('d-admin-outside-cap','p-cap','pe-cap','cap_emp','expense','expense','exp-admin-outside-cap',4000,'pending_ops','ops','admin-expense-outside-cap-0001',CURRENT_TIMESTAMP);" "DEDUCTION_LEDGER_IMMUTABLE" "DEDUCTION_MUST_START_PENDING_ACTIVE_ACTOR" "FOREIGN KEY constraint failed"
+expect_fail "INSERT OR REPLACE INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id,updated_at) VALUES('d-admin-outside-cap','p-cap','pe-cap','cap_emp','expense','expense','exp-admin-outside-cap',4000,'pending_ops','ops','admin-expense-replace-unique-0001',CURRENT_TIMESTAMP);" "DEDUCTION_LEDGER_IMMUTABLE
 assert_eq "SELECT status FROM deduction_ledger WHERE id='d-admin-outside-cap';" "approved" "REPLACE cannot reset an approved deduction"
 
 
@@ -536,6 +536,12 @@ expect_fail "PAYROLL_PERIOD_IMMUTABLE" "DELETE FROM payroll_periods WHERE id='p1
 sql "
 INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
 VALUES('p2','2026-02','ops','period-create-p2-0001');
+expect_fail "PAYROLL_PERIOD_IMMUTABLE" "
+INSERT OR REPLACE INTO payroll_periods(id,month_key,created_by_user_id,request_id)
+SELECT 'p2-replacement',month_key,created_by_user_id,'payroll-period-replace-0001'
+FROM payroll_periods WHERE id='p2';
+"
+assert_eq "SELECT COUNT(*) FROM payroll_periods WHERE month_key='2026-02';" "1" "REPLACE cannot recreate an existing payroll month"
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe2','p2','emp',12000,'{\"month_key\":\"2026-02\",\"salary_history_id\":\"salary-2\",\"monthly_salary_piasters\":12000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-2','ops','snapshot-pe2-0001');
