@@ -33,3 +33,10 @@ Migration: keep old backend authoritative; run both engines in parallel on contr
 - Employee creation/update validates active site/job references. A supervisor assignment is accepted only when that employee is active and linked to an active general_supervisor login.
 - Updating a reporting line rejects self-reference and descendant cycles.
 - Mutations write audit records in the same D1 batch as the data change. Request bodies are bounded by actual streamed bytes, not only Content-Length.
+
+## Database-enforced organization invariants (migration 0005)
+- Employee site and job references must remain active on insert and when changed.
+- A supervisor must be an active employee linked to an active general_supervisor login; this is enforced in D1 triggers as well as API validation.
+- Reporting-line cycles are rejected by a recursive trigger, including direct SQL writes.
+- A general-supervisor account cannot be demoted, deactivated or unlinked while active employees report to it; reassign reports first.
+- Sites/jobs cannot be deactivated while active employees still depend on them.
