@@ -32,3 +32,26 @@ jobs:
               cat "$migration"
             done
           } | sqlite3 "$db"
+
+          # Assert the financial ledger and its database guards were actually created.
+          test "$(sqlite3 "$db" "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='deduction_ledger';")" -eq 1
+          expected_triggers=(
+            trg_payroll_period_create_ops
+            trg_deduction_period_open_insert
+            trg_deduction_cap_insert
+            trg_deduction_cap_update
+            trg_deduction_no_delete
+            trg_payroll_period_employee_insert_open
+            trg_payroll_period_close_ops
+            trg_payroll_period_no_delete
+            trg_payroll_period_employee_no_update
+            trg_payroll_period_employee_no_delete
+          )
+          for trigger in "${expected_triggers[@]}"; do
+            test "$(sqlite3 "$db" "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='$trigger';")" -eq 1
+          done
+
+          if [ -n "$(sqlite3 "$db" "PRAGMA foreign_key_check;")" ]; then
+            echo "Foreign-key violations found after applying migrations."
+            exit 1
+          fi
