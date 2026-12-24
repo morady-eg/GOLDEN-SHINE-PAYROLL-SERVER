@@ -23,7 +23,7 @@ const periodReq = (key, month="2026-12") => new Request("https://local.test/admi
 const result = async response => ({status:response.status,body:await response.json()});
 
 before(async () => {
-  await db.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT NOT NULL,is_active INTEGER NOT NULL,employee_id TEXT); CREATE TABLE employees(id TEXT PRIMARY KEY); CREATE TABLE payroll_periods(id TEXT PRIMARY KEY,month_key TEXT,status TEXT DEFAULT 'open',created_by_user_id TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,closed_by_user_id TEXT,closed_at TEXT,request_id TEXT,close_request_id TEXT); CREATE TABLE payroll_period_employees(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,payroll_period_id TEXT NOT NULL,UNIQUE(id,employee_id,payroll_period_id)); CREATE TABLE payroll_final_pay_snapshots(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,net_pay_piasters INTEGER NOT NULL); CREATE TABLE idempotency_keys(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,request_hash TEXT NOT NULL,status TEXT NOT NULL,response_json TEXT,completed_at TEXT,UNIQUE(actor_user_id,idempotency_key)); CREATE TABLE user_permission_overrides(user_id TEXT NOT NULL,permission_key TEXT NOT NULL,effect TEXT NOT NULL); CREATE TABLE audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,actor_role TEXT NOT NULL,action TEXT NOT NULL,target_type TEXT NOT NULL,target_id TEXT NOT NULL,before_json TEXT,after_json TEXT,reason TEXT,request_id TEXT NOT NULL);
+  await db.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT NOT NULL,is_active INTEGER NOT NULL,employee_id TEXT); CREATE TABLE employees(id TEXT PRIMARY KEY); CREATE TABLE payroll_periods(id TEXT PRIMARY KEY,month_key TEXT,status TEXT DEFAULT 'open',created_by_user_id TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,closed_by_user_id TEXT,closed_at TEXT,request_id TEXT,close_request_id TEXT); CREATE TABLE payroll_period_employees(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,payroll_period_id TEXT NOT NULL,UNIQUE(id,employee_id,payroll_period_id)); CREATE TABLE payroll_final_pay_snapshots(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,net_pay_piasters INTEGER NOT NULL,source_hash TEXT); CREATE TABLE payroll_period_approvals(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL UNIQUE,approved_by_user_id TEXT NOT NULL,approved_at TEXT NOT NULL,approval_hash TEXT NOT NULL,request_id TEXT NOT NULL); CREATE TABLE idempotency_keys(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,request_hash TEXT NOT NULL,status TEXT NOT NULL,response_json TEXT,completed_at TEXT,UNIQUE(actor_user_id,idempotency_key)); CREATE TABLE user_permission_overrides(user_id TEXT NOT NULL,permission_key TEXT NOT NULL,effect TEXT NOT NULL); CREATE TABLE audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,actor_role TEXT NOT NULL,action TEXT NOT NULL,target_type TEXT NOT NULL,target_id TEXT NOT NULL,before_json TEXT,after_json TEXT,reason TEXT,request_id TEXT NOT NULL);
 `);
 
   await db.prepare(`CREATE TRIGGER trg_test_payroll_period_audit AFTER INSERT ON payroll_periods BEGIN
@@ -61,6 +61,8 @@ test("actual payroll-period endpoint succeeds when its INSERT audit trigger adds
   const replay=await result(await createPayrollPeriod(periodReq("period-create-d1-0001"),env,actor(1,"ops_manager")));
   assert.equal(replay.status,200);
   assert.equal(replay.body.period.id,first.body.period.id);
+  await db.prepare("INSERT INTO payroll_period_approvals(id,payroll_period_id,approved_by_user_id,approved_at,approval_hash,request_id) VALUES(?,?,?,?,?,?)")
+    .bind(id(70),first.body.period.id,id(4),"2026-12-24T00:00:00.000Z","a".repeat(64),"deputy-approval-request").run();
   const closed=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{
     method:"POST",headers:{"content-type":"application/json"},
     body:JSON.stringify({period_id:first.body.period.id,idempotency_key:"period-close-d1-0001"})
@@ -76,6 +78,8 @@ test("a raced idempotency-key reservation cannot close a different payroll perio
   const periodId=id(21), key="close-race-shared-key-0001";
   await db.prepare("INSERT INTO payroll_periods(id,month_key,status,created_by_user_id,request_id) VALUES(?, '2027-01','open',?,?)")
     .bind(periodId,id(1),"create-period-race-fixture").run();
+  await db.prepare("INSERT INTO payroll_period_approvals(id,payroll_period_id,approved_by_user_id,approved_at,approval_hash,request_id) VALUES(?,?,?,?,?,?)")
+    .bind(id(71),periodId,id(4),"2026-12-24T00:00:00.000Z","b".repeat(64),"deputy-approval-race").run();
 
   // Simulate another request winning the same actor/key reservation after this
   // request's replay check but before its D1 batch starts.
