@@ -7,7 +7,9 @@ const b64=(b:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(b))).repla
 export const fromB64Url=(s:string)=>{const t=s.replace(/-/g,"+").replace(/_/g,"/");const p=t.length%4===0?t:t+"=".repeat(4-(t.length%4));return Uint8Array.from(atob(p),c=>c.charCodeAt(0));};
 const sha=async(s:string)=>b64(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
 const now=()=>new Date().toISOString();
-const ITERATIONS=100000;
+export const PASSWORD_ITERATIONS=310000;
+const ITERATIONS=PASSWORD_ITERATIONS;
+export function sessionLifetimeMs(role:string):number{return role==="employee"?30*86400000:7*86400000;}
 async function derive(password:string,salt:string,iterations=ITERATIONS){const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:fromB64Url(salt),iterations},key,256);return b64(bits);}
 async function passwordRecord(password:string){const salt=b64(crypto.getRandomValues(new Uint8Array(16)).buffer);return {salt,hash:`pbkdf2-sha256$${ITERATIONS}$${await derive(password,salt)}`};}
 function safeEqual(a:string,b:string){if(a.length!==b.length)return false;let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0;}
@@ -28,7 +30,7 @@ export async function login(request:Request,env:Env):Promise<Response>{
  const ipRate=await env.DB.prepare(upsertRate).bind(ipRateKey,stamp,stamp).first<{attempt_count:number}>();
  if(!rate||!ipRate||rate.attempt_count>8||ipRate.attempt_count>600)return reply({error:"RATE_LIMITED"},429);
  const user=await env.DB.prepare("SELECT id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password FROM users WHERE username=? AND (employee_id IS NULL OR EXISTS (SELECT 1 FROM employees e WHERE e.id=users.employee_id AND e.employment_status='active'))").bind(username).first<User>();
- if(!user){await derive(password,"MDAwMDAwMDAwMDAwMDAwMA==",100000);return reply({error:"INVALID_CREDENTIALS"},401)}
+ if(!user){await derive(password,"MDAwMDAwMDAwMDAwMDAwMA==",ITERATIONS);return reply({error:"INVALID_CREDENTIALS"},401)}
  const parts=user.password_hash.split("$");if(parts.length!==3||parts[0]!=="pbkdf2-sha256")return reply({error:"AUTH_UNAVAILABLE"},503);
  const iterations=Number(parts[1]);if(!Number.isInteger(iterations)||iterations<100000||iterations>600000)return reply({error:"AUTH_UNAVAILABLE"},503);
  const candidate=await derive(password,user.password_salt,iterations);
@@ -36,7 +38,7 @@ export async function login(request:Request,env:Env):Promise<Response>{
  const fpHash=await sha(fingerprint);let device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();
  if(!device){const id=uuid();await env.DB.prepare("INSERT OR IGNORE INTO devices(id,user_id,device_fingerprint_hash,status) VALUES(?,?,?,'pending')").bind(id,user.id,fpHash).run();device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();}
  if(!device)return reply({error:"AUTH_UNAVAILABLE"},503);if(device.status==="blocked")return reply({error:"DEVICE_BLOCKED"},403);if(device.status!=="approved")return reply({error:"DEVICE_PENDING_APPROVAL"},403);
- const rawToken=b64(crypto.getRandomValues(new Uint8Array(32)).buffer);const tokenHash=await sha(rawToken);const sessionId=uuid();const created=now();const expires=new Date(Date.now()+7*86400000).toISOString();const requestId=uuid();
+ const rawToken=b64(crypto.getRandomValues(new Uint8Array(32)).buffer);const tokenHash=await sha(rawToken);const sessionId=uuid();const created=now();const expires=new Date(Date.now()+sessionLifetimeMs(user.role)).toISOString();const requestId=uuid();
  await env.DB.batch([
  // Replace any still-active session for this device in the same atomic D1 batch.
  // Keep the old rows and write one audit event per replaced session.
