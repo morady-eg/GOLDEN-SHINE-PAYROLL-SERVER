@@ -36,7 +36,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
     assert.ok(names.length >= 40, `Expected complete migration chain, found ${names.length}`);
     for (const name of names) await applyMigration(new URL("../migrations/" + name, import.meta.url));
     // The three migrations executed by the manual Staging workflow must be safe to retry.
-    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql","0044_block_deputy_self_approval.sql","0045_beneficiary_self_approval_guards.sql","0046_attendance_beneficiary_self_review_guard.sql","0047_attendance_review_immutable.sql","0048_weekly_rest_request_immutable.sql"]) {
+    for (const name of ["0041_one_active_session_per_device.sql","0042_cap_deductions_at_base_salary.sql","0043_deputy_payroll_approval.sql","0044_block_deputy_self_approval.sql","0045_beneficiary_self_approval_guards.sql","0046_attendance_beneficiary_self_review_guard.sql","0047_attendance_review_immutable.sql","0048_weekly_rest_request_immutable.sql","0049_extra_shift_request_immutable.sql"]) {
       await applyMigration(new URL("../migrations/" + name, import.meta.url));
     }
     const fk = await db.prepare("PRAGMA foreign_key_check").all();
