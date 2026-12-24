@@ -32,7 +32,7 @@ export async function createPayrollPeriod(req:Request,env:Env,actor:Session):Pro
  const month=d.month_key,key=d.idempotency_key;
  if(!monthOk(month)||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
  const requestHash=await sha256(JSON.stringify({month_key:month}));
- const prior=await replay(env,actor,key,key as string); // replaced below with the canonical request hash
+ const prior=await replay(env,actor,key,requestHash);
  if(prior)return prior;
  const id=uuid(),requestId=uuid(),at=now();
  const response={ok:true,period:{id,month_key:month,status:"open"},request_id:requestId};
