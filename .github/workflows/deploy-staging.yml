@@ -54,6 +54,7 @@ jobs:
           npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0041_one_active_session_per_device.sql
           npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0042_cap_deductions_at_base_salary.sql
           npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0043_deputy_payroll_approval.sql
+          npx --yes wrangler@4.177.0 d1 execute golden-shine-payroll-staging-20261224 --remote --config wrangler.toml --file=migrations/0044_block_deputy_self_approval.sql
 
       - name: Deploy Worker to the fixed Staging target
         env:
