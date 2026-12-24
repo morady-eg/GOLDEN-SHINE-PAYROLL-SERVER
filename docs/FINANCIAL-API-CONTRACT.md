@@ -130,3 +130,10 @@ These are blockers, not optional polish:
 - The end date is copied into the immutable salary snapshot and payroll calculation source hash. It cannot be changed after a payroll snapshot exists.
 - Attendance after the recorded end date is rejected by database triggers and also causes calculation to fail closed if legacy inconsistent rows exist.
 - If service ends before the first day of a payroll month, that employee is not eligible for that month's payroll snapshot.
+
+
+### Complete payroll roster (migration 0030)
+- Before salary snapshots, Ops must freeze the period roster with `POST /admin/payroll-periods/roster` using `period_id` and `idempotency_key`. The roster is generated server-side from every active, suspended, or terminated employee whose service window intersects the month; caller-supplied employee IDs do not define eligibility.
+- The employee set is immutable after freeze. New employees or changes to hire date, termination date, or employment status that could alter an open frozen roster are rejected until the period is closed.
+- Read the frozen roster using `GET /admin/payroll-periods/roster?period_id=...` (cursor pagination). Snapshot and day-calculation requests remain chunked (maximum 50 IDs) but every ID must belong to the frozen roster.
+- Month close is blocked unless every roster employee has exactly one salary snapshot and an immutable day calculation, and no extra employee snapshot exists outside the roster. Missing service dates for active/suspended employees or terminated employees are rejected before freezing; no employee is silently omitted.
