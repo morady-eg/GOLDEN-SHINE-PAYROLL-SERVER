@@ -25,6 +25,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - run: npm run typecheck
+      - name: Syntax-check the local-only Staging bootstrap helper
+        run: npm run check:bootstrap
       - run: npm run test:payroll-days
       - name: Test Cloudflare D1 runtime transactions and concurrency (local only)
         run: npm run test:d1
