@@ -14,7 +14,7 @@ A `general_supervisor` account is not attached to a work site and does not requi
   - Removes the same-site supervisor validation and old mandatory employee-link triggers.
   - Adds DB guards for active GS, active employee, Ops assignment actor, Ops-only removal, one active GS per employee, Ops-only assignment removal, and no GS account deactivation/role downgrade while active assignments remain. Employee termination remains allowed; historical assignment scope is retained.
   - Rebinds expense handoff, penalty creation, and extra-shift creation/confirmation database triggers to explicit assignment scope.
-- Updated `src/users.ts`: a GS account can be created with `employee_id = null`.
+- Updated `src/users.ts`: GS creation requires `employee_id = null`; Ops can convert a linked employee login to GS only by explicitly detaching its employee link.
 - Added `src/supervisor-assignments.ts`: Ops-only assignment listing, assign, and remove endpoints. Every create/remove writes an audit event with actor, role, before/after, and request ID.
 - Updated `src/index.ts`: exposes the assignment endpoints under the Ops-only admin route gate.
 - Updated `src/employees.ts`, `src/attendance.ts`, `src/expenses.ts`, `src/weekly-rest.ts`, `src/extra-shifts.ts`, and `src/penalties.ts` to use `session.userId` / `actor.userId` and active assignment rows, without site equality predicates. Site filters narrow the assigned set; they never widen it. GS may read the site catalog but is not assigned a home site.
@@ -81,6 +81,8 @@ The following commits were pushed only to `review/identity-authorization-hardeni
 - `21c4266`: test that the actual user-creation API accepts a GS account with a null employee link and audits its creation.
 - `2a50122`, `09ed642`: correct financial invariant expectations for the stricter transition guard and allow normal employee termination.
 - `f1b8df2`, `391de54`: remove employee self-service/punch permissions from GS and add regression assertions.
+- `4236cd7`, `69e11bb`, `b806cb3`, `2461fb0`: enforce no employee/site identity for GS in DB and user APIs; correct password salt base64url encoding and constrain employee-link removal to GS conversion.
+- `5cfadae`, `a34ff5e`: test user creation, role conversion, and DB rejection of any GS employee/site link.
 - `e6f0d9b`: use an explicit TypeScript import extension so the user-creation API can be imported in the D1 integration test.
 
 ## CI observations
