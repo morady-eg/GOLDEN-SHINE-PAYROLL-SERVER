@@ -60,7 +60,7 @@ export async function listPayrollPeriods(url:URL,env:Env,actor:Session):Promise<
  return json({periods:rows.results||[]});
 }
 
-type SalarySourceRow={employee_id:string;hired_at:string|null;terminated_at:string|null;salary_history_id:string|null;monthly_salary_piasters:number|null;has_midmonth_change:number;has_snapshot:number};
+type SalarySourceRow={employee_id:string;hired_at:string|null;terminated_at:string|null;employment_status:string;salary_history_id:string|null;monthly_salary_piasters:number|null;has_midmonth_change:number;has_snapshot:number};
 export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):Promise<Response>{
  if(actor.role!=="ops_manager"||!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
@@ -74,7 +74,7 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
  const firstDay=period.month_key+"-01",lastDay=monthEnd(period.month_key);
  const placeholders=sortedIds.map(()=>"?").join(",");
- const rows=await env.DB.prepare(`SELECT e.id AS employee_id,e.hired_at AS hired_at,e.terminated_at AS terminated_at,
+ const rows=await env.DB.prepare(`SELECT e.id AS employee_id,e.hired_at AS hired_at,e.terminated_at AS terminated_at,e.employment_status AS employment_status,
   (SELECT h.id FROM employee_salary_history h WHERE h.employee_id=e.id AND h.effective_from<=? ORDER BY h.effective_from DESC LIMIT 1) AS salary_history_id,
   (SELECT h.monthly_salary_piasters FROM employee_salary_history h WHERE h.employee_id=e.id AND h.effective_from<=? ORDER BY h.effective_from DESC LIMIT 1) AS monthly_salary_piasters,
   EXISTS(SELECT 1 FROM employee_salary_history mid WHERE mid.employee_id=e.id AND mid.effective_from>? AND mid.effective_from<=?
@@ -85,7 +85,7 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
  if((rows.results||[]).length!==sortedIds.length)return json({error:"EMPLOYEE_NOT_FOUND"},404);
  const sources=rows.results||[];
  if(sources.some(x=>!x.hired_at||!/^\d{4}-\d{2}-\d{2}$/.test(x.hired_at.slice(0,10))||Number.isNaN(Date.parse(x.hired_at.slice(0,10)+"T00:00:00Z"))))return json({error:"EMPLOYEE_HIRE_DATE_REQUIRED"},409);
- if(sources.some(x=>x.hired_at!.slice(0,10)>lastDay ||
+ if(sources.some(x=>(x.employment_status==="terminated"&&x.terminated_at===null) || x.hired_at!.slice(0,10)>lastDay ||
    (x.terminated_at!==null && (!/^\d{4}-\d{2}-\d{2}$/.test(x.terminated_at) ||
     Number.isNaN(Date.parse(x.terminated_at+"T00:00:00Z")) || x.terminated_at<firstDay))))
   return json({error:"EMPLOYEE_NOT_ELIGIBLE_FOR_PERIOD"},409);
