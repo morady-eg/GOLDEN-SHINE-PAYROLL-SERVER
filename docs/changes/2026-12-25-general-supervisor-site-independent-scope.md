@@ -13,7 +13,7 @@ A `general_supervisor` account is not attached to a work site and does not requi
   - Clears legacy GS employee links and old employee supervisor pointers only after copying the relationships.
   - Removes the same-site supervisor validation and old mandatory employee-link triggers.
   - Adds DB guards for active GS, active employee, Ops assignment actor, Ops-only removal, one active GS per employee, Ops-only assignment removal, and no GS account deactivation/role downgrade while active assignments remain. Employee termination remains allowed; historical assignment scope is retained.
-  - Rebinds expense handoff, penalty creation, and extra-shift creation/confirmation database triggers to explicit assignment scope.
+  - Rebinds expense handoff, penalty creation, extra-shift creation/confirmation, and weekly-rest request database triggers to explicit assignment scope.
 - Updated `src/users.ts`: GS creation requires `employee_id = null`; Ops can convert a linked employee login to GS only by explicitly detaching its employee link.
 - Added `src/supervisor-assignments.ts`: Ops-only assignment listing, assign, and remove endpoints. Every create/remove writes an audit event with actor, role, before/after, and request ID.
 - Updated `src/index.ts`: exposes the assignment endpoints under the Ops-only admin route gate.
@@ -87,6 +87,7 @@ The following commits were pushed only to `review/identity-authorization-hardeni
 - `e01b640`: remove legacy employee-bound supervisor data from financial fixtures; use only user-to-employee assignments.
 - `e6f0d9b`: use an explicit TypeScript import extension so the user-creation API can be imported in the D1 integration test.
 - `ec39383`, `411d793`, `c3e7d11`: clarify and test the employee directory assignment-only scope, site filtering as a narrowing filter, and Node-resolvable module imports.
+- `a34e6cf`, `cdc940a`, `01318a0`: rebind weekly-rest database authorization to the new assignment table and test assigned/unassigned employee requests.
 
 ## CI observations
 - Earlier CI attempts exposed and corrected a TypeScript brace error, a Miniflare test-lifecycle issue, and a financial fixture that had not been seeded with explicit assignments.
