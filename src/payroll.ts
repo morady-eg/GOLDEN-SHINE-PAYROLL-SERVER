@@ -47,7 +47,8 @@ export async function createPayrollPeriod(req:Request,env:Env,actor:Session):Pro
    env.DB.prepare("INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id) VALUES(?,?,?,?)").bind(id,month,actor.userId,requestId),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
-  if(result.some(x=>x.meta.changes!==1))return json({error:"PAYROLL_PERIOD_CREATE_CONFLICT"},409);
+  // Payroll-period INSERT fires an audit trigger; D1 may include trigger effects in meta.changes.
+  if(result.some(x=>x.meta.changes<1))return json({error:"PAYROLL_PERIOD_CREATE_CONFLICT"},409);
   return json(response,201);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
@@ -123,7 +124,8 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ];
   const result=await env.DB.batch(statements);
-  if(result.some(x=>x.meta.changes!==1))return json({error:"PAYROLL_SNAPSHOT_CREATE_CONFLICT"},409);
+  // Each payroll snapshot INSERT fires an audit trigger; accept trigger side effects.
+  if(result.some(x=>x.meta.changes<1))return json({error:"PAYROLL_SNAPSHOT_CREATE_CONFLICT"},409);
   return json(response,201);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
