@@ -1,10 +1,29 @@
-import { beforeAll, describe, expect, it } from "vitest";
-import { env } from "cloudflare:workers";
-import { applyD1Migrations } from "cloudflare:test";
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Miniflare } from "miniflare";
 
-beforeAll(async () => {
-  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
-  await env.DB.prepare(`
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const migrationsDir = path.join(root, "migrations");
+const mf = new Miniflare({
+  modules: true,
+  script: "export default { async fetch() { return new Response('local-d1-test'); } };",
+  compatibilityDate: "2026-12-24",
+  d1Databases: { DB: "golden-shine-payroll-local-d1-tests" }
+});
+const db = await mf.getD1Database("DB");
+
+before(async () => {
+  const files = (await readdir(migrationsDir))
+    .filter(name => /^\\d+_.*\\.sql$/.test(name))
+    .sort((a, b) => Number(a.split("_")[0]) - Number(b.split("_")[0]));
+  assert.ok(files.length > 0, "migration files must be present");
+  for (const file of files) {
+    await db.exec(await readFile(path.join(migrationsDir, file), "utf8"));
+  }
+  await db.prepare(`
     CREATE TABLE d1_batch_atomicity_probe (
       employee_key TEXT PRIMARY KEY,
       request_key TEXT NOT NULL UNIQUE,
@@ -13,63 +32,67 @@ beforeAll(async () => {
   `).run();
 });
 
-describe("Cloudflare D1 runtime: payroll concurrency primitives", () => {
-  it("applies the complete migration set and preserves both one-payout constraints", async () => {
-    const payout = await env.DB.prepare(
-      "SELECT sql FROM sqlite_master WHERE type='table' AND name='payroll_manual_disbursements'"
-    ).first();
-    expect(payout?.sql).toContain("final_pay_snapshot_id TEXT NOT NULL UNIQUE");
-    expect(payout?.sql).toContain("UNIQUE(payroll_period_employee_id)");
+after(async () => {
+  await mf.dispose();
+});
 
-    const idempotency = await env.DB.prepare(
-      "SELECT sql FROM sqlite_master WHERE type='table' AND name='idempotency_keys'"
-    ).first();
-    expect(idempotency?.sql).toContain("UNIQUE(actor_user_id, idempotency_key)");
-  });
+test("applies all migrations and retains the one-payout and idempotency unique constraints", async () => {
+  const payout = await db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name='payroll_manual_disbursements'"
+  ).first();
+  assert.ok(payout?.sql);
+  assert.match(payout.sql, /final_pay_snapshot_id TEXT NOT NULL UNIQUE/);
+  assert.match(payout.sql, /UNIQUE\\(payroll_period_employee_id\\)/);
 
-  it("rolls back earlier statements when a later statement in the same D1 batch fails", async () => {
-    const employeeKey = crypto.randomUUID();
-    const requestKey = crypto.randomUUID();
+  const idempotency = await db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name='idempotency_keys'"
+  ).first();
+  assert.ok(idempotency?.sql);
+  assert.match(idempotency.sql, /UNIQUE\\(actor_user_id, idempotency_key\\)/);
+});
 
-    await expect(env.DB.batch([
-      env.DB.prepare(
+test("rolls back earlier statements when a later statement in one D1 batch fails", async () => {
+  const employeeKey = crypto.randomUUID();
+  const requestKey = crypto.randomUUID();
+
+  await assert.rejects(db.batch([
+    db.prepare(
+      "INSERT INTO d1_batch_atomicity_probe(employee_key,request_key,marker) VALUES(?,?,?)"
+    ).bind(employeeKey, requestKey, "must-roll-back"),
+    db.prepare(
+      "INSERT INTO d1_batch_atomicity_probe(employee_key,request_key,marker) VALUES(?,?,?)"
+    ).bind(employeeKey, crypto.randomUUID(), "duplicate-employee")
+  ]));
+
+  const row = await db.prepare(
+    "SELECT COUNT(*) AS count FROM d1_batch_atomicity_probe WHERE employee_key=?"
+  ).bind(employeeKey).first();
+  assert.equal(row?.count, 0);
+});
+
+test("allows only one concurrent D1 batch to claim the same employee payout key", async () => {
+  const employeeKey = crypto.randomUUID();
+  const firstRequest = crypto.randomUUID();
+  const secondRequest = crypto.randomUUID();
+
+  const attempts = await Promise.allSettled([
+    db.batch([
+      db.prepare(
         "INSERT INTO d1_batch_atomicity_probe(employee_key,request_key,marker) VALUES(?,?,?)"
-      ).bind(employeeKey, requestKey, "must-roll-back"),
-      env.DB.prepare(
+      ).bind(employeeKey, firstRequest, "first")
+    ]),
+    db.batch([
+      db.prepare(
         "INSERT INTO d1_batch_atomicity_probe(employee_key,request_key,marker) VALUES(?,?,?)"
-      ).bind(employeeKey, crypto.randomUUID(), "duplicate-employee")
-    ])).rejects.toBeTruthy();
+      ).bind(employeeKey, secondRequest, "second")
+    ])
+  ]);
 
-    const row = await env.DB.prepare(
-      "SELECT COUNT(*) AS count FROM d1_batch_atomicity_probe WHERE employee_key=?"
-    ).bind(employeeKey).first();
-    expect(row?.count).toBe(0);
-  });
+  assert.equal(attempts.filter(x => x.status === "fulfilled").length, 1);
+  assert.equal(attempts.filter(x => x.status === "rejected").length, 1);
 
-  it("allows only one concurrent D1 batch to claim the same employee payout key", async () => {
-    const employeeKey = crypto.randomUUID();
-    const firstRequest = crypto.randomUUID();
-    const secondRequest = crypto.randomUUID();
-
-    const attempts = await Promise.allSettled([
-      env.DB.batch([
-        env.DB.prepare(
-          "INSERT INTO d1_batch_atomicity_probe(employee_key,request_key,marker) VALUES(?,?,?)"
-        ).bind(employeeKey, firstRequest, "first")
-      ]),
-      env.DB.batch([
-        env.DB.prepare(
-          "INSERT INTO d1_batch_atomicity_probe(employee_key,request_key,marker) VALUES(?,?,?)"
-        ).bind(employeeKey, secondRequest, "second")
-      ])
-    ]);
-
-    expect(attempts.filter(x => x.status === "fulfilled")).toHaveLength(1);
-    expect(attempts.filter(x => x.status === "rejected")).toHaveLength(1);
-
-    const row = await env.DB.prepare(
-      "SELECT COUNT(*) AS count FROM d1_batch_atomicity_probe WHERE employee_key=?"
-    ).bind(employeeKey).first();
-    expect(row?.count).toBe(1);
-  });
+  const row = await db.prepare(
+    "SELECT COUNT(*) AS count FROM d1_batch_atomicity_probe WHERE employee_key=?"
+  ).bind(employeeKey).first();
+  assert.equal(row?.count, 1);
 });
