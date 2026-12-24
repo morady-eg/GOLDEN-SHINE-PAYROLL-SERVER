@@ -154,12 +154,16 @@ expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
 UPDATE deduction_ledger SET created_at='2000-01-01 00:00:00' WHERE id='d1';
 "
 expect_fail "DEDUCTION_LEDGER_IMMUTABLE" "DELETE FROM deduction_ledger WHERE id='d1';"
-# Self-approval is rejected even for an active ops_manager.
+# Self-approval is rejected even for an active ops_manager, on an isolated period.
 sql "
+INSERT INTO payroll_periods(id,month_key,created_by_user_id) VALUES('p3','2026-03','ops');
+INSERT INTO payroll_period_employees(
+ id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version
+) VALUES('pe3','p3','emp',10000,'{}','salary-v1');
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
-) VALUES('self-approval','p1','pe1','emp','expense','expense','self-exp',100,'pending_ops','ops','self-create-0001');
+) VALUES('self-approval','p3','pe3','emp','expense','expense','self-exp',100,'pending_ops','ops','self-create-0001');
 "
 expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger
@@ -195,7 +199,6 @@ INSERT INTO deduction_ledger(
 ) VALUES('d4','p1','pe1','emp','penalty','penalty','pen-4',3000,'pending_ops','employee_user','test-request-0009');
 "
 assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe1' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "10000" "rejected reservation released; applied and pending remain counted"
-sql "UPDATE deduction_ledger SET status='cancelled',last_actor_user_id='ops',last_request_id='cancel-d4-0001',decision_reason='Duplicate test fixture',updated_at=CURRENT_TIMESTAMP WHERE id='d4';"
 
 
 expect_fail "PAYROLL_SALARY_SNAPSHOT_IMMUTABLE" "UPDATE payroll_period_employees SET base_salary_piasters=1 WHERE id='pe1';"
