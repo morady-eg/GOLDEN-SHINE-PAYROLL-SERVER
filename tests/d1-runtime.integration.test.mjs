@@ -9,11 +9,20 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const migrationsDir = path.join(root, "migrations");
 const mf = new Miniflare({
   workers: [{
-    name: "golden-shine-payroll-d1-tests",
-    modules: true,
-    script: "export default {};",
-    compatibilityDate: "2026-12-24",
-    d1Databases: { DB: "golden-shine-payroll-local-d1-tests" }
+    config: {
+      name: "golden-shine-payroll-d1-tests",
+      type: "worker",
+      compatibilityDate: "2026-12-24",
+      manifest: {
+        mainModule: "worker.js",
+        modules: {
+          "worker.js": { type: "esm", contents: "export default {};" }
+        }
+      },
+      bindings: [
+        { type: "d1", name: "DB", id: "golden-shine-payroll-local-d1-tests" }
+      ]
+    }
   }]
 });
 const db = await mf.getD1Database("DB");
