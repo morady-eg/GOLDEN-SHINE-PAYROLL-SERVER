@@ -107,7 +107,7 @@ WHEN
    FROM allocations
   )
   SELECT 1 FROM ranked
-  WHERE requested<0 OR deducted<>MIN(requested,MAX(NEW.gross_entitlement_piasters-prior_requested,0))
+  WHERE requested<0 OR deducted<>MIN(requested,MAX(NEW.base_pay_piasters-prior_requested,0))
    OR uncollected<>requested-deducted
  )
  OR lower(NEW.source_hash)<>NEW.source_hash
