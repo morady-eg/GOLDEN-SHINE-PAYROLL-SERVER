@@ -1,13 +1,47 @@
 # Golden Shine Payroll Server
 
-New backend starter: Cloudflare Workers + D1 + TypeScript.
+New backend: Cloudflare Workers + D1 + TypeScript.
 
-The existing production backend remains untouched and authoritative during development. This scaffold is not production-ready and contains no live credentials.
+The existing production backend remains untouched and authoritative during development. This repository is a development implementation, not approved for production use. It contains no live credentials.
+
+## Current modules
+- Identity: login, sessions, device approval and password changes.
+- Authorization: role ceilings and subtractive user permission overrides.
+- User administration: create/update accounts and revoke sessions.
+- Organization directory: sites, jobs, employees, direct supervisor assignment.
+- Employee directory: permission-gated reads with general-supervisor site isolation.
+
+## Migrations
+Apply in numeric order to a disposable local D1 database first:
+1. `0001_security_foundation.sql`
+2. `0002_identity_rate_limit.sql`
+3. `0003_user_permissions.sql`
+4. `0004_organization_employees.sql`
+5. `0005_organization_invariants.sql`
+6. `0006_supervisor_site_scope.sql`
+7. `0007_supervisor_employee_link.sql`
+
+Do not apply migrations to a remote or production database without separate explicit approval.
+
+## Local checks
+- `npm install`
+- `npm run typecheck`
+
+The typecheck command has been configured but has not yet been executed in this workspace. Runtime tests, migration execution, and payroll parity tests are still pending.
+
+## API outline
+- `GET /employees`, `GET /sites`, `GET /jobs`
+- `POST /admin/employees`, `POST /admin/employees/update`
+- `POST /admin/sites`, `POST /admin/sites/update`
+- `POST /admin/jobs`, `POST /admin/jobs/update`
+- `GET/POST /admin/users`, `POST /admin/users/update`
+
+All business routes must continue to enforce both permission and row/site scope on the server.
 
 ## Layout
 - docs/: architecture and security baseline
 - migrations/: local-first D1 schema
-- src/: Worker entry point
+- src/: Worker modules
 - tests/: release gates
 
-Apply migrations to a local D1 database first. Do not create or modify remote Cloudflare resources without separate approval.
+No remote Cloudflare resources have been created or changed, and no Worker has been deployed.
