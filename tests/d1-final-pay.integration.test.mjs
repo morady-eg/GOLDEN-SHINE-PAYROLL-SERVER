@@ -13,6 +13,7 @@ const mf=new Miniflare({workers:[{config:{
 const db=await mf.getD1Database("DB"),env={DB:db};
 const ops={userId:"ops-user",role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1};
 const deputy={...ops,userId:"deputy-user",role:"deputy_accounts"};
+const selfOps={...ops,userId:"self-ops-user",employeeId:"20000000-0000-4000-8000-000000000102"};
 const period="10000000-0000-4000-8000-000000000101",employee="20000000-0000-4000-8000-000000000101",pe="30000000-0000-4000-8000-000000000101";
 const calc="40000000-0000-4000-8000-000000000101",late="50000000-0000-4000-8000-000000000101";
 const employee2="20000000-0000-4000-8000-000000000102",pe2="30000000-0000-4000-8000-000000000102";
@@ -57,6 +58,7 @@ before(async()=>{
  await applyMigration("migrations/0036_manual_payroll_disbursements.sql");
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(ops.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'deputy_accounts',1,NULL)").bind(deputy.userId).run();
+ await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,?)").bind(selfOps.userId,selfOps.employeeId).run();
  await db.prepare("INSERT INTO employees VALUES(?)").bind(employee).run();
  await db.prepare("INSERT INTO employees VALUES(?)").bind(employee2).run();
  await db.prepare("INSERT INTO payroll_periods(id,month_key,status) VALUES(?,'2026-12','open')").bind(period).run();
@@ -124,7 +126,9 @@ test("manual full-pay disbursement is snapshot-derived, Ops-only, one-time and i
  assert.equal(made.status,201,JSON.stringify(made.body));
  const snapshot=made.body.snapshots[0]; assert.equal(snapshot.net_pay_piasters,10000);
  const send=(key,confirm=true)=>new Request("https://local.test/admin/payroll-periods/disbursements",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({final_pay_snapshot_id:snapshot.id,idempotency_key:key,confirm_received:confirm})});
+ const selfDenied=await result(await recordManualPayrollDisbursement(send("manual-pay-self-denied-01"),env,selfOps)); assert.equal(selfDenied.status,403); assert.equal(selfDenied.body.error,"SELF_DISBURSEMENT_FORBIDDEN");
  const noConfirm=await result(await recordManualPayrollDisbursement(send("manual-pay-no-confirm-01",false),env,ops)); assert.equal(noConfirm.status,400);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_manual_disbursements(id,final_pay_snapshot_id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,paid_at,recorded_by_user_id,request_id) VALUES(?,?,?,?,?,9999,'2026-12-24T10:00:00.000Z',?,'direct-db-invalid-amount')").bind("direct-invalid-disbursement",snapshot.id,period,pe2,employee2,ops.userId).run(),/MANUAL_DISBURSEMENT_SOURCE_ACTOR_OR_AMOUNT_INVALID/);
  const deputyDenied=await result(await recordManualPayrollDisbursement(send("manual-pay-deputy-deny-01"),env,deputy)); assert.equal(deputyDenied.status,403);
  const paid=await result(await recordManualPayrollDisbursement(send("manual-pay-confirmed-0001"),env,ops)); assert.equal(paid.status,201,JSON.stringify(paid.body)); assert.equal(paid.body.disbursement.amount_piasters,10000);
  const row=await db.prepare("SELECT * FROM payroll_manual_disbursements WHERE id=?").bind(paid.body.disbursement.id).first(); assert.equal(row.amount_piasters,10000);
