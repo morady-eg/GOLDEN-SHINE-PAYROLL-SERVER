@@ -59,18 +59,6 @@ AND NOT EXISTS(
    WHERE h2.employee_id=NEW.employee_id
     AND h2.effective_from<=date(p.month_key||'-01','+1 month','-1 day')
   )
-  AND (
-   h.effective_from<=p.month_key||'-01'
-   OR (
-    h.effective_from>p.month_key||'-01'
-    AND h.effective_from=substr(e.hired_at,1,10)
-    AND NOT EXISTS(
-     SELECT 1 FROM employee_salary_history earlier
-     WHERE earlier.employee_id=h.employee_id
-      AND earlier.effective_from<h.effective_from
-    )
-   )
-  )
   AND json_extract(NEW.salary_snapshot_json,'$.month_key')=p.month_key
   AND json_extract(NEW.salary_snapshot_json,'$.salary_history_id')=h.id
   AND json_extract(NEW.salary_snapshot_json,'$.monthly_salary_piasters')=h.monthly_salary_piasters
