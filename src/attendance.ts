@@ -28,11 +28,14 @@ function timeMinute(s:string){const [h,m]=s.split(":").map(Number);return h*60+m
 
 type ShiftRow={shift_id:string;code:string;name:string;start_time:string;end_time:string;grace_minutes:number;site_id:string;latitude:number|null;longitude:number|null;geofence_radius_m:number;timezone:string;effective_from:string;effective_to:string|null};
 async function assignmentForDate(env:Env,employeeId:string,workDate:string){
- return env.DB.prepare(`SELECT a.shift_id,a.effective_from,a.effective_to,sh.code,sh.name,sh.start_time,sh.end_time,sh.grace_minutes,
+ return env.DB.prepare(`SELECT a.shift_id,a.effective_from,a.effective_to,
+ a.shift_code_snapshot AS code,a.shift_name_snapshot AS name,
+ a.start_time_snapshot AS start_time,a.end_time_snapshot AS end_time,
+ a.grace_minutes_snapshot AS grace_minutes,
  e.site_id,s.latitude,s.longitude,s.geofence_radius_m,s.timezone
- FROM employee_shift_assignments a JOIN shifts sh ON sh.id=a.shift_id
+ FROM employee_shift_assignments a
  JOIN employees e ON e.id=a.employee_id JOIN sites s ON s.id=e.site_id
- WHERE a.employee_id=? AND sh.is_active=1 AND a.effective_from<=? AND (a.effective_to IS NULL OR a.effective_to>=?)
+ WHERE a.employee_id=? AND a.effective_from<=? AND (a.effective_to IS NULL OR a.effective_to>=?)
  ORDER BY a.effective_from DESC LIMIT 1`).bind(employeeId,workDate,workDate).first<ShiftRow>();
 }
 export async function createShift(req:Request,env:Env,actor:Session,update=false){
@@ -70,7 +73,7 @@ export async function assignShift(req:Request,env:Env,actor:Session){
  const id=uuid();
  try{
   const r=await env.DB.batch([
-   env.DB.prepare("INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=? AND employment_status='active') AND EXISTS(SELECT 1 FROM shifts WHERE id=? AND is_active=1)").bind(id,employee,shift,from,to,actor.userId,employee,shift),
+   env.DB.prepare("INSERT INTO employee_shift_assignments(id,employee_id,shift_id,effective_from,effective_to,created_by,shift_code_snapshot,shift_name_snapshot,start_time_snapshot,end_time_snapshot,grace_minutes_snapshot) SELECT ?,?,?,?,?,?,sh.code,sh.name,sh.start_time,sh.end_time,sh.grace_minutes FROM employees e JOIN shifts sh ON sh.id=? AND sh.is_active=1 WHERE e.id=? AND e.employment_status='active'").bind(id,employee,shift,from,to,actor.userId,shift,employee),
    env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"shift.assigned","employee",employee,JSON.stringify({assignment_id:id,shift_id:shift,effective_from:from,effective_to:to}),uuid())
   ]);
   if(!r[0].meta.changes)return json({error:"INVALID_EMPLOYEE_OR_SHIFT"},400);
