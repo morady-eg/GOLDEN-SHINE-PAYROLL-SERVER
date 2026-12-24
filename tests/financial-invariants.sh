@@ -468,7 +468,7 @@ expect_fail_any "INSERT OR REPLACE INTO deduction_ledger(id,payroll_period_id,pa
 assert_eq "SELECT status FROM deduction_ledger WHERE id='d-admin-outside-cap';" "approved" "REPLACE cannot reset an approved deduction"
 
 
-expect_fail "PAYROLL_SNAPSHOT_OPS_REQUEST_OR_OPEN_PERIOD_REQUIRED" "
+expect_fail "PAYROLL_SNAPSHOT_IMMUTABLE" "
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('bad-snapshot','p1','emp',999999,'{}','forged','employee_user','snapshot-bad-0001');
