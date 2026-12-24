@@ -39,7 +39,7 @@ after(async () => { await mf.dispose(); });
 
 test("actual payout endpoint records snapshot amount and exactly one audit event", async () => {
   const r=await result(await recordManualPayrollDisbursement(req(sid,"manual-pay-req-0001"),env,actor(1,"ops_manager")));
-  assert.equal(r.status,201); assert.equal(r.body.disbursement.amount_piasters,11986);
+  assert.equal(r.status,201,JSON.stringify(r.body)); assert.equal(r.body.disbursement.amount_piasters,11986);
   const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.manual_disbursement.recorded' AND target_id=?").bind(r.body.disbursement.id).first();
   assert.equal(audit.n,1);
 });
@@ -50,7 +50,10 @@ test("same idempotency key replays the original response without a second payout
   const c=await db.prepare("SELECT COUNT(*) AS n FROM payroll_manual_disbursements WHERE final_pay_snapshot_id=?").bind(sid).first();assert.equal(c.n,1);
 });
 test("idempotency key reuse with changed payload is rejected", async () => {
-  const r=await result(await recordManualPayrollDisbursement(req(sid,"manual-pay-req-0001"),env,actor(1,"ops_manager")));
+  const otherSnapshot=id(43),otherPe=id(33);
+  await db.prepare("INSERT INTO payroll_period_employees(id,employee_id,payroll_period_id) VALUES(?,?,?)").bind(otherPe,eid(2),pid).run();
+  await db.prepare("INSERT INTO payroll_final_pay_snapshots(id,payroll_period_id,payroll_period_employee_id,employee_id,net_pay_piasters) VALUES(?,?,?,?,7000)").bind(otherSnapshot,pid,otherPe,eid(2)).run();
+  const r=await result(await recordManualPayrollDisbursement(req(otherSnapshot,"manual-pay-req-0001"),env,actor(1,"ops_manager")));
   assert.equal(r.status,409);assert.equal(r.body.error,"IDEMPOTENCY_KEY_REUSED");
 });
 test("a different key and concurrent requests cannot pay one snapshot twice", async () => {
