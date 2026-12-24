@@ -12,14 +12,14 @@ A `general_supervisor` account is not attached to a work site and does not requi
   - Backfills existing active `employees.supervisor_employee_id` relationships before detaching legacy GS accounts.
   - Clears legacy GS employee links and old employee supervisor pointers only after copying the relationships.
   - Removes the same-site supervisor validation and old mandatory employee-link triggers.
-  - Adds DB guards for active GS, active employee, Ops assignment actor, Ops-only removal, one active GS per employee, and no account/employee deactivation while assignments remain active.
+  - Adds DB guards for active GS, active employee, Ops assignment actor, Ops-only removal, one active GS per employee, Ops-only assignment removal, and no GS account deactivation/role downgrade while active assignments remain. Employee termination remains allowed; historical assignment scope is retained.
   - Rebinds expense handoff, penalty creation, and extra-shift creation/confirmation database triggers to explicit assignment scope.
 - Updated `src/users.ts`: a GS account can be created with `employee_id = null`.
 - Added `src/supervisor-assignments.ts`: Ops-only assignment listing, assign, and remove endpoints. Every create/remove writes an audit event with actor, role, before/after, and request ID.
 - Updated `src/index.ts`: exposes the assignment endpoints under the Ops-only admin route gate.
 - Updated `src/employees.ts`, `src/attendance.ts`, `src/expenses.ts`, `src/weekly-rest.ts`, `src/extra-shifts.ts`, and `src/penalties.ts` to use `session.userId` / `actor.userId` and active assignment rows, without site equality predicates. Site filters narrow the assigned set; they never widen it. GS may read the site catalog but is not assigned a home site.
 - Updated `src/organization.ts`: GS accounts do not infer a home site; employee creation/update rejects the legacy `supervisor_employee_id` field and requires the new assignment endpoint.
-- Added D1 regression tests for a GS with no employee link, assignments spanning two sites, exclusion of unassigned employees, single active supervisor per employee, Ops-only assignment/removal, audit events, and immediate access removal after assignment deactivation.
+- Added D1 regression tests for a GS with no employee link, assignments spanning two sites, exclusion of unassigned employees, single active supervisor per employee, Ops-only assignment/removal, audit events, immediate access removal after assignment deactivation, and migration backfill/detachment.
 
 ## API contract added
 - `GET /admin/general-supervisor-assignments` — Ops only; lists active and inactive assignment records.
@@ -40,6 +40,7 @@ A `general_supervisor` account is not attached to a work site and does not requi
 - `src/organization.ts`
 - `tests/d1-migration-chain.integration.test.mjs`
 - `tests/gs-assignments.integration.test.mjs`
+- `tests/gs-migration-backfill.integration.test.mjs`
 - `tests/financial-invariants.sh`
 
 ## Known remaining work / release blockers
@@ -76,6 +77,8 @@ The following commits were pushed only to `review/identity-authorization-hardeni
 - `e95322d`, `67485fd`: keep site catalog readable while making site filtering a narrowing filter within GS assignments.
 - `6344c63`: stop writing legacy employee-bound supervisor links.
 - `3667660`, `e019ef9`: enforce and test one active GS per employee.
+- `ff4def2`, `12b88dd`: add legacy-assignment backfill test and include it in D1 CI.
+- `2a50122`, `09ed642`: correct financial invariant expectations for the stricter transition guard and allow normal employee termination.
 
 ## CI observations
 - Earlier CI attempts exposed and corrected a TypeScript brace error, a Miniflare test-lifecycle issue, and a financial fixture that had not been seeded with explicit assignments.
