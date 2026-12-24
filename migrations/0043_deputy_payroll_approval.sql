@@ -184,9 +184,10 @@ WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.p
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
 
 -- Complete the approval freeze: protect UPDATE and DELETE paths as well as INSERT.
-CREATE TRIGGER IF NOT EXISTS trg_approved_roster_manifest_no_insert BEFORE INSERT ON payroll_period_roster_manifests
-WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
-BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVED_IMMUTABLE'); END;
+-- A roster manifest is a one-time freeze record. Block REPLACE/reinsert even before approval.
+CREATE TRIGGER IF NOT EXISTS trg_payroll_roster_manifest_no_reinsert BEFORE INSERT ON payroll_period_roster_manifests
+WHEN EXISTS(SELECT 1 FROM payroll_period_roster_manifests WHERE payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_ROSTER_IMMUTABLE'); END;
 CREATE TRIGGER IF NOT EXISTS trg_approved_roster_manifest_no_update BEFORE UPDATE ON payroll_period_roster_manifests
 WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=OLD.payroll_period_id)
  OR EXISTS(SELECT 1 FROM payroll_period_approvals WHERE payroll_period_id=NEW.payroll_period_id)
