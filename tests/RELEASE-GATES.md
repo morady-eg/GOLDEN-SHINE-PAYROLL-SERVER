@@ -59,10 +59,10 @@
 - [ ] A supervisor account cannot be demoted/deactivated/unlinked while active employees report to it.
 - [ ] A site/job cannot be deactivated while active employees reference it.
 
-- [ ] General supervisor cannot list or search employees outside the supervisor's own site, including when direct report IDs are forged.
-- [ ] General supervisor site list contains only the supervisor's own active site.
-- [ ] API and D1 reject assigning a report to a supervisor from another site.
-- [ ] A supervisor cannot change site or become inactive while active direct reports remain assigned.
+- [ ] General supervisor can list/search only self and direct reports across all sites; forged employee/site/supervisor IDs cannot widen reporting-line scope.
+- [ ] General supervisor site list contains only active sites where their active direct reports currently work.
+- [ ] API and D1 allow cross-site assignment only to an active employee linked to an active general_supervisor account; inactive or invalid supervisors are rejected.
+- [ ] Changing a supervisor's own site does not alter reporting scope; supervisor deactivation/demotion/unlinking remains blocked while active direct reports remain assigned.
 
 - [ ] General-supervisor accounts cannot be created or changed without an active linked employee.
 - [ ] A suspended/terminated employee cannot log in, and an existing session is denied on its next request.
@@ -77,7 +77,7 @@
 - [ ] Work date and late minutes are correct around midnight, overnight shifts, grace boundaries and DST/timezone transitions.
 - [ ] One employee cannot create two attendance rows for one work date, including concurrent punches.
 - [ ] Concurrent clock-out requests apply at most once; clock-out must be after clock-in.
-- [ ] Supervisor attendance listing and review are limited to direct reports in the supervisor's active site.
+- [ ] Supervisor attendance listing and review are limited to direct reports across sites, based only on the reporting relationship.
 - [ ] GM/deputy attendance responses never expose reviewer identity.
 - [ ] Self-review is rejected; only pending_review rows can be reviewed; rejection requires a reason.
 - [ ] Review and attendance mutations write audit records atomically.
@@ -90,7 +90,7 @@
 
 ## Weekly rest workflow gates
 - [ ] Employees can request only their own future rest date.
-- [ ] General supervisors can request only for active direct reports in their own active site.
+- [ ] General supervisors can request only for active direct reports across sites, based only on the reporting relationship.
 - [ ] Non-ops roles cannot approve or reject weekly rest requests, even with forged permission overrides.
 - [ ] A rest request can be approved only once; concurrent decisions produce one result and one audit event.
 - [ ] An employee cannot have two pending/approved weekly-rest requests in the same week.
@@ -115,7 +115,7 @@
 
 - [x] Financial ledger creation and every status transition require a request correlation ID and create immutable before/after approval history (SQLite behavior test).
 - [x] Pending-ops approvals/rejections require an active ops_manager distinct from the requester (SQLite behavior test).
-- [x] Supervisor handoff/rejection requires an active general_supervisor who is the employee's direct supervisor in the same site (database trigger; dedicated positive/negative fixtures still required).
+- [x] Supervisor handoff/rejection requires an active general_supervisor who is the employee's direct supervisor, regardless of site (database trigger; dedicated positive/negative fixtures still required).
 - [ ] Audit actor visibility is masked for GM/deputy_accounts in every future financial response.
 - [ ] D1 transaction/batch atomicity and concurrent approval behavior are verified against actual local D1.
 
