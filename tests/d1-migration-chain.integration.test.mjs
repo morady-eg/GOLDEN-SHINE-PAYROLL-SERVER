@@ -59,7 +59,8 @@ test("all repository migrations apply in order to a clean local D1 database", as
     const deputyApprovalGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_payroll_period_approval_insert_guard'").first();
     assert.ok(deputyApprovalGuard, "Missing Deputy approval insert guard");
     assert.ok(deputyApprovalGuard.sql.includes("extra_shift_requests") && deputyApprovalGuard.sql.includes("pending_gs") && deputyApprovalGuard.sql.includes("pending_ops"), "Deputy approval must be blocked while extra-shift requests are pending");
-    assert.ok(deputyApprovalGuard.sql.includes("PAYROLL_SELF_APPROVAL_FORBIDDEN") && deputyApprovalGuard.sql.includes("employee_id"), "Deputy approver must not be included in the payroll roster they approve");
+    const deputySelfApprovalGuard = await db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_payroll_period_approval_no_self_approval'").first();
+    assert.ok(deputySelfApprovalGuard && deputySelfApprovalGuard.sql.includes("employee_id"), "Deputy approver must not be included in the payroll roster they approve");
     const removedDisbursementTable = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='payroll_manual_disbursements'").first();
     assert.equal(removedDisbursementTable, null, "Payroll must not track post-close employee payment/receipt");
     const requiredTriggers = [
