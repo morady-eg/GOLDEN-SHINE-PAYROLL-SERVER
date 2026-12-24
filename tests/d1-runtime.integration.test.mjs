@@ -71,3 +71,28 @@ test("actual payroll-period endpoint succeeds when its INSERT audit trigger adds
   assert.equal(closeAudit.n,1);
 });
 
+
+test("a raced idempotency-key reservation cannot close a different payroll period", async () => {
+  const periodId=id(21), key="close-race-shared-key-0001";
+  await db.prepare("INSERT INTO payroll_periods(id,month_key,status,created_by_user_id,request_id) VALUES(?, '2027-01','open',?,?)")
+    .bind(periodId,id(1),"create-period-race-fixture").run();
+
+  // Simulate another request winning the same actor/key reservation after this
+  // request's replay check but before its D1 batch starts.
+  const racingDb={
+    prepare:(...args)=>db.prepare(...args),
+    batch:async statements=>{
+      await db.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status,response_json,completed_at) VALUES(?,?,?,?,?,?,?)")
+        .bind(id(90),id(1),key,"f".repeat(64),"completed",JSON.stringify({ok:true}),"2026-12-24T00:00:00.000Z").run();
+      return db.batch(statements);
+    }
+  };
+  const response=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{
+    method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({period_id:periodId,idempotency_key:key})
+  }),{DB:racingDb},actor(1,"ops_manager")));
+  assert.equal(response.status,409);
+  assert.equal(response.body.error,"IDEMPOTENCY_KEY_REUSED");
+  const state=await db.prepare("SELECT status FROM payroll_periods WHERE id=?").bind(periodId).first();
+  assert.equal(state.status,"open","a failed idempotency reservation must never close the payroll period");
+});
