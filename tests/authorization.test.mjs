@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { effectivePermissions, adminRoutePermission } from "../src/authorization.ts";
+import { effectivePermissions, adminRoutePermission, isSelfApproval } from "../src/authorization.ts";
 
 const perms=(role)=>new Set(effectivePermissions(role,[]));
 
@@ -66,4 +66,12 @@ test("admin routes declare the exact permission they require",()=>{
  assert.equal(adminRoutePermission("POST","/admin/devices/decision"),"devices.manage");
  assert.equal(adminRoutePermission("DELETE","/admin/users"),null);
  assert.equal(adminRoutePermission("GET","/admin/unknown"),null);
+});
+
+test("self-approval guard rejects both request creators and employee beneficiaries",()=>{
+ const ops={userId:"ops-user",employeeId:"employee-ops"};
+ assert.equal(isSelfApproval(ops,"employee-other","ops-user"),true,"creator cannot decide own request");
+ assert.equal(isSelfApproval(ops,"employee-ops","supervisor-user"),true,"Ops cannot decide a request benefiting their own employee record");
+ assert.equal(isSelfApproval(ops,"employee-other","supervisor-user"),false,"Ops may decide another employee's request");
+ assert.equal(isSelfApproval({userId:"ops-user",employeeId:null},"employee-ops","supervisor-user"),false,"unlinked admin is not treated as an employee beneficiary");
 });
