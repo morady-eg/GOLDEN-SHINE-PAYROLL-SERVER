@@ -120,6 +120,12 @@ UPDATE deduction_ledger SET status='approved' WHERE id='d1';
 expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
 UPDATE deduction_ledger SET amount_piasters=1 WHERE id='d1';
 "
+expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
+UPDATE deduction_ledger SET id='renamed-d1' WHERE id='d1';
+"
+expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED" "
+UPDATE deduction_ledger SET created_at='2000-01-01 00:00:00' WHERE id='d1';
+"
 expect_fail "DEDUCTION_LEDGER_IMMUTABLE" "DELETE FROM deduction_ledger WHERE id='d1';"
 
 sql "
