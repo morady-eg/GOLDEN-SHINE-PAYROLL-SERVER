@@ -1,6 +1,6 @@
 # Financial API Contract (Design Gate)
 
-Status: partial implementation. Employee expense requests/review and penalty proposal/decision routes are enabled. Payroll calculation, period close, attendance deductions and other financial routes remain disabled.
+Status: partial implementation. Employee expense requests/review, penalty proposal/decision, payroll-period creation and selected-employee salary snapshot routes are enabled. Payroll calculation, period close, attendance deductions and other financial routes remain disabled.
 
 This contract is deliberately stricter than the current database primitives. The Worker must not expose a generic "insert deduction" endpoint until every source type has a server-owned source record and a deterministic amount calculation.
 
@@ -32,6 +32,9 @@ This contract is deliberately stricter than the current database primitives. The
 
 | Method and path | Intended access | Contract |
 |---|---|---|
+| `GET /admin/payroll-periods` | `payroll.read` for Ops/GM/deputy | **Implemented.** Lists period metadata only; no creator/closer identity is returned. |
+| `POST /admin/payroll-periods` | active `ops_manager` with `payroll.calculate` | **Implemented.** Creates an open month with a server-generated ID/request ID and an idempotency key. |
+| `POST /admin/payroll-periods/snapshots` | active `ops_manager` with `payroll.calculate` | **Implemented.** Creates snapshots for 1–50 selected employee IDs. Salary and source version are read from D1; no salary amount is accepted from the caller. Requires one effective salary source on day 1, rejects mid-month salary changes, and writes the whole batch atomically with an idempotency result. |
 | `GET /finance/periods` | `payroll.read` | List period metadata only; bounded month range and pagination. |
 | `GET /finance/periods/:period_id` | `payroll.read` | Period status and counts; no salary or actor identity unless separately authorized. |
 | `GET /finance/periods/:period_id/employees` | `payroll.read` | Immutable period-employee snapshots; response fields are role-filtered. |
@@ -96,7 +99,7 @@ Apply must not be an independent arbitrary status flip. It must be coupled to a 
 These are blockers, not optional polish:
 
 - Actual D1 integration/concurrency tests for expense and penalty routes: batch rollback, duplicate idempotency, Ops visibility, GS handoff, Ops decision atomicity and actor masking. Worker handlers and local SQLite source/state invariants exist, but live D1 behavior has not been exercised.
-- Worker snapshot producer from `employee_salary_history` that writes the verified snapshot metadata. Migration 0020 enforces the source and rejects mid-month changes. The deterministic 30-day proration/rounding rule for mid-month salary changes remains unapproved and must be specified before those months can be snapshotted.
+- Deterministic 30-day proration/rounding policy for mid-month salary changes remains unapproved. The current snapshot route deliberately refuses those months and only snapshots selected employees whose latest salary source is effective on day 1. Complete employee-roster coverage and the payroll-period close gate are not implemented.
 - Attendance-to-lateness deduction rule and integer-piastre rounding specification.
 - Carryover rules and proof that carryover reservations count against the destination month's cap.
 - Payroll calculation engine with immutable result snapshot, source/version references and parity tests.
