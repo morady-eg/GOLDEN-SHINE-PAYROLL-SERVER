@@ -16,8 +16,6 @@ CREATE TABLE IF NOT EXISTS expense_requests (
  created_by_user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
  request_id TEXT NOT NULL UNIQUE CHECK(length(trim(request_id))>=8),
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
- FOREIGN KEY(payroll_period_employee_id,employee_id)
-  REFERENCES payroll_period_employees(id,employee_id) ON UPDATE RESTRICT ON DELETE RESTRICT
 );
 
 CREATE INDEX IF NOT EXISTS idx_expense_requests_employee_created
