@@ -141,6 +141,16 @@ test("duplicate final-pay request is rejected and snapshot inputs become immutab
 test("actual close endpoint closes after complete roster final-pay coverage and replays idempotently",async()=>{
  const second=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-employee2",[employee2]),env,ops));
  assert.equal(second.status,201,JSON.stringify(second.body));
+ // A pending extra-shift request must block both the API and direct D1 approval.
+ await db.prepare("INSERT INTO extra_shift_requests(id,payroll_period_id,status) VALUES('pending-extra-shift-approval-guard',?,'pending_ops')").bind(period).run();
+ const pendingApproval=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"deputy-approval-pending-extra"})}),env,deputy));
+ assert.equal(pendingApproval.status,409,JSON.stringify(pendingApproval.body));
+ assert.equal(pendingApproval.body.error,"PAYROLL_APPROVAL_BLOCKED");
+ assert.equal(pendingApproval.body.blockers.pending_extra_shifts,1);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_approvals(id,payroll_period_id,approved_by_user_id,approved_at,approval_hash,request_id) VALUES(?,?,?,?,?,?)")
+  .bind("90000000-0000-4000-8000-000000000001",period,deputy.userId,"2026-12-24T00:00:00.000Z","a".repeat(64),"direct-pending-extra-approval").run(),
+  /PAYROLL_DEPUTY_APPROVAL_REQUIREMENTS_NOT_MET/);
+ await db.prepare("DELETE FROM extra_shift_requests WHERE id='pending-extra-shift-approval-guard'").run();
  const approved=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"deputy-approval-complete"})}),env,deputy));
  assert.equal(approved.status,201,JSON.stringify(approved.body));
  const replayApproval=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"deputy-approval-complete"})}),env,deputy));
