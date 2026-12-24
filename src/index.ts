@@ -10,6 +10,7 @@ import { createPenalty, listPenalties, decidePenalty, listPenaltyRules, createPe
 import { createExpense, createAdminExpense, listDeductions, decideDeduction } from "./expenses";
 import { createPayrollPeriod, listPayrollPeriods, createPayrollSnapshots, createPayrollDayCalculations, listPayrollDayCalculations } from "./payroll";
 import { createSalaryHistory } from "./salary-history";
+import { freezePayrollRoster, listPayrollRoster } from "./payroll-roster";
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
@@ -47,6 +48,8 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
    if(request.method==="POST"&&url.pathname==="/admin/employee-salaries")return await createSalaryHistory(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/payroll-periods")return await listPayrollPeriods(url,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/payroll-periods")return await createPayrollPeriod(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/roster")return await freezePayrollRoster(request,env,session);
+  if(request.method==="GET"&&url.pathname==="/admin/payroll-periods/roster")return await listPayrollRoster(url,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/snapshots")return await createPayrollSnapshots(request,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/payroll-periods/calculate")return await createPayrollDayCalculations(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/payroll-periods/calculations")return await listPayrollDayCalculations(url,env,session);
