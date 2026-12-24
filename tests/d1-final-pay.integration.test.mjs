@@ -5,6 +5,7 @@ import { Miniflare } from "miniflare";
 import { createPayrollFinalPaySnapshots } from "../src/payroll.ts";
 import { closePayrollPeriod } from "../src/payroll-close.ts";
 import { approvePayrollPeriod } from "../src/payroll-approval.ts";
+import { getMyPayroll } from "../src/self-payroll.ts";
 
 const mf=new Miniflare({workers:[{config:{
  name:"final-pay-d1-integration",compatibilityDate:"2026-12-24",
@@ -156,6 +157,16 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  assert.equal(replay.body.request_id,closed.body.request_id);
  const differentKey=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-different-key"})}),env,ops));
  assert.equal(differentKey.status,409);
+ const selfPayslip=await result(await getMyPayroll(new URL("https://local.test/me/payroll?month_key=2026-12"),env,employeeSession));
+ assert.equal(selfPayslip.status,200,JSON.stringify(selfPayslip.body));
+ assert.equal(selfPayslip.body.payroll.length,1);
+ assert.equal(selfPayslip.body.payroll[0].net_pay_piasters,"500");
+ assert.equal(selfPayslip.body.payroll[0].status,"closed");
+ assert.equal("source_snapshot" in selfPayslip.body.payroll[0],false);
+ const otherEmployee=await result(await getMyPayroll(new URL("https://local.test/me/payroll?month_key=2026-12"),env,{...employeeSession,employeeId:employee2}));
+ assert.equal(otherEmployee.status,404);
+ const adminView=await result(await getMyPayroll(new URL("https://local.test/me/payroll"),env,ops));
+ assert.equal(adminView.status,403);
 });
 
 test("closed payroll period rejects direct D1 writes, updates, deletes, and reopening",async()=>{
