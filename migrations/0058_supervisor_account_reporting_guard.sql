@@ -3,6 +3,7 @@
 
 PRAGMA foreign_keys = ON;
 
+DROP TRIGGER IF EXISTS trg_general_supervisor_account_guard;
 CREATE TRIGGER trg_general_supervisor_account_guard
 BEFORE UPDATE OF role,is_active,employee_id ON users
 WHEN OLD.role='general_supervisor'
