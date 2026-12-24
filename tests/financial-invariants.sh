@@ -656,6 +656,9 @@ INSERT INTO payroll_final_pay_snapshots(
  )
 ),'ops','final-pay-pe2-0001');
 "
+expect_fail "PAYROLL_DEPUTY_APPROVAL_REQUIRED" "
+UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-no-approval-0001' WHERE id='p2';
+"
 sql "
 INSERT INTO payroll_period_approvals(id,payroll_period_id,approved_by_user_id,approved_at,approval_hash,request_id)
 VALUES('approval-p2','p2','deputy',CURRENT_TIMESTAMP,lower(printf('%064d',1)),'deputy-approval-p2-0001');
