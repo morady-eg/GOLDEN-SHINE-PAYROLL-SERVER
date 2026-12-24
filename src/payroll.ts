@@ -2,7 +2,7 @@ import type { Env, Session } from "./identity";
 import { loadPermissions } from "./authorization";
 import { derivePayableDays, type AttendanceInput, type RestScheduleInput, type ShiftAssignmentInput, type WeeklyRestRequestInput } from "./payroll-days";
 import { calculateBasePayPiasters } from "./payroll-math";
-import { deriveChargeableLateMinutes } from "./payroll-lateness";
+import { deriveChargeableLateMinutes, isLatenessEligibleAttendanceStatus } from "./payroll-lateness";
 import { calculateMonthlyLatenessDeductionPiasters } from "./payroll-lateness-money";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
@@ -343,7 +343,7 @@ type ReconciliationPeriodRow={
 };
 type ReconciliationMoneyRow={amount_piasters:string};
 type ReconciliationLedgerRow={status:string;category:string;amount_piasters:string};
-type ReconciliationCalculationRow={source_snapshot_json:string};
+type ReconciliationCalculationRow={source_snapshot_json:string;source_hash:string};
 export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Promise<Response>{
  if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
  const periodId=url.searchParams.get("period_id")||"";
@@ -368,7 +368,7 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
  const [salaryRows,calculationRows,ledgerRows]=await Promise.all([
   env.DB.prepare("SELECT CAST(base_salary_piasters AS TEXT) AS amount_piasters FROM payroll_period_employees WHERE payroll_period_id=?")
    .bind(periodId).all<ReconciliationMoneyRow>(),
-  env.DB.prepare("SELECT source_snapshot_json FROM payroll_day_calculations WHERE payroll_period_id=?")
+  env.DB.prepare("SELECT source_snapshot_json,source_hash FROM payroll_day_calculations WHERE payroll_period_id=?")
    .bind(periodId).all<ReconciliationCalculationRow>(),
   env.DB.prepare("SELECT status,category,CAST(amount_piasters AS TEXT) AS amount_piasters FROM deduction_ledger WHERE payroll_period_id=?")
    .bind(periodId).all<ReconciliationLedgerRow>()
@@ -382,6 +382,7 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
  const latenessByEmployee=new Map<string,{monthlySalaryPiasters:number;chargeableMinutes:bigint}>();
  for(const row of calculationItems){
   try{
+   if(await sha256(row.source_snapshot_json)!==row.source_hash)throw new Error("source hash mismatch");
    const source=JSON.parse(row.source_snapshot_json) as {employee_id?:unknown;monthly_salary_piasters?:unknown;base_pay_piasters?:unknown;attendance?:unknown};
    if(typeof source.employee_id!=="string"||!idOk(source.employee_id)||!Number.isSafeInteger(source.monthly_salary_piasters)||Number(source.monthly_salary_piasters)<1)throw new Error("invalid salary source");
    if(!Number.isSafeInteger(source.base_pay_piasters)||Number(source.base_pay_piasters)<0)throw new Error("invalid base pay");
@@ -391,8 +392,8 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
    if(!Array.isArray(source.attendance))throw new Error("missing attendance source");
    for(const item of source.attendance){
     if(!item||typeof item!=="object")throw new Error("invalid attendance source");
-    const attendance=item as {late_minutes?:unknown;grace_minutes_snapshot?:unknown};
-    if(attendance.late_minutes===null||attendance.late_minutes===undefined)continue;
+    const attendance=item as {status?:unknown;late_minutes?:unknown;grace_minutes_snapshot?:unknown};
+    if(!isLatenessEligibleAttendanceStatus(attendance.status))continue;
     if(!Number.isSafeInteger(attendance.late_minutes)||Number(attendance.late_minutes)<0)throw new Error("invalid late minutes");
     if(!Number.isSafeInteger(attendance.grace_minutes_snapshot)||Number(attendance.grace_minutes_snapshot)<0||
        Number(attendance.grace_minutes_snapshot)>180){latenessSourceIncomplete=true;continue;}
