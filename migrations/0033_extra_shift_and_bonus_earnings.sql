@@ -97,7 +97,7 @@ CREATE TABLE extra_shift_requests (
       AND confirmation_mode='gs_manual' AND confirmed_at IS NOT NULL)
    ))
   OR
-  (source_kind='gs_on_behalf' AND created_by_role='general_supervisor' AND status='pending_ops'
+  (source_kind='gs_on_behalf' AND created_by_role='general_supervisor' AND status IN ('pending_ops','approved','rejected_ops')
    AND confirmed_by_user_id=created_by_user_id AND confirmation_mode='gs_creator_auto' AND confirmed_at IS NOT NULL)
  )
 );
