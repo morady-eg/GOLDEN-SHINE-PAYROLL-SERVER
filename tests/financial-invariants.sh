@@ -536,12 +536,6 @@ expect_fail "PAYROLL_PERIOD_IMMUTABLE" "DELETE FROM payroll_periods WHERE id='p1
 sql "
 INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id)
 VALUES('p2','2026-02','ops','period-create-p2-0001');
-expect_fail "PAYROLL_PERIOD_IMMUTABLE" "
-INSERT OR REPLACE INTO payroll_periods(id,month_key,created_by_user_id,request_id)
-SELECT 'p2-replacement',month_key,created_by_user_id,'payroll-period-replace-0001'
-FROM payroll_periods WHERE id='p2';
-"
-assert_eq "SELECT COUNT(*) FROM payroll_periods WHERE month_key='2026-02';" "1" "REPLACE cannot recreate an existing payroll month"
 INSERT INTO payroll_period_employees(
  id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id
 ) VALUES('pe2','p2','emp',12000,'{\"month_key\":\"2026-02\",\"salary_history_id\":\"salary-2\",\"monthly_salary_piasters\":12000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-2','ops','snapshot-pe2-0001');
@@ -550,6 +544,12 @@ VALUES('p2','emp','2025-12-01',NULL,'active');
 INSERT INTO payroll_period_roster_manifests(payroll_period_id,roster_frozen_at,roster_employee_count,roster_request_id,created_by_user_id)
 VALUES('p2',CURRENT_TIMESTAMP,1,'roster-freeze-p2-0001','ops');
 "
+expect_fail "PAYROLL_PERIOD_IMMUTABLE" "
+INSERT OR REPLACE INTO payroll_periods(id,month_key,created_by_user_id,request_id)
+SELECT 'p2-replacement',month_key,created_by_user_id,'payroll-period-replace-0001'
+FROM payroll_periods WHERE id='p2';
+"
+assert_eq "SELECT COUNT(*) FROM payroll_periods WHERE month_key='2026-02';" "1" "REPLACE cannot recreate an existing payroll month"
 sql "UPDATE employees SET employment_status='suspended' WHERE id='emp'; UPDATE employees SET employment_status='active' WHERE id='emp';"
 expect_fail "PAYROLL_ROSTER_EMPLOYEE_SET_FROZEN" "UPDATE employees SET employment_status='terminated',terminated_at='2026-02-28' WHERE id='emp';"
 expect_fail "PAYROLL_ROSTER_IMMUTABLE" "DELETE FROM payroll_period_roster WHERE payroll_period_id='p2' AND employee_id='emp';"
