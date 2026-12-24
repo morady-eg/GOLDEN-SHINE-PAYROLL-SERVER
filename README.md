@@ -10,7 +10,7 @@ The existing production backend remains untouched and authoritative during devel
 - User administration: create/update accounts and revoke sessions.
 - Organization directory: sites, jobs, employees, direct supervisor assignment.
 - Weekly rest requests and ops-only decisions; no payroll effect yet.
-- Financial control schema: monthly salary snapshots, integer-piastre deduction reservations, cap enforcement and irreversible period closure; no financial API is enabled yet.
+- Financial control schema: monthly salary snapshots, integer-piastre deduction reservations, cap enforcement, approval workflow and append-only audit; no financial API is enabled yet.
 - Employee directory: permission-gated reads with general-supervisor site isolation.
 
 ## Migrations
@@ -25,7 +25,7 @@ Apply in numeric order to a disposable local D1 database first:
 8. `0008_attendance_foundation.sql`
 9. `0009_weekly_rest_workflow.sql`
 10. `0010_weekly_rest_invariants.sql`
-11. `0011_financial_controls_foundation.sql`
+11. `0011_financial_controls_foundation.sql`\n12. `0012_financial_approval_audit.sql`
 
 Do not apply migrations to a remote or production database without separate explicit approval.
 
@@ -49,7 +49,7 @@ The typecheck command has been configured but has not yet been executed in this 
 All business routes must continue to enforce both permission and row/site scope on the server.
 
 ## Layout
-- docs/: architecture and security baseline
+- docs/: architecture, security baseline and financial API contract
 - migrations/: local-first D1 schema
 - src/: Worker modules
 - tests/: release gates
