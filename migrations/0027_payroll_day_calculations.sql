@@ -106,7 +106,8 @@ WHEN NOT EXISTS(
   AND l.status='processing' AND l.request_id=NEW.request_id
   AND l.lease_until_ms>CAST(strftime('%s','now') AS INTEGER)*1000
   AND NEW.request_id=l.request_id
-  AND length(NEW.source_hash)=64 AND NEW.source_hash=lower(NEW.source_hash)
+  AND NEW.base_pay_piasters=CAST((pe.base_salary_piasters*NEW.payable_days+15)/30 AS INTEGER)
+  AND NEW.source_hash=lower(NEW.source_hash) AND length(NEW.source_hash)=64 AND NEW.source_hash=lower(NEW.source_hash)
   AND NEW.source_hash NOT GLOB '*[^0-9a-f]*'
 )
 BEGIN SELECT RAISE(ABORT,'PAYROLL_DAY_CALCULATION_SOURCE_OR_LOCK_INVALID'); END;
@@ -143,8 +144,9 @@ CREATE TRIGGER IF NOT EXISTS trg_attendance_update_after_payroll_lock
 BEFORE UPDATE ON attendance_days
 WHEN EXISTS(SELECT 1 FROM payroll_calculation_locks l
  JOIN payroll_periods p ON p.id=l.payroll_period_id
- WHERE l.employee_id=OLD.employee_id AND OLD.work_date BETWEEN p.month_key||'-01'
-  AND date(p.month_key||'-01','+1 month','-1 day')
+ WHERE (l.employee_id=OLD.employee_id OR l.employee_id=NEW.employee_id)
+  AND (OLD.work_date BETWEEN p.month_key||'-01' AND date(p.month_key||'-01','+1 month','-1 day')
+   OR NEW.work_date BETWEEN p.month_key||'-01' AND date(p.month_key||'-01','+1 month','-1 day'))
   AND (l.status='completed' OR (l.status='processing' AND l.lease_until_ms>CAST(strftime('%s','now') AS INTEGER)*1000)))
 BEGIN SELECT RAISE(ABORT,'PAYROLL_CALCULATION_SOURCE_FROZEN'); END;
 CREATE TRIGGER IF NOT EXISTS trg_attendance_delete_after_payroll_lock
@@ -168,8 +170,9 @@ CREATE TRIGGER IF NOT EXISTS trg_weekly_rest_update_after_payroll_lock
 BEFORE UPDATE ON weekly_rest_requests
 WHEN EXISTS(SELECT 1 FROM payroll_calculation_locks l
  JOIN payroll_periods p ON p.id=l.payroll_period_id
- WHERE l.employee_id=OLD.employee_id AND OLD.rest_date BETWEEN p.month_key||'-01'
-  AND date(p.month_key||'-01','+1 month','-1 day')
+ WHERE (l.employee_id=OLD.employee_id OR l.employee_id=NEW.employee_id)
+  AND (OLD.rest_date BETWEEN p.month_key||'-01' AND date(p.month_key||'-01','+1 month','-1 day')
+   OR NEW.rest_date BETWEEN p.month_key||'-01' AND date(p.month_key||'-01','+1 month','-1 day'))
   AND (l.status='completed' OR (l.status='processing' AND l.lease_until_ms>CAST(strftime('%s','now') AS INTEGER)*1000)))
 BEGIN SELECT RAISE(ABORT,'PAYROLL_CALCULATION_SOURCE_FROZEN'); END;
 CREATE TRIGGER IF NOT EXISTS trg_weekly_rest_delete_after_payroll_lock
