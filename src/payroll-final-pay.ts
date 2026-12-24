@@ -30,10 +30,12 @@ function piastres(value: string | number | bigint): bigint {
  */
 export function calculateFinalPay(input: {
   base_pay_piasters: string | number | bigint;
+  deduction_limit_piasters: string | number | bigint;
   earnings: FinalPayEarningInput[];
   deductions: FinalPayDeductionInput[];
 }) {
   const base = piastres(input.base_pay_piasters);
+  const deductionLimit = piastres(input.deduction_limit_piasters);
   const earnings = input.earnings.map(item => ({
     ...item,
     amount: piastres(item.amount_piasters),
@@ -64,7 +66,7 @@ export function calculateFinalPay(input: {
     (a.created_at || "").localeCompare(b.created_at || "") ||
     a.id.localeCompare(b.id)
   );
-  let remainingDeductionCapacity = base;
+  let remainingDeductionCapacity = deductionLimit < gross ? deductionLimit : gross;
   let withheld = 0n;
   const allocations = deductions.map(item => {
     const deducted = item.amount < remainingDeductionCapacity ? item.amount : remainingDeductionCapacity;
@@ -84,6 +86,7 @@ export function calculateFinalPay(input: {
   const uncollectedTotal = allocations.reduce((sum, item) => sum + BigInt(item.uncollected_piasters), 0n);
   return {
     base_pay_piasters: base.toString(),
+    deduction_limit_piasters: deductionLimit.toString(),
     earnings_total_piasters: earningTotal.toString(),
     gross_entitlement_piasters: gross.toString(),
     deductions_requested_piasters: deductions.reduce((sum, item) => sum + item.amount, 0n).toString(),
