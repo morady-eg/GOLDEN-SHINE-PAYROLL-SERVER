@@ -580,23 +580,29 @@ expect_fail "ATTENDANCE_REVIEW_IMMUTABLE" "UPDATE attendance_days SET reviewed_b
 expect_fail "ATTENDANCE_REVIEW_IMMUTABLE" "DELETE FROM attendance_days WHERE id='reviewed-att';"
 expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='cap_employee_user',last_request_id='self-beneficiary-deduction-0001',decision_reason='Ops self beneficiary test',updated_at=CURRENT_TIMESTAMP WHERE id='penalty-v2-ledger';"
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-late-cap-0002',decision_reason='Ops rejected test request',updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
-sql "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status) VALUES('self-rest','cap_emp','2026-12-28','2026-12-28','sup_user','general_supervisor','pending_ops');"
-expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE weekly_rest_requests SET status='approved',decided_by_user_id='cap_employee_user',decided_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id='self-rest';"
+sql "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,request_id) VALUES('self-rest','cap_emp','2026-12-28','2026-12-28','sup_user','general_supervisor','pending_ops','self-rest-create-0001');"
+expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE weekly_rest_requests SET status='approved',decided_by_user_id='cap_employee_user',decided_at=CURRENT_TIMESTAMP,updated_at='2099-01-01T00:00:00.000Z',decision_request_id='self-rest-decision-0001' WHERE id='self-rest';"
 # Weekly-rest requests keep their identity from creation and become immutable after Ops decides.
-sql "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status) VALUES('immutable-rest','emp','2026-12-29','2026-12-28','employee_user','employee','pending_ops');"
+sql "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,request_id) VALUES('immutable-rest','emp','2026-12-29','2026-12-28','employee_user','employee','pending_ops','immutable-rest-create-0001');"
+expect_fail "WEEKLY_REST_PENDING_METADATA_IMMUTABLE" "UPDATE weekly_rest_requests SET decision_reason='forged while pending' WHERE id='immutable-rest';"
+expect_fail "WEEKLY_REST_PENDING_METADATA_IMMUTABLE" "UPDATE weekly_rest_requests SET updated_at='2099-01-01T00:00:00.000Z' WHERE id='immutable-rest';"
+expect_fail "WEEKLY_REST_REQUEST_METADATA_INVALID" "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,decision_reason,request_id) VALUES('forged-rest-reason','emp','2026-12-30','2026-12-28','employee_user','employee','pending_ops','fake decision','forged-rest-create-0001');"
+sql "INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,request_id) VALUES('bad-rest-reject','emp','2026-12-31','2026-12-28','employee_user','employee','pending_ops','bad-rest-create-0001');"
+expect_fail "WEEKLY_REST_DECISION_METADATA_INVALID" "UPDATE weekly_rest_requests SET status='rejected',decision_reason=NULL,decided_by_user_id='ops',decided_at=CURRENT_TIMESTAMP,updated_at='2099-01-01T00:00:00.000Z',decision_request_id='bad-rest-decision-0001' WHERE id='bad-rest-reject';"
 expect_fail "WEEKLY_REST_REQUEST_IDENTITY_IMMUTABLE" "UPDATE weekly_rest_requests SET employee_id='cap_emp' WHERE id='immutable-rest';"
-sql "UPDATE weekly_rest_requests SET status='approved',decided_by_user_id='ops',decided_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id='immutable-rest';"
+sql "UPDATE weekly_rest_requests SET status='approved',decided_by_user_id='ops',decided_at=CURRENT_TIMESTAMP,updated_at='2099-01-01T00:00:00.000Z',decision_request_id='immutable-rest-decision-0001' WHERE id='immutable-rest';"
 expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "UPDATE weekly_rest_requests SET rest_date='2026-12-30' WHERE id='immutable-rest';"
 expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "UPDATE weekly_rest_requests SET decision_reason='rewritten after approval' WHERE id='immutable-rest';"
 expect_fail "WEEKLY_REST_REQUEST_IMMUTABLE" "DELETE FROM weekly_rest_requests WHERE id='immutable-rest';"
+assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='weekly_rest' AND target_id='immutable-rest';" "2" "weekly rest request and Ops decision are audited by D1 triggers"
 sql "INSERT INTO devices(id,user_id,device_fingerprint_hash,status) VALUES('self-device','cap_employee_user',lower(hex(randomblob(32))),'pending');"
 expect_fail "SELF_APPROVAL_FORBIDDEN" "UPDATE devices SET status='approved',approved_by='cap_employee_user',approved_at=CURRENT_TIMESTAMP WHERE id='self-device';"
 sql "UPDATE users SET role='employee' WHERE id='cap_employee_user';"
 expect_fail "PAYROLL_LATENESS_RESERVATION_IMMUTABLE" "UPDATE payroll_lateness_reservations SET amount_piasters=0 WHERE id='late-res-pe2';"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_lateness_reservations' AND target_id='late-res-pe2';" "1" "lateness reservation is audited"
 expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "
-INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status)
-VALUES('rest-after-calc','emp','2026-02-11','2026-02-09','employee_user','employee','pending_ops');
+INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,request_id)
+VALUES('rest-after-calc','emp','2026-02-11','2026-02-09','employee_user','employee','pending_ops','rest-after-calc-create-0001');
 "
 expect_fail "SHIFT_ASSIGNMENT_CLOSURE_INVALID_OR_FROZEN" "
 INSERT INTO employee_shift_assignment_closures(assignment_id,employee_id,effective_to,created_by_user_id,request_id)
