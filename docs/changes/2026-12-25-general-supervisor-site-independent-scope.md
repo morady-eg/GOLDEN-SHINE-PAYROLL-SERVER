@@ -88,6 +88,7 @@ The following commits were pushed only to `review/identity-authorization-hardeni
 - `e6f0d9b`: use an explicit TypeScript import extension so the user-creation API can be imported in the D1 integration test.
 - `ec39383`, `411d793`, `c3e7d11`: clarify and test the employee directory assignment-only scope, site filtering as a narrowing filter, and Node-resolvable module imports.
 - `a34e6cf`, `cdc940a`, `01318a0`: rebind weekly-rest database authorization to the new assignment table and test assigned/unassigned employee requests.
+- `261d8fe`: update the architecture guide to remove the former same-site/direct-employee supervisor model.
 
 ## CI observations
 - Earlier CI attempts exposed and corrected a TypeScript brace error, a Miniflare test-lifecycle issue, and a financial fixture that had not been seeded with explicit assignments.
