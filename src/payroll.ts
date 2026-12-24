@@ -326,7 +326,8 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
     .bind(JSON.stringify(response),completedAt,actor.userId,key,requestHash)
   ];
   const results=await env.DB.batch(statements);
-  if(results.some(x=>x.meta.changes!==1))throw new Error("PAYROLL_CALCULATION_COMMIT_CONFLICT");
+  // Audit triggers may increase D1's reported change count; only zero means a missed statement.
+  if(results.some(x=>x.meta.changes<1))throw new Error("PAYROLL_CALCULATION_COMMIT_CONFLICT");
   return json(response,201);
  }catch{
   await release();
@@ -603,7 +604,8 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
     .bind(JSON.stringify(response),createdAt,actor.userId,key,requestHash)
   ];
   const results=await env.DB.batch(statements);
-  if(results.some(x=>x.meta.changes!==1))return json({error:"PAYROLL_FINAL_PAY_COMMIT_CONFLICT"},409);
+  // Final-pay INSERTs fire audit triggers; a valid statement may report more than one change.
+  if(results.some(x=>x.meta.changes<1))return json({error:"PAYROLL_FINAL_PAY_COMMIT_CONFLICT"},409);
   return json(response,201);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
@@ -646,7 +648,7 @@ export async function recordManualPayrollDisbursement(req:Request,env:Env,actor:
   // D1 batch is atomic: any failed INSERT/UPDATE rejects the whole batch.
   // Do not require meta.changes === 1 here: the disbursement INSERT fires an
   // audit trigger, and D1 may include trigger effects in the reported change count.
-  await env.DB.batch([
+  const results=await env.DB.batch([
    env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')")
     .bind(uuid(),actor.userId,key,requestHash),
    env.DB.prepare(`INSERT INTO payroll_manual_disbursements(
@@ -657,6 +659,7 @@ export async function recordManualPayrollDisbursement(req:Request,env:Env,actor:
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
     .bind(JSON.stringify(response),paidAt,actor.userId,key,requestHash)
   ]);
+  if(results.some(x=>x.meta.changes<1))return json({error:"PAYROLL_DISBURSEMENT_COMMIT_CONFLICT"},409);
   return json(response,201);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
