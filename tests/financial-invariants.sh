@@ -1032,6 +1032,11 @@ expect_fail "EXPENSE_SOURCE_IMMUTABLE" "
 INSERT OR REPLACE INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id)
 VALUES('exp-1','pe-cap','cap_emp',1,'replace source','ops','expense-replace-0001');
 "
+expect_fail "EXPENSE_ORIGIN_ROLE_IMMUTABLE" "
+INSERT OR REPLACE INTO expense_request_origin_roles(expense_request_id,created_by_role)
+VALUES('exp-1','ops_manager');
+"
+assert_eq "SELECT created_by_role FROM expense_request_origin_roles WHERE expense_request_id='exp-1';" "employee" "REPLACE cannot change immutable expense creator role snapshot"
 expect_fail "PENALTY_RULE_IMMUTABLE" "
 INSERT OR REPLACE INTO penalty_rules(id,rule_code,version,label,amount_piasters,effective_from,created_by_user_id,request_id)
 VALUES('rule-1','RULE-1',1,'Replace rule',1,'2026-01-01','ops','rule-replace-0001');
