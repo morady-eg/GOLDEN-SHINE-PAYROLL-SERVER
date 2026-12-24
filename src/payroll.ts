@@ -396,7 +396,7 @@ export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Pr
      if(lateness.reason==="LEGACY_LATENESS_AMBIGUOUS"){latenessSourceAmbiguous=true;continue;}
      throw new Error("invalid lateness source");
     }
-    totalLateMinutes+=BigInt(lateness.actual_late_minutes);
+    if(lateness.actual_late_minutes!==null)totalLateMinutes+=BigInt(lateness.actual_late_minutes);
     chargeableLateMinutes+=BigInt(lateness.chargeable_late_minutes);
     if(lateness.chargeable_late_minutes>0)lateAttendanceDays++;
    }
