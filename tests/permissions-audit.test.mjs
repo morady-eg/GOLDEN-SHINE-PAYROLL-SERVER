@@ -11,7 +11,7 @@ const req=(body)=>new Request("https://local.test/admin/permissions/override",{m
 
 function permissionEnv({targetRole="deputy_accounts",overrides=[],denyManage=false}={}){
  const batches=[];
- const DB={prepare(sql){return {params:[],bind(...params){this.params=params;return this;},
+ const DB={prepare(sql){return {sql,params:[],bind(...params){this.params=params;return this;},
   async first(){
    if(sql.startsWith("SELECT request_hash,status,response_json FROM idempotency_keys"))return null;
    if(sql.startsWith("SELECT id,role,is_active FROM users"))return {id:deputyId,role:targetRole,is_active:1};
