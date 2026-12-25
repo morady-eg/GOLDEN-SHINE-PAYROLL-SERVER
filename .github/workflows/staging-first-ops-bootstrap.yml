@@ -27,26 +27,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Check out the reviewed Staging bootstrap source
+      - name: Check out the Staging bootstrap source from the dispatched ref
         uses: actions/checkout@v4
-        with:
-          repository: morady-eg/GOLDEN-SHINE-PAYROLL-SERVER
-          ref: 0ee6c15bcd44264a3c51a060c9973057bba18d8b
-          path: staging-source
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Install the pinned Wrangler CLI (repository has no lockfile)
-        run: npm install --prefix staging-source --no-save --package-lock=false --ignore-scripts --no-audit --no-fund wrangler@4.177.0
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund wrangler@4.177.0
 
       - name: Run the explicitly selected Staging-only bootstrap action
-        working-directory: staging-source
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "6f2a11d2706611a79a1af1d63f9de34e"
           STAGING_FIRST_OPS_PASSWORD: ${{ secrets.STAGING_FIRST_OPS_PASSWORD }}
+          STAGING_D1_DATABASE_NAME: "golden-shine-payroll-staging-20261225"
+          STAGING_D1_DATABASE_ID: "e4e78bf4-9ff5-420c-accf-6a31a521c9bd"
           BOOTSTRAP_MODE: ${{ inputs.mode }}
           BOOTSTRAP_USERNAME: ${{ inputs.username }}
         run: node scripts/bootstrap-first-staging-ops-actions.mjs
