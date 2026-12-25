@@ -135,6 +135,15 @@ test("duplicate final-pay request is rejected and snapshot inputs become immutab
 test("actual close endpoint closes after complete roster final-pay coverage and replays idempotently",async()=>{
  const second=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-employee2",[employee2]),env,ops));
  assert.equal(second.status,201,JSON.stringify(second.body));
+ const selfApproval=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"ops-self-approve-final-pay-0001"})}),env,ops));
+ assert.equal(selfApproval.status,403);
+ assert.equal(selfApproval.body.error,"PAYROLL_SELF_APPROVAL_FORBIDDEN");
+ await assert.rejects(()=>db.prepare(`INSERT INTO payroll_period_approvals(
+  id,payroll_period_id,approved_by_user_id,snapshot_hash,employee_count,gross_total_piasters,
+  deductions_withheld_total_piasters,deductions_uncollected_total_piasters,net_total_piasters,reconciliation_json,request_id
+ ) VALUES('ops-self-approval',? ,? ,?,2,'20500','10500','2500','10000',?,'ops-self-approval-db-0001')`)
+  .bind(period,ops.userId,"a".repeat(64),JSON.stringify({final_net_pay_ready:true,final_net_pay_blockers:[]})).run(),
+  /PAYROLL_DEPUTY_APPROVAL_PREREQUISITES_INVALID/);
  const approval=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"deputy-approve-final-pay-0001"})}),env,deputy));
  assert.equal(approval.status,201,JSON.stringify(approval.body));
  assert.equal(approval.body.approved,true);
