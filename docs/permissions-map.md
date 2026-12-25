@@ -4,38 +4,39 @@
 `tests/permission-map.test.mjs` بيفشل لو الملف والكود اختلفوا، أو لو مفتاح في القايمة مش بيحرس أي
 حاجة، أو لو حارس صلاحية جنبه فحص دور مكتوب بالإيد.
 
-- المفاتيح في القايمة: **51**
-- مفاتيح ليها حارس واحد على الأقل: **51**
+- المفاتيح في القايمة: **52**
+- مفاتيح ليها حارس واحد على الأقل: **52**
 - مفاتيح من غير أي حارس: **0**
-- حراسات جنبها فحص دور: **2** — createExpense (expenses.ts:30), createExtraShiftRequest (extra-shifts.ts:44)
+- حراسات جنبها فحص دور: **2** — createExpense (expenses.ts:30), createExtraShiftRequest (extra-shifts.ts:45)
 
 | المفتاح | المنح | المسارات اللي بيسألوا عنه |
 | --- | --- | --- |
 | `app.releases` | محجوز | createAppRelease (app-releases.ts:83)<br>listAppReleases (app-releases.ts:100)<br>updateAppRelease (app-releases.ts:108) |
-| `attendance.edit` | قابل للمنح | getAttendanceGrace (attendance.ts:89)<br>setAttendanceGrace (attendance.ts:108)<br>editAttendance (attendance.ts:321)<br>manualAttendance (attendance.ts:396)<br>requestEmployeeChange (employee-changes.ts:65) |
+| `attendance.edit` | قابل للمنح | getAttendanceGrace (attendance.ts:89)<br>setAttendanceGrace (attendance.ts:108)<br>editAttendance (attendance.ts:321)<br>manualAttendance (attendance.ts:396)<br>requestEmployeeChange (employee-changes.ts:66) |
 | `attendance.punch` | قابل للمنح | punch (attendance.ts:196) |
-| `attendance.read` | قابل للمنح | listShifts (attendance.ts:146)<br>teamAttendance (attendance.ts:264)<br>getDashboard (dashboard.ts:12)<br>listEmployeeChanges (employee-changes.ts:101)<br>getLatenessSettings (lateness-settings.ts:93)<br>attendanceReport (reports.ts:17) |
+| `attendance.read` | قابل للمنح | listShifts (attendance.ts:146)<br>teamAttendance (attendance.ts:264)<br>getDashboard (dashboard.ts:12)<br>listEmployeeChanges (employee-changes.ts:102)<br>getLatenessSettings (lateness-settings.ts:93)<br>attendanceReport (reports.ts:17) |
 | `attendance.review` | قابل للمنح | reviewAttendance (attendance.ts:276)<br>reviewAttendance (attendance.ts:290) |
 | `attendance.review.override` | محجوز | editAttendance (attendance.ts:333) |
 | `attendance.rules` | محجوز | saveLatenessSettings (lateness-settings.ts:117) |
 | `audit.identity.read` | محجوز | listAuditEvents (audit.ts:37) |
 | `audit.read` | قابل للمنح | listAuditEvents (audit.ts:12) |
-| `bonuses.manage` | قابل للمنح | createBonusAward (extra-shifts.ts:159) |
-| `bonuses.read` | قابل للمنح | listBonusAwards (extra-shifts.ts:200) |
+| `bonuses.manage` | قابل للمنح | createBonusAward (extra-shifts.ts:175) |
+| `bonuses.read` | قابل للمنح | listBonusAwards (extra-shifts.ts:216) |
 | `devices.manage` | قابل للمنح | listDevices (identity.ts:142)<br>decideDevice (identity.ts:147) |
 | `employees.delete` | محجوز | deleteEmployee (organization.ts:175) |
-| `employees.manage` | محجوز | listEmployeeChanges (employee-changes.ts:118)<br>saveJob (organization.ts:82)<br>saveEmployee (organization.ts:102)<br>adminPhoto (photos.ts:111) |
+| `employees.manage` | محجوز | listEmployeeChanges (employee-changes.ts:119)<br>saveJob (organization.ts:82)<br>saveEmployee (organization.ts:102)<br>adminPhoto (photos.ts:111) |
 | `employees.read` | قابل للمنح | listEmployees (employees.ts:30)<br>listJobs (organization.ts:55)<br>getEmployee (organization.ts:147) |
 | `employees.salary.read` | محجوز | getEmployeeSalaryHistory (organization.ts:164) |
 | `expenses.admin` | محجوز | createAdminExpense (expenses.ts:135) |
 | `expenses.decide` | قابل للمنح | createPayrollFinalPaySnapshots (payroll.ts:577) |
 | `expenses.read` | قابل للمنح | listDeductions (expenses.ts:63) |
 | `expenses.review` | قابل للمنح | listDeductions (expenses.ts:62)<br>decideDeduction (expenses.ts:110) |
-| `extra_shifts.confirm` | قابل للمنح | createExtraShiftRequest (extra-shifts.ts:44)<br>confirmExtraShiftRequest (extra-shifts.ts:81) |
-| `extra_shifts.manage` | قابل للمنح | decideExtraShiftRequest (extra-shifts.ts:98)<br>createExtraShiftCatalog (extra-shifts.ts:119)<br>addExtraShiftPrice (extra-shifts.ts:140) |
-| `extra_shifts.read` | قابل للمنح | listExtraShiftRequests (extra-shifts.ts:181)<br>listExtraShiftCatalog (extra-shifts.ts:216) |
-| `extra_shifts.request` | قابل للمنح | createExtraShiftRequest (extra-shifts.ts:44) |
+| `extra_shifts.confirm` | قابل للمنح | createExtraShiftRequest (extra-shifts.ts:45)<br>confirmExtraShiftRequest (extra-shifts.ts:82) |
+| `extra_shifts.manage` | قابل للمنح | decideExtraShiftRequest (extra-shifts.ts:114)<br>createExtraShiftCatalog (extra-shifts.ts:135)<br>addExtraShiftPrice (extra-shifts.ts:156) |
+| `extra_shifts.read` | قابل للمنح | listExtraShiftRequests (extra-shifts.ts:197)<br>listExtraShiftCatalog (extra-shifts.ts:232) |
+| `extra_shifts.request` | قابل للمنح | createExtraShiftRequest (extra-shifts.ts:45) |
 | `final.attendance` | قابل للمنح | (module) (employee-changes.ts:33) |
+| `final.extra_shifts` | قابل للمنح | (module) (employee-changes.ts:34) |
 | `final.leave` | قابل للمنح | (module) (employee-changes.ts:32) |
 | `final.site_move` | قابل للمنح | (module) (employee-changes.ts:31) |
 | `final.worktime` | قابل للمنح | (module) (employee-changes.ts:30) |
@@ -50,8 +51,8 @@
 | `penalties.decide` | قابل للمنح | createPayrollFinalPaySnapshots (payroll.ts:579)<br>decidePenalty (penalties.ts:105) |
 | `penalties.manage` | قابل للمنح | createPenaltyRule (penalties.ts:135) |
 | `penalties.read` | قابل للمنح | listDeductions (expenses.ts:68)<br>listPenalties (penalties.ts:78)<br>listPenaltyRules (penalties.ts:126) |
-| `permissions.manage` | محجوز | saveFinalApprovalSetting (employee-changes.ts:50)<br>setUserPermissionOverride (permissions.ts:48) |
-| `permissions.read` | قابل للمنح | listFinalApprovalSettings (employee-changes.ts:43)<br>listPermissionCatalog (permissions.ts:30)<br>listUserPermissions (permissions.ts:35) |
+| `permissions.manage` | محجوز | saveFinalApprovalSetting (employee-changes.ts:51)<br>setUserPermissionOverride (permissions.ts:48) |
+| `permissions.read` | قابل للمنح | listFinalApprovalSettings (employee-changes.ts:44)<br>listPermissionCatalog (permissions.ts:30)<br>listUserPermissions (permissions.ts:35) |
 | `requests.add` | قابل للمنح | createExpense (expenses.ts:30)<br>requestWeeklyRest (weekly-rest.ts:17) |
 | `self.attendance.read` | قابل للمنح | myAttendance (attendance.ts:258) |
 | `self.payroll.read` | قابل للمنح | listDeductions (expenses.ts:60)<br>listDeductions (expenses.ts:65) |

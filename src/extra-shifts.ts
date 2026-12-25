@@ -1,6 +1,7 @@
 import { MAX_BODY_BYTES } from "./api.ts";
 import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
+import { finalApprovalAllowed } from "./employee-changes.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -82,7 +83,22 @@ export async function confirmExtraShiftRequest(req:Request,env:Env,actor:Session
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.request_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["confirm","reject"].includes(String(decision))||reason.length>500||(decision==="reject"&&reason.length<3))return json({error:"INVALID_REQUEST"},400);
- const status=decision==="confirm"?"pending_ops":"rejected_gs",at=now();
+ const at=now();
+ // With the extra-shifts bypass the confirm is the decision: the current catalogue price is attached
+ // and the request is approved here, exactly as ops would have done it.
+ if(decision==="confirm"&&await finalApprovalAllowed(env,actor,"extra_shifts")){
+  const price=await env.DB.prepare("SELECT ep.id,ep.price_piasters FROM extra_shift_prices ep JOIN extra_shift_requests r ON r.catalog_id=ep.catalog_id WHERE r.id=? AND ep.effective_from<=? ORDER BY ep.effective_from DESC LIMIT 1").bind(id,cairoToday()).first<{id:string;price_piasters:number}>();
+  if(!price)return json({error:"EXTRA_SHIFT_PRICE_NOT_CONFIGURED"},409);
+  const approved=await env.DB.prepare(`UPDATE extra_shift_requests SET status='approved',confirmed_by_user_id=?,confirmation_mode='gs_manual',
+   confirmed_at=?,decided_by_user_id=?,decided_at=?,price_version_id=?,amount_piasters=?
+   WHERE id=? AND status='pending_gs' AND created_by_user_id<>? AND EXISTS(
+    SELECT 1 FROM general_supervisor_assignments gsa
+     WHERE gsa.employee_id=extra_shift_requests.employee_id AND gsa.supervisor_user_id=? AND gsa.is_active=1)`)
+   .bind(actor.userId,at,actor.userId,at,price.id,price.price_piasters,id,actor.userId,actor.userId).run();
+  if(!approved.meta.changes)return json({error:"EXTRA_SHIFT_NOT_FOUND_OR_NOT_IN_SCOPE_OR_ALREADY_DECIDED"},409);
+  return json({ok:true,request_id:id,status:"approved",amount_piasters:price.price_piasters,final:true});
+ }
+ const status=decision==="confirm"?"pending_ops":"rejected_gs";
  try{
   const r=await env.DB.prepare(`UPDATE extra_shift_requests SET status=?,confirmed_by_user_id=?,confirmation_mode='gs_manual',
    confirmed_at=?,decision_reason=? WHERE id=? AND status='pending_gs' AND EXISTS(
