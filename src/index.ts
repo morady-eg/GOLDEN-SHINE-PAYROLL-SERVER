@@ -88,9 +88,9 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="POST"&&url.pathname==="/admin/jobs/update")return await saveJob(request,env,session,true);
   if(request.method==="POST"&&url.pathname==="/admin/employees")return await saveEmployee(request,env,session,false);
   if(request.method==="POST"&&url.pathname==="/admin/employees/update")return await saveEmployee(request,env,session,true);
+  if(request.method==="GET"&&url.pathname==="/finance/audit")return await listAuditEvents(url,env,session);
   if(session.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
   if(request.method==="GET"&&url.pathname==="/admin/permissions/catalog")return await listPermissionCatalog(env,session);
-  if(request.method==="GET"&&url.pathname==="/finance/audit")return await listAuditEvents(url,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/users/permissions")return await listUserPermissions(url,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/permissions/override")return await setUserPermissionOverride(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/general-supervisor-assignments")return await listGeneralSupervisorAssignments(env,session);
