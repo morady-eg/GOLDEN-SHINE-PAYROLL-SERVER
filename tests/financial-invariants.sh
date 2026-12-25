@@ -582,12 +582,12 @@ UPDATE payroll_calculation_locks SET status='completed',lease_until_ms=0,updated
 WHERE payroll_period_employee_id='pe2' AND request_id='payroll-calc-pe2-0001';
 "
 expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "UPDATE attendance_days SET status='rejected' WHERE id='calc-att';"
-add_expense_source 'expense-late-cap' 'pe2' 'emp' 11987 'employee_user' 'expense-late-cap-0001'
+add_expense_source 'expense-late-cap' 'pe2' 'emp' 11973 'employee_user' 'expense-late-cap-0001'
 sql "
 INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id)
-VALUES('expense-late-cap-ledger','p2','pe2','emp','expense','expense','expense-late-cap',11987,'pending_supervisor','employee_user','expense-late-cap-0001');
+VALUES('expense-late-cap-ledger','p2','pe2','emp','expense','expense','expense-late-cap',11973,'pending_supervisor','employee_user','expense-late-cap-0001');
 "
-assert_eq "SELECT amount_piasters FROM deduction_ledger WHERE id='expense-late-cap-ledger';" "11987" "expense request may exceed base pay before final allocation"
+assert_eq "SELECT amount_piasters FROM deduction_ledger WHERE id='expense-late-cap-ledger';" "11973" "expense plus existing penalty and lateness reservations may equal, but never exceed, monthly salary"
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='forward-late-cap-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-late-cap-0002',decision_reason='Ops rejected test request',updated_at=CURRENT_TIMESTAMP WHERE id='expense-late-cap-ledger';"
 expect_fail "PAYROLL_LATENESS_RESERVATION_IMMUTABLE" "UPDATE payroll_lateness_reservations SET amount_piasters=0 WHERE id='late-res-pe2';"
