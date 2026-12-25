@@ -62,7 +62,7 @@ before(async()=>{
  await applyMigration("migrations/0038_closed_period_write_guards.sql");
  await applyMigration("migrations/0039_closed_period_insert_guards.sql");
  await applyMigration("migrations/0040_closed_period_record_immutable.sql");
- await applyMigration("migrations/0041_base_salary_deduction_cap.sql");
+ await applyMigration("migrations/0044_base_salary_deduction_cap.sql");
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(ops.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'deputy_accounts',1,NULL)").bind(deputy.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'general_supervisor',1,NULL)").bind(gs.userId).run();
