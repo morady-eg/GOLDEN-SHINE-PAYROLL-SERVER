@@ -2,12 +2,6 @@ The table above is generated from the code. This page is the part a table cannot
 means when two routes use the same word for different things, and which refusals are a database
 guard rather than a handler decision.
 
-### The `Refuses` column is a superset
-
-It lists every code the handler and the helpers it calls can answer, so a route can show a code its
-own path never produces. It never omits one: if a code is missing from a row, that route cannot
-return it.
-
 ### The two gates the router applies before any handler
 
 - `src/index.ts:82`: once a session exists and the password change is still pending, every route
@@ -53,3 +47,10 @@ response.
 Note the two different names, because they are two different routes: the attendance edit answers
 `PERIOD_NOT_OPEN` and `ALREADY_CALCULATED`, while the rest-day routes answer
 `MONTH_CALCULATED_OR_CLOSED`. Neither is a rename of the other.
+
+### The `Refuses` column is a superset
+
+It lists every code the handler and the helpers it calls can answer, so a route can show a code its
+own path never produces. It never omits one: if a code is missing from a row, that route cannot
+return it.
+
