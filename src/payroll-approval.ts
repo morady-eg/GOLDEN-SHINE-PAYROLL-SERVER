@@ -23,8 +23,8 @@ async function replay(env:Env,actor:Session,key:string,hash:string){
  const prior=await env.DB.prepare("SELECT request_hash,status,response_json FROM idempotency_keys WHERE actor_user_id=? AND idempotency_key=?").bind(actor.userId,key).first<IdempotencyRow>();
  if(!prior)return null;
  if(prior.request_hash!==hash)return json({error:"IDEMPOTENCY_KEY_REUSED"},409);
- if(prior.status!=="completed"||!prior.response_json)return json({error:"REQUEST_IN_PROGRESS"},409);
- try{return json(JSON.parse(prior.response_json));}catch{return json({error:"IDEMPOTENCY_RESULT_INVALID"},500);}
+ if(prior.status==="processing"||!prior.response_json)return json({error:"REQUEST_IN_PROGRESS"},409);
+ try{return json(JSON.parse(prior.response_json),prior.status==="failed"?409:200);}catch{return json({error:"IDEMPOTENCY_RESULT_INVALID"},500);}
 }
 
 type FinalPayRow={
@@ -158,11 +158,15 @@ export async function approvePayrollPeriod(req:Request,env:Env,actor:Session):Pr
    ) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM payroll_periods WHERE id=? AND status='open')`)
     .bind(approvalId,periodId,actor.userId,snapshotHash,snapshots.length,gross.toString(),withheld.toString(),
      uncollected.toString(),net.toString(),JSON.stringify(reconciliation),requestId,periodId),
-   env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
-    .bind(JSON.stringify(response),approvedAt,actor.userId,key,requestHash)
+   env.DB.prepare(`UPDATE idempotency_keys SET
+     status=CASE WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE id=? AND payroll_period_id=?) THEN 'completed' ELSE 'failed' END,
+     response_json=CASE WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE id=? AND payroll_period_id=?) THEN ? ELSE '{"error":"PAYROLL_APPROVAL_COMMIT_CONFLICT"}' END,
+     completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'`)
+    .bind(approvalId,periodId,approvalId,periodId,JSON.stringify(response),approvedAt,actor.userId,key,requestHash)
   ];
   const writes=await env.DB.batch(statements);
-  if(writes.some(x=>x.meta.changes<1))return json({error:"PAYROLL_APPROVAL_COMMIT_CONFLICT"},409);
+  if(writes[0].meta.changes<1||writes[2].meta.changes<1)return json({error:"PAYROLL_APPROVAL_COMMIT_CONFLICT"},409);
+  if(writes[1].meta.changes<1)return json({error:"PAYROLL_APPROVAL_COMMIT_CONFLICT"},409);
   return json(response,201);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
