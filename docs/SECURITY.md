@@ -9,6 +9,10 @@
 - Use a modern password KDF with unique salts. Never derive temporary passwords from national IDs; enforce password change.
 - Password recovery must not clear a device block. Rotate sessions after resets and security-sensitive changes.
 - Authentication rate limits fail closed.
+- Expire stale authentication rate-limit rows; retain active IP windows and do not clear IP counters on a successful username login.
+- Handle CORS preflight before authentication; allow only configured origins when an allowlist is supplied, and never enable credentialed wildcard CORS.
+- Every unhandled Worker exception must have a request-correlated diagnostic log that excludes tokens, credentials, national IDs and employee records.
+- General-supervisor self-action checks use a separate employee-identity mapping, not site association or a nullable `users.employee_id`; D1 triggers enforce the same rule as route handlers.
 - Parameterized SQL only; validate identifiers/enums; store money as integer piastres.
 - Never log credentials, tokens, national IDs or full employee records.
 - Financial approval, application, idempotency and audit must be atomic where possible; otherwise use a durable outbox/reconciliation mechanism and fail closed.
