@@ -71,7 +71,7 @@ export async function createExtraShiftRequest(req:Request,env:Env,actor:Session)
      sourceKind==="gs_on_behalf"?"gs_creator_auto":null,sourceKind==="gs_on_behalf"?at:null,requestId),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
-  if(r.some(x=>x.meta.changes!==1))return json({error:"EXTRA_SHIFT_REQUEST_CONFLICT"},409);
+  if(r.some(x=>x.meta.changes<1))return json({error:"EXTRA_SHIFT_REQUEST_CONFLICT"},409);
   return json(response,201);
  }catch{return json({error:"EXTRA_SHIFT_REQUEST_CONFLICT_OR_DUPLICATE"},409);}
 }
@@ -130,7 +130,7 @@ export async function createExtraShiftCatalog(req:Request,env:Env,actor:Session)
    env.DB.prepare("INSERT INTO extra_shift_prices(id,catalog_id,price_piasters,effective_from,created_by_user_id,request_id) VALUES(?,?,?,?,?,?)").bind(priceId,id,price,from,actor.userId,requestId),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
-  if(r.some(x=>x.meta.changes!==1))return json({error:"EXTRA_SHIFT_CATALOG_CONFLICT"},409);
+  if(r.some(x=>x.meta.changes<1))return json({error:"EXTRA_SHIFT_CATALOG_CONFLICT"},409);
   return json(response,201);
  }catch{return json({error:"EXTRA_SHIFT_CATALOG_CONFLICT"},409);}
 }
@@ -149,7 +149,7 @@ export async function addExtraShiftPrice(req:Request,env:Env,actor:Session):Prom
    env.DB.prepare("INSERT INTO extra_shift_prices(id,catalog_id,price_piasters,effective_from,created_by_user_id,request_id) VALUES(?,?,?,?,?,?)").bind(id,catalogId,price,from,actor.userId,requestId),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
-  if(r.some(x=>x.meta.changes!==1))return json({error:"EXTRA_SHIFT_PRICE_CONFLICT"},409);
+  if(r.some(x=>x.meta.changes<1))return json({error:"EXTRA_SHIFT_PRICE_CONFLICT"},409);
   return json(response,201);
  }catch{return json({error:"EXTRA_SHIFT_PRICE_CONFLICT_OR_CHRONOLOGY_INVALID"},409);}
 }
@@ -171,7 +171,7 @@ export async function createBonusAward(req:Request,env:Env,actor:Session):Promis
    env.DB.prepare("INSERT INTO bonus_awards(id,payroll_period_id,payroll_period_employee_id,employee_id,amount_piasters,reason,created_by_user_id,request_id) VALUES(?,?,?,?,?,?,?,?)").bind(id,target.period_id,target.period_employee_id,employeeId,amount,reason,actor.userId,requestId),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
-  if(r.some(x=>x.meta.changes!==1))return json({error:"BONUS_AWARD_CONFLICT"},409);
+  if(r.some(x=>x.meta.changes<1))return json({error:"BONUS_AWARD_CONFLICT"},409);
   return json(response,201);
  }catch{return json({error:"BONUS_AWARD_CONFLICT"},409);}
 }
