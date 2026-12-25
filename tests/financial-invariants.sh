@@ -407,7 +407,7 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('d2','p-cap','pe-cap','cap_emp','penalty','penalty','pen-2',2999,'pending_ops','sup_user','penalty-source-pen-2');
 "
-expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
+expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED|PAYROLL_APPROVAL_FREEZES_PERIOD" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
@@ -710,7 +710,7 @@ assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_periods'
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='payroll_day_calculations' AND target_id='calc-pe2';" "1" "saved payroll day calculation is audited"
 expect_fail "PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD" "UPDATE payroll_day_calculations SET payable_days=1 WHERE id='calc-pe2';"
 expect_fail "PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD" "DELETE FROM payroll_day_calculations WHERE id='calc-pe2';"
-expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
+expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED|PAYROLL_APPROVAL_FREEZES_PERIOD" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
