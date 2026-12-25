@@ -28,7 +28,7 @@ async function replay(env:Env,actor:Session,key:string,hash:string){
 }
 
 export async function createPenalty(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="general_supervisor"||!(await permitted(env,actor,"penalties.create")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"penalties.create")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const employeeId=d.employee_id,ruleId=d.rule_id,incidentDate=d.incident_date;
  const reason=typeof d.reason==="string"?d.reason.trim():"";
@@ -75,7 +75,7 @@ export async function createPenalty(req:Request,env:Env,actor:Session):Promise<R
 export async function listPenalties(url:URL,env:Env,actor:Session):Promise<Response>{
  const canRead=actor.role==="general_supervisor"
   ?await permitted(env,actor,"penalties.create")
-  :["ops_manager","gm","deputy_accounts"].includes(actor.role)&&await permitted(env,actor,"penalties.read");
+  :await permitted(env,actor,"penalties.read");
  if(!canRead)return json({error:"FORBIDDEN"},403);
  const month=url.searchParams.get("month")||"";
  const status=url.searchParams.get("status")||"";
@@ -102,7 +102,7 @@ export async function listPenalties(url:URL,env:Env,actor:Session):Promise<Respo
 }
 
 export async function decidePenalty(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await permitted(env,actor,"penalties.decide")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"penalties.decide")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.deduction_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["approve","reject","cancel"].includes(String(decision))||reason.length>500||(decision!=="approve"&&reason.length<3))return json({error:"INVALID_REQUEST"},400);
@@ -123,7 +123,7 @@ export async function decidePenalty(req:Request,env:Env,actor:Session):Promise<R
 export async function listPenaltyRules(url:URL,env:Env,actor:Session):Promise<Response>{
  const canRead=actor.role==="general_supervisor"
   ?await permitted(env,actor,"penalties.create")
-  :["ops_manager","gm","deputy_accounts"].includes(actor.role)&&await permitted(env,actor,"penalties.read");
+  :await permitted(env,actor,"penalties.read");
  if(!canRead)return json({error:"FORBIDDEN"},403);
  const onDate=url.searchParams.get("on_date")||cairoToday();
  if(!dateOnly(onDate))return json({error:"INVALID_DATE"},400);
@@ -132,7 +132,7 @@ export async function listPenaltyRules(url:URL,env:Env,actor:Session):Promise<Re
 }
 
 export async function createPenaltyRule(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await permitted(env,actor,"penalties.manage")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"penalties.manage")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const code=typeof d.rule_code==="string"?d.rule_code.trim().toUpperCase():"";
  const label=typeof d.label==="string"?d.label.trim():"";

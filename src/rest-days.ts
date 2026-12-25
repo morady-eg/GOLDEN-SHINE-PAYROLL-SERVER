@@ -37,7 +37,7 @@ async function load(env:Env,scheduleId:string){
 }
 
 export async function cancelWeeklyRestDay(req:Request,env:Env,actor:Session,scheduleId:string){
- if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("weekly_rest.manage"))return json({error:"FORBIDDEN"},403);
+ if(!(await loadPermissions(env,actor)).includes("weekly_rest.manage"))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await readBody(req);}catch{return json({error:"INVALID_BODY"},400);}
  const reason=typeof d.reason==="string"?d.reason.trim():"";
  if(reason.length<3||reason.length>240)return json({error:"REASON_REQUIRED"},400);
@@ -64,7 +64,7 @@ export async function cancelWeeklyRestDay(req:Request,env:Env,actor:Session,sche
 }
 
 export async function restoreWeeklyRestDay(req:Request,env:Env,actor:Session,scheduleId:string){
- if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("weekly_rest.manage"))return json({error:"FORBIDDEN"},403);
+ if(!(await loadPermissions(env,actor)).includes("weekly_rest.manage"))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await readBody(req);}catch{return json({error:"INVALID_BODY"},400);}
  const reason=typeof d.reason==="string"?d.reason.trim():"";
  if(reason.length<3||reason.length>240)return json({error:"REASON_REQUIRED"},400);

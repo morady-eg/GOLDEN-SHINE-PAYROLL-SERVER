@@ -133,12 +133,12 @@ export async function changePassword(request:Request,env:Env,session:Session):Pr
  return reply({ok:true,relogin_required:true});
 }
 export async function listDevices(env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("devices.manage"))return reply({error:"FORBIDDEN"},403);
+ if(!(await loadPermissions(env,actor)).includes("devices.manage"))return reply({error:"FORBIDDEN"},403);
  const rows=await env.DB.prepare("SELECT d.id,d.user_id,u.username,d.status,d.created_at,d.approved_at,d.blocked_at FROM devices d JOIN users u ON u.id=d.user_id ORDER BY CASE d.status WHEN 'pending' THEN 0 WHEN 'blocked' THEN 1 ELSE 2 END,d.created_at DESC LIMIT 200").all();
  return reply({devices:rows.results||[]});
 }
 export async function decideDevice(request:Request,env:Env,actor:Session,background?:{waitUntil(promise:Promise<unknown>):void}|null):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("devices.manage"))return reply({error:"FORBIDDEN"},403);
+ if(!(await loadPermissions(env,actor)).includes("devices.manage"))return reply({error:"FORBIDDEN"},403);
  let data:Record<string,unknown>;try{data=await body(request)}catch{return reply({error:"INVALID_REQUEST"},400)}
  const deviceId=typeof data.device_id==="string"?data.device_id:"";const decision=data.decision;
  if(!/^[0-9a-f-]{36}$/i.test(deviceId)||!["approve","block","unblock"].includes(String(decision)))return reply({error:"INVALID_REQUEST"},400);

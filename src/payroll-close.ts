@@ -26,7 +26,7 @@ async function replay(env:Env,actor:Session,key:string,hash:string){
 }
 
 export async function closePayrollPeriod(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await permitted(env,actor,"payroll.close")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"payroll.close")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const periodId=d.period_id,key=d.idempotency_key;
  if(!idOk(periodId)||!keyOk(key))return json({error:"INVALID_REQUEST"},400);

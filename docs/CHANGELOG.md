@@ -295,3 +295,24 @@ supervision, with the 45-against-57 permission-key comparison and the six final-
   `attachments.read`, `notifications.manage`) and `self.view` now guards the employee's own money
   routes, so no row on the permissions screen promises something the server does not enforce.
 - The supervisor-assignment audit no longer invents a before-state for a row that did not exist.
+
+## Part five — the permission is the whole test (migration `0077`)
+
+- The role half of every permission guard is gone (35 handlers in 18 files). A granted key now opens
+  every route it guards: `GET /employees` and `GET /reports/attendance` included, which had kept
+  answering 403 to a caller whose permission was live. The role-list escapes around `payroll.read`,
+  `audit.read`, `penalties.read`, `attendance.read` and `payroll.approve` are gone too.
+- Anything that must stay with ops is now a reserved key, not a role check: `payroll.approve` for the
+  final pay snapshot, `attendance.rules` (new) for the lateness switch, `app.releases` (new) for the
+  app release routes, and `attendance.edit` for manual attendance — that last one is grantable, which
+  is what the spec means by "ops only (or GS with approval)".
+- Migration `0077` replaces the 0065 trigger that demanded the ops role to record manual attendance;
+  the recorder must now hold `attendance.edit` (the ops role, the general supervisor role, or a live
+  grant of the key). A supervisor holding the key was refused by the database after the handler had
+  said yes.
+- `docs/permissions-map.md` is generated from the code: every key, every handler that checks it, and
+  whether it can be granted. `tests/permission-map.test.mjs` fails when a key guards nothing or a
+  handler checks the role next to the key; `tests/permission-table.integration.test.mjs` walks the
+  whole catalog (grant -> live -> revoke -> gone) and seven read routes (closed -> open -> closed).
+- Two role comparisons remain next to a permission check and both are behaviour, not guards: an
+  employee requesting for himself, and the branch that picks which key applies.

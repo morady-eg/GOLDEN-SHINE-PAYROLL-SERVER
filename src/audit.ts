@@ -9,7 +9,7 @@ function parseJson(value:string|null){if(!value)return null;try{return JSON.pars
 type AuditRow={id:string;actor_user_id:string|null;actor_role:string;actor_name:string|null;action:string;target_type:string;target_id:string;before_json:string|null;after_json:string|null;reason:string|null;request_id:string;created_at:string};
 
 export async function listAuditEvents(url:URL,env:Env,actor:Session):Promise<Response>{
- if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await loadPermissions(env,actor)).includes("audit.read"))return reply({error:"FORBIDDEN"},403);
+ if(!(await loadPermissions(env,actor)).includes("audit.read"))return reply({error:"FORBIDDEN"},403);
  const action=url.searchParams.get("action")||"",targetType=url.searchParams.get("target_type")||"",targetId=url.searchParams.get("target_id")||"";
  const from=url.searchParams.get("from")||"",to=url.searchParams.get("to")||"";
  const beforeAt=url.searchParams.get("before_created_at")||"",beforeId=url.searchParams.get("before_id")||"";

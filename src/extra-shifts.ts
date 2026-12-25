@@ -78,7 +78,7 @@ export async function createExtraShiftRequest(req:Request,env:Env,actor:Session)
 }
 
 export async function confirmExtraShiftRequest(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="general_supervisor"||!(await permitted(env,actor,"extra_shifts.confirm")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"extra_shifts.confirm")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.request_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["confirm","reject"].includes(String(decision))||reason.length>500||(decision==="reject"&&reason.length<3))return json({error:"INVALID_REQUEST"},400);
@@ -95,7 +95,7 @@ export async function confirmExtraShiftRequest(req:Request,env:Env,actor:Session
 }
 
 export async function decideExtraShiftRequest(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await permitted(env,actor,"extra_shifts.manage")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"extra_shifts.manage")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.request_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["approve","reject"].includes(String(decision))||reason.length>500||(decision==="reject"&&reason.length<3))return json({error:"INVALID_REQUEST"},400);
@@ -116,7 +116,7 @@ export async function decideExtraShiftRequest(req:Request,env:Env,actor:Session)
 }
 
 export async function createExtraShiftCatalog(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await permitted(env,actor,"extra_shifts.manage")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"extra_shifts.manage")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const code=typeof d.code==="string"?d.code.trim().toUpperCase():"",label=typeof d.label==="string"?d.label.trim():"",price=d.price_piasters,from=d.effective_from,key=d.idempotency_key;
  if(!/^[A-Z0-9_-]{2,64}$/.test(code)||label.length<2||label.length>160||!Number.isSafeInteger(price)||Number(price)<1||!dateOnly(from)||String(from)<cairoToday()||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
@@ -137,7 +137,7 @@ export async function createExtraShiftCatalog(req:Request,env:Env,actor:Session)
 }
 
 export async function addExtraShiftPrice(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await permitted(env,actor,"extra_shifts.manage")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"extra_shifts.manage")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const catalogId=d.catalog_id,price=d.price_piasters,from=d.effective_from,key=d.idempotency_key;
  if(!idOk(catalogId)||!Number.isSafeInteger(price)||Number(price)<1||!dateOnly(from)||String(from)<cairoToday()||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
@@ -156,7 +156,7 @@ export async function addExtraShiftPrice(req:Request,env:Env,actor:Session):Prom
 }
 
 export async function createBonusAward(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await permitted(env,actor,"bonuses.manage")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"bonuses.manage")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const employeeId=d.employee_id,month=d.month_key,amount=d.amount_piasters,reason=typeof d.reason==="string"?d.reason.trim():"",key=d.idempotency_key;
  if(!idOk(employeeId)||typeof month!=="string"||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||!Number.isSafeInteger(amount)||Number(amount)<1||reason.length<3||reason.length>500||!keyOk(key))return json({error:"INVALID_REQUEST"},400);

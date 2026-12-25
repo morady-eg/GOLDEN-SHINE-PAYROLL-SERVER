@@ -24,7 +24,7 @@ async function replay(env:Env,actor:Session,key:string,hash:string){
 }
 
 export async function createSalaryHistory(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("payroll.adjust"))return json({error:"FORBIDDEN"},403);
+ if(!(await loadPermissions(env,actor)).includes("payroll.adjust"))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const employeeId=d.employee_id;
  const amount=d.monthly_salary_piasters;

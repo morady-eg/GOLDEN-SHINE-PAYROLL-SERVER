@@ -14,7 +14,7 @@ function monthEnd(month:string){const [y,m]=month.split("-").map(Number);return 
 // payslip.
 
 export async function attendanceReport(url:URL,env:Env,actor:Session){
- if(!(await allowed(env,actor,"attendance.read"))&&!["gm","deputy_accounts"].includes(actor.role))return json({error:"FORBIDDEN"},403);
+ if(!(await allowed(env,actor,"attendance.read")))return json({error:"FORBIDDEN"},403);
  const from=url.searchParams.get("from")||"",to=url.searchParams.get("to")||"";
  if(!dateOk(from)||!dateOk(to)||to<from||addDays(from,62)<to)return json({error:"INVALID_DATE_RANGE"},400);
  const employeeId=url.searchParams.get("employee_id")||"";
@@ -52,7 +52,7 @@ export async function attendanceReport(url:URL,env:Env,actor:Session){
 }
 
 export async function payrollMonthReport(month:string,env:Env,actor:Session){
- if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await allowed(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
+ if(!(await allowed(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
  if(!monthOk(month))return json({error:"INVALID_MONTH"},400);
  const period=await env.DB.prepare("SELECT p.id,p.month_key,p.status,m.roster_frozen_at,m.roster_employee_count,a.employee_count AS approved_employee_count,a.created_at AS approved_at FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id LEFT JOIN payroll_period_approvals a ON a.payroll_period_id=p.id WHERE p.month_key=?").bind(month).first<{id:string}|null>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);

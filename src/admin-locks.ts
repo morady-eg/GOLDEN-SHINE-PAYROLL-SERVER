@@ -26,7 +26,7 @@ async function readBody(req:Request):Promise<Record<string,unknown>>{
 
 type LockRow={payroll_period_employee_id:string;payroll_period_id:string;employee_id:string;status:string;lease_until_ms:number;actor_user_id:string;request_id:string;created_at:string;updated_at:string;employee_code:string;full_name:string;month_key:string};
 
-const canSee=async(env:Env,actor:Session)=>["ops_manager","gm","deputy_accounts"].includes(actor.role)&&(await loadPermissions(env,actor)).includes("payroll.read");
+const canSee=async(env:Env,actor:Session)=>(await loadPermissions(env,actor)).includes("payroll.read");
 
 export async function listPayrollLocks(url:URL,env:Env,actor:Session){
  if(!(await canSee(env,actor)))return json({error:"FORBIDDEN"},403);
@@ -57,7 +57,6 @@ export async function listPayrollLocks(url:URL,env:Env,actor:Session){
 }
 
 export async function releasePayrollLock(request:Request,env:Env,actor:Session){
- if(actor.role!=="ops_manager"&&actor.role!=="deputy_accounts")return json({error:"FORBIDDEN"},403);
  if(!(await loadPermissions(env,actor)).includes("payroll.calculate"))return json({error:"FORBIDDEN"},403);
  let body:Record<string,unknown>;
  try{body=await readBody(request);}catch{return json({error:"INVALID_BODY"},400);}

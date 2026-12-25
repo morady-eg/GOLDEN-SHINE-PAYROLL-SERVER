@@ -85,7 +85,7 @@ async function nearestShift(env:Env,minuteOfDay:number){
 // The grace rule in force is the newest row whose effective_from has arrived, per scope: one
 // global rule and one rule per site. The admin app reads this to show what applies today.
 export async function getAttendanceGrace(url:URL,env:Env,actor:Session){
- if(!(await has(env,actor,"attendance.edit"))&&actor.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
+ if(!(await has(env,actor,"attendance.edit")))return json({error:"FORBIDDEN"},403);
  const asOfRaw=url.searchParams.get("as_of")||"";
  const asOf=asOfRaw||now().slice(0,10);
  if(!/^\d{4}-\d{2}-\d{2}$/.test(asOf))return json({error:"INVALID_DATE"},400);
@@ -104,7 +104,7 @@ export async function getAttendanceGrace(url:URL,env:Env,actor:Session){
  });
 }
 export async function setAttendanceGrace(req:Request,env:Env,actor:Session){
- if(!(await has(env,actor,"attendance.edit"))&&actor.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
+ if(!(await has(env,actor,"attendance.edit")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const scope=d.scope,siteId=d.site_id??null,grace=d.grace_minutes,effective=d.effective_from;
  if(!["all","site"].includes(String(scope))||!Number.isInteger(grace)||Number(grace)<0||Number(grace)>180||
@@ -286,7 +286,7 @@ export async function reviewAttendance(req:Request,env:Env,actor:Session){
   if(identity.employee_id===row.employee_id)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
   const assigned=await env.DB.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(actor.userId,row.employee_id).first();
   if(!assigned)return json({error:"FORBIDDEN"},403);
- }else if(actor.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
+ }else if(!(await has(env,actor,"attendance.review")))return json({error:"FORBIDDEN"},403);
  if(decision==="reject"&&reason.length<3)return json({error:"REASON_REQUIRED"},400);
  if(decision==="accept"&&!row.clock_in_at)return json({error:"CLOCK_IN_REQUIRED"},409);
  // Spec (attendance-payroll.md, 16 Dec): one punch is enough; the check-out is automatic
@@ -311,7 +311,6 @@ export async function reviewAttendance(req:Request,env:Env,actor:Session){
 // has already been produced.
 export async function editAttendance(req:Request,env:Env,actor:Session,attendanceId:string){
  if(!(await has(env,actor,"attendance.edit")))return json({error:"FORBIDDEN"},403);
- if(actor.role!=="ops_manager"&&actor.role!=="general_supervisor")return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const reason=typeof d.reason==="string"?d.reason.trim():"";
  if(reason.length<3||reason.length>240)return json({error:"REASON_REQUIRED"},400);
@@ -381,7 +380,10 @@ export async function editAttendance(req:Request,env:Env,actor:Session,attendanc
  return json({ok:true,attendance_id:row.id,work_date:row.work_date,status,clock_in_at:clockIn.value,clock_out_at:clockOutValue,late_minutes:late});
 }
 export async function manualAttendance(req:Request,env:Env,actor:Session){
- if(actor.role!=="ops_manager"||!(await has(env,actor,"attendance.edit")))return json({error:"FORBIDDEN"},403);
+ // Manual attendance takes attendance.edit. That key can be granted (the user allowed the general
+ // supervisor to edit an employee's attendance with ops approval), so the guard is the key and the
+ // audit trail, not the role.
+ if(!(await has(env,actor,"attendance.edit")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const employees=Array.isArray(d.employee_ids)?d.employee_ids:[];
  const from=typeof d.from_date==="string"?d.from_date:"",to=typeof d.to_date==="string"?d.to_date:"";

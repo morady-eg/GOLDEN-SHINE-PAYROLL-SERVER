@@ -62,7 +62,7 @@ export async function listWeeklyRest(url:URL,env:Env,actor:Session){
 }
 
 export async function decideWeeklyRest(req:Request,env:Env,actor:Session){
- if(actor.role!=="ops_manager"||!(await permitted(env,actor,"leave.decide")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"leave.decide")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.request_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["approve","reject"].includes(String(decision))||reason.length>240||(decision==="reject"&&reason.length<3))return json({error:"INVALID_REQUEST"},400);

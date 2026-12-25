@@ -24,7 +24,7 @@ async function replay(env:Env,actor:Session,key:string,requestHash:string){
 }
 
 export async function freezePayrollRoster(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await allowed(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
+ if(!(await allowed(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await readBody(req);}catch{return json({error:"INVALID_REQUEST"},400);}
  const periodId=d.period_id,key=d.idempotency_key;
  if(!idOk(periodId)||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
@@ -60,7 +60,7 @@ export async function freezePayrollRoster(req:Request,env:Env,actor:Session):Pro
 }
 
 export async function listPayrollRoster(url:URL,env:Env,actor:Session):Promise<Response>{
- if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await allowed(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
+ if(!(await allowed(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
  const periodId=url.searchParams.get("period_id")||"",after=url.searchParams.get("after_employee_id")||"",limit=Number(url.searchParams.get("limit")||100);
  if(!idOk(periodId)||(after!==""&&!idOk(after))||!Number.isInteger(limit)||limit<1||limit>500)return json({error:"INVALID_FILTER"},400);
  const period=await env.DB.prepare("SELECT p.id,p.month_key,p.status,m.roster_frozen_at,m.roster_employee_count FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id WHERE p.id=?").bind(periodId).first();

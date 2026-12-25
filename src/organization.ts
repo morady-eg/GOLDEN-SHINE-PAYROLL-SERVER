@@ -172,7 +172,7 @@ export async function getEmployeeSalaryHistory(employeeId:string,env:Env,actor:S
 // salary history and the deduction ledger stay, so the employee stays. Every refusal names the
 // reason, and nothing is ever deleted automatically.
 export async function deleteEmployee(req:Request,env:Env,actor:Session,employeeId:string){
- if(actor.role!=="ops_manager"||!(await allowed(env,actor,"employees.delete")))return json({error:"FORBIDDEN"},403);
+ if(!(await allowed(env,actor,"employees.delete")))return json({error:"FORBIDDEN"},403);
  if(!idOk(employeeId))return json({error:"INVALID_EMPLOYEE"},400);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const reason=typeof d.reason==="string"?d.reason.trim():"";

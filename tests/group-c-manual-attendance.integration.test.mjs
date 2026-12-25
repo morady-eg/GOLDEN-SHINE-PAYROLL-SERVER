@@ -57,11 +57,15 @@ before(async()=>{
 
 after(async()=>{await mf.dispose();});
 
-test("only the ops manager can record manual attendance",async()=>{
+test("manual attendance takes attendance.edit, and an employee never has it",async()=>{
  const employee=await result(await manualAttendance(post("/attendance/manual",{employee_ids:[empA],from_date:"2026-12-01",to_date:"2026-12-03"}),env,employeeSession));
- assert.equal(employee.status,403);
- const supervisor=await result(await manualAttendance(post("/attendance/manual",{employee_ids:[empA],from_date:"2026-12-01",to_date:"2026-12-03"}),env,gsSession));
- assert.equal(supervisor.status,403);
+ assert.equal(employee.status,403,"an employee cannot record attendance for anybody");
+ // The general supervisor holds attendance.edit in his ceiling, and the user allowed him to record
+ // and edit attendance; the guard is the key, so he gets through it.
+ const supervisor=await result(await manualAttendance(post("/attendance/manual",{employee_ids:[empA],from_date:"2026-12-20",to_date:"2026-12-21"}),env,gsSession));
+ assert.equal(supervisor.status,201,JSON.stringify(supervisor.body));
+ await db.prepare("DELETE FROM attendance_days WHERE work_date>='2026-12-20'").run();
+
  const rows=await db.prepare("SELECT COUNT(*) AS n FROM attendance_days").first();
  assert.equal(rows.n,0);
 });
@@ -80,7 +84,7 @@ test("a date range for several employees is recorded at the shift start with the
   assert.equal(row.shift_start_snapshot,"09:00");
   assert.match(row.clock_in_at,new RegExp("^"+row.work_date+"T09:00"));
  }
- const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='attendance.manual_recorded'").first();
+ const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='attendance.manual_recorded' AND actor_user_id=?").bind(opsUser).first();
  assert.equal(audit.n,2);
 });
 

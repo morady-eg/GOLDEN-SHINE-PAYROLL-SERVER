@@ -36,7 +36,7 @@ type FinalPayRow={
 };
 
 export async function listPayrollFinalPaySnapshots(url:URL,env:Env,actor:Session):Promise<Response>{
- if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
  const periodId=url.searchParams.get("period_id")||"";
  const after=url.searchParams.get("after_employee_id")||"";
  const limit=Number(url.searchParams.get("limit")||100);
@@ -89,7 +89,7 @@ export async function listPayrollFinalPaySnapshots(url:URL,env:Env,actor:Session
 
 export async function approvePayrollPeriod(req:Request,env:Env,actor:Session):Promise<Response>{
  // Deputy accounts is the normal approver. Ops is a fallback only when no active deputy account exists, and still cannot approve its own period or snapshots.
- if(!["deputy_accounts","ops_manager"].includes(actor.role)||!(await permitted(env,actor,"payroll.approve")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"payroll.approve")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const periodId=d.period_id,key=d.idempotency_key;
  if(!idOk(periodId)||!keyOk(key))return json({error:"INVALID_REQUEST"},400);

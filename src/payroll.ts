@@ -35,7 +35,7 @@ function monthOk(v:unknown):v is string{return typeof v==="string"&&/^\d{4}-(0[1
 function monthEnd(month:string){const [year,monthNumber]=month.split("-").map(Number);return new Date(Date.UTC(year,monthNumber,0)).toISOString().slice(0,10);}
 
 export async function createPayrollPeriod(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const month=d.month_key,key=d.idempotency_key;
  if(!monthOk(month)||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
@@ -60,7 +60,7 @@ export async function createPayrollPeriod(req:Request,env:Env,actor:Session):Pro
 }
 
 export async function listPayrollPeriods(url:URL,env:Env,actor:Session):Promise<Response>{
- if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
  const month=url.searchParams.get("month")||"",status=url.searchParams.get("status")||"",limit=Number(url.searchParams.get("limit")||50);
  if((month!==""&&!monthOk(month))||(status!==""&&!["open","closed"].includes(status))||!Number.isInteger(limit)||limit<1||limit>100)return json({error:"INVALID_FILTER"},400);
  const rows=await env.DB.prepare("SELECT p.id,p.month_key,p.status,p.created_at,p.closed_at,m.roster_frozen_at,m.roster_employee_count,a.created_at AS approved_at,a.employee_count AS approved_employee_count FROM payroll_periods p LEFT JOIN payroll_period_roster_manifests m ON m.payroll_period_id=p.id LEFT JOIN payroll_period_approvals a ON a.payroll_period_id=p.id WHERE (?='' OR p.month_key=?) AND (?='' OR p.status=?) ORDER BY p.month_key DESC LIMIT ?").bind(month,month,status,status,limit).all();
@@ -69,7 +69,7 @@ export async function listPayrollPeriods(url:URL,env:Env,actor:Session):Promise<
 
 type SalarySourceRow={employee_id:string;hired_at:string|null;terminated_at:string|null;employment_status:string;salary_history_id:string|null;monthly_salary_piasters:number|null;has_midmonth_change:number;has_snapshot:number};
 export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const periodId=d.period_id,employeeIds=d.employee_ids,key=d.idempotency_key;
  if(!idOk(periodId)||!Array.isArray(employeeIds)||employeeIds.length<1||employeeIds.length>50||!employeeIds.every(idOk)||new Set(employeeIds).size!==employeeIds.length||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
@@ -151,7 +151,7 @@ type CalculationAttendanceRow = {
 type CalculationRestRow = {id:string;employee_id:string;rest_date:string;status:string;decision_reason:string|null};
 
 export async function createPayrollDayCalculations(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const periodId=d.period_id,employeeIds=d.employee_ids,key=d.idempotency_key;
  if(!idOk(periodId)||!Array.isArray(employeeIds)||employeeIds.length<1||employeeIds.length>50||
@@ -345,7 +345,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
 
 
 export async function listPayrollDayCalculations(url:URL,env:Env,actor:Session):Promise<Response>{
- if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
  const periodId=url.searchParams.get("period_id")||"";
  const after=url.searchParams.get("after_employee_id")||"";
  const limit=Number(url.searchParams.get("limit")||100);
@@ -372,7 +372,7 @@ type ReconciliationLedgerRow={status:string;category:string;amount_piasters:stri
 type ReconciliationCalculationRow={source_snapshot_json:string;source_hash:string};
 type ReconciliationLatenessReservationRow={employee_id:string;payroll_period_employee_id:string;status:string;chargeable_late_minutes:number|null;amount_piasters:number|null;blocker_code:string|null;source_hash:string};
 export async function getPayrollReconciliation(url:URL,env:Env,actor:Session):Promise<Response>{
- if(!["ops_manager","gm","deputy_accounts"].includes(actor.role)||!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"payroll.read")))return json({error:"FORBIDDEN"},403);
  const periodId=url.searchParams.get("period_id")||"";
  if(!idOk(periodId))return json({error:"INVALID_FILTER"},400);
  const period=await env.DB.prepare(`SELECT p.id,p.month_key,p.status,m.roster_frozen_at,m.roster_employee_count,
@@ -527,7 +527,9 @@ type FinalPayDeductionRow={id:string;category:"expense"|"penalty"|"lateness";sou
 type FinalPayLatenessRow={id:string;status:string;amount_piasters:number|null;source_hash:string};
 
 export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await permitted(env,actor,"payroll.calculate")))return json({error:"FORBIDDEN"},403);
+ // Final pay is the money itself: it takes payroll.approve, which is reserved and can never be
+ // granted, so ops is the only role that can hold it.
+ if(!(await permitted(env,actor,"payroll.approve")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const periodId=d.period_id,employeeIds=d.employee_ids,key=d.idempotency_key;
  if(!idOk(periodId)||!Array.isArray(employeeIds)||employeeIds.length<1||employeeIds.length>50||
