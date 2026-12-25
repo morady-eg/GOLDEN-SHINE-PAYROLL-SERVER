@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { closePayrollPeriod } from "../src/payroll-close.ts";
 
-function makeEnv({batchFails=false,periodStatus="open",batchChanges=null}={}) {
+function makeEnv({batchFails=false,periodStatus="open",batchChanges=null,hasApproval=true}={}) {
  const calls=[];
  let currentStatus=periodStatus;
  const DB={
@@ -14,6 +14,7 @@ function makeEnv({batchFails=false,periodStatus="open",batchChanges=null}={}) {
       if(sql.startsWith("SELECT request_hash,status,response_json FROM idempotency_keys"))return null;
       if(sql.startsWith("SELECT id,month_key,status FROM payroll_periods"))
        return {id:"123e4567-e89b-42d3-a456-426614174000",month_key:"2026-11",status:currentStatus};
+      if(sql.startsWith("SELECT id FROM payroll_period_approvals"))return hasApproval?{id:"approval-1"}:null;
       if(sql.startsWith("SELECT status FROM payroll_periods"))return {status:currentStatus};
       return null;
      },
@@ -85,5 +86,13 @@ test("rejects deputy_accounts from closing before touching the database",async()
  const response=await closePayrollPeriod(request(),env,{...actor,role:"deputy_accounts"});
  assert.equal(response.status,403);
  assert.deepEqual(await response.json(),{error:"FORBIDDEN"});
+ assert.equal(calls.length,0);
+});
+
+test("refuses to close before deputy approval exists",async()=>{
+ const {env,calls}=makeEnv({hasApproval:false});
+ const response=await closePayrollPeriod(request(),env,actor);
+ assert.equal(response.status,409);
+ assert.deepEqual(await response.json(),{error:"PAYROLL_DEPUTY_APPROVAL_REQUIRED"});
  assert.equal(calls.length,0);
 });
