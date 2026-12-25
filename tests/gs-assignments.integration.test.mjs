@@ -46,6 +46,8 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
  await db.prepare("INSERT INTO jobs(id,code,title) VALUES(?,?,?)").bind(uid(20),"SCOPE-JOB","Scope Job").run();
  await db.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id) VALUES(?,?,?,?,?),(?,?,?,?,?),(?,?,?,?,?),(?,?,?,?,?)")
   .bind(uid(30),"SCOPE-EMP-A","Employee A",uid(20),uid(10),uid(31),"SCOPE-EMP-B","Employee B",uid(20),uid(11),uid(32),"SCOPE-EMP-C","GS identity employee",uid(20),uid(10),uid(33),"SCOPE-EMP-D","Second GS identity",uid(20),uid(10)).run();
+ await db.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id,employment_status) VALUES(?,?,?,?,?,'suspended')")
+  .bind(uid(34),"SCOPE-EMP-E","Suspended Employee",uid(20),uid(10)).run();
 
  const ops={userId:uid(1),role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1};
  const createdGs=await createUser(new Request("https://local.test/admin/users",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({username:"gs.api",role:"general_supervisor",employee_id:null,initial_password:"StrongPassword9GS"})}),env,ops);
@@ -69,6 +71,11 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
  assert.equal(identitySet.status,201,"Ops must set a separate GS identity employee before assignments");
  const identityRow=await db.prepare("SELECT employee_id FROM general_supervisor_identity WHERE supervisor_user_id=?").bind(uid(2)).first();
  assert.equal(identityRow.employee_id,uid(32));
+ const preserved=await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"preserve_suspended",supervisor_user_id:uid(2),employee_id:uid(34)})}),env,ops);
+ const preservedBody=await preserved.json();
+ assert.equal(preserved.status,201,JSON.stringify(preservedBody));
+ assert.equal(preservedBody.is_active,false);
+
 
  const denied=await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"assign",supervisor_user_id:uid(2),employee_id:uid(30)})}),env,gs);
  assert.equal(denied.status,403,"GS cannot manage assignments");
@@ -102,6 +109,17 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
  const gsSites=await listSites(env,gs);
  const gsSitesBody=await gsSites.json();
  assert.deepEqual(gsSitesBody.sites.map(x=>x.id).sort(),[uid(10),uid(11)].sort(),"GS sees only sites containing explicitly assigned employees, without a single-site identity");
+ const preservedBefore=await db.prepare("SELECT id,is_active FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=?").bind(uid(2),uid(34)).first();
+ assert.equal(preservedBefore.is_active,0,"suspended employee relationship is retained as inactive");
+ await db.prepare("UPDATE employees SET employment_status='active' WHERE id=?").bind(uid(34)).run();
+ const restored=await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"assign",supervisor_user_id:uid(2),employee_id:uid(34)})}),env,ops);
+ const restoredBody=await restored.json();
+ assert.equal(restored.status,200,JSON.stringify(restoredBody));
+ assert.equal(restoredBody.restored,true);
+ const restoredRow=await db.prepare("SELECT id,is_active FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=?").bind(uid(2),uid(34)).first();
+ assert.equal(restoredRow.id,preservedBody.assignment_id);
+ assert.equal(restoredRow.is_active,1);
+
  const siteFiltered=await listEmployees(new Request("https://local.test/employees?site_id="+uid(10)),env,gs);
  const siteFilteredBody=await siteFiltered.json();
  assert.deepEqual(siteFilteredBody.employees.map(x=>x.id),[uid(30)],"site filter narrows the assigned set without widening it");
