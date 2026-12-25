@@ -42,7 +42,7 @@ function makeEnv({ready=true}={}){
      employee_id:employeeId,payroll_period_employee_id:"pe-1",status:"ready",
      chargeable_late_minutes:0,amount_piasters:0,blocker_code:null,source_hash:calculationHash
     }]};
-    if(sql.startsWith("SELECT id,employee_id,base_pay_piasters,earnings_total_piasters"))return {results:ready?[{
+    if(sql.startsWith("SELECT id,employee_id,created_by_user_id,base_pay_piasters,earnings_total_piasters"))return {results:ready?[{
      id:"final-1",employee_id:employeeId,created_by_user_id:"ops-user",base_pay_piasters:10000,earnings_total_piasters:0,
      gross_entitlement_piasters:10000,deductions_requested_piasters:0,deductions_withheld_piasters:0,
      deductions_uncollected_piasters:0,net_pay_piasters:10000,source_hash:finalPayHash,calculation_json:finalPay
@@ -84,7 +84,7 @@ test("approval is blocked while final-pay coverage is incomplete",async()=>{
 
 test("an Ops account that created the period cannot approve its own payroll",async()=>{
  const {env,calls}=makeEnv();
- const response=await approvePayrollPeriod(request(),env,{...actor,role:"ops_manager"});
+ const response=await approvePayrollPeriod(request(),env,{...actor,userId:"ops-user",role:"ops_manager"});
  assert.equal(response.status,403);
  assert.equal((await response.json()).error,"PAYROLL_SELF_APPROVAL_FORBIDDEN");
  assert.equal(calls.length,0);
