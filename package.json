@@ -7,7 +7,7 @@
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck",
     "worker:dry-run": "wrangler deploy --dry-run --outdir=dist",
-    "test:payroll-days": "node --experimental-strip-types --test tests/expenses-filter.test.mjs tests/payroll-days.test.mjs tests/payroll-lateness.test.mjs tests/payroll-lateness-money.test.mjs tests/authorization.test.mjs tests/payroll-final-pay.test.mjs tests/payroll-approval.test.mjs tests/permissions-audit.test.mjs tests/admin-permissions.test.mjs tests/payroll-close.test.mjs",
+    "test:payroll-days": "node --experimental-strip-types --test tests/expenses-filter.test.mjs tests/payroll-days.test.mjs tests/payroll-lateness.test.mjs tests/payroll-lateness-money.test.mjs tests/authorization.test.mjs tests/payroll-final-pay.test.mjs tests/payroll-approval.test.mjs tests/permissions-audit.test.mjs tests/admin-permissions.test.mjs tests/payroll-close.test.mjs tests/cors.test.mjs tests/route-imports.test.mjs",
     "test:d1": "node --experimental-strip-types --test tests/d1-runtime.integration.test.mjs tests/d1-final-pay.integration.test.mjs tests/d1-migration-chain.integration.test.mjs tests/gs-assignments.integration.test.mjs tests/gs-migration-backfill.integration.test.mjs tests/identity.integration.test.mjs"
   },
   "devDependencies": {
