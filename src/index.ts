@@ -1,6 +1,6 @@
-import { login, logout, requireSession, changePassword, listDevices, decideDevice, type Env } from "./identity";
+import { login, logout, requireSession, changePassword, listDevices, decideDevice, type Env } from "./identity.ts";
 import { withCors, preflightResponse } from "./cors";
-import { loadPermissions } from "./authorization";
+import { loadPermissions } from "./authorization.ts";
 import { listPermissionCatalog, listUserPermissions, setUserPermissionOverride } from "./permissions";
 import { listAuditEvents } from "./audit";
 import { listUsers, createUser, updateUser } from "./users";
