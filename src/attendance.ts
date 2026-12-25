@@ -26,6 +26,37 @@ function distanceM(a:number,b:number,c:number,d:number){
 }
 function timeMinute(s:string){const [h,m]=s.split(":").map(Number);return h*60+m;}
 
+// Spec (attendance-payroll.md): a punch counts inside any registered company site, the
+// geofence gets 75 m of tolerance on top of the site radius, GPS accuracy up to 100 m is
+// accepted (worse only flags review), and the punch window runs from 15 minutes before the
+// shift start to 3 hours after it.
+const GEOFENCE_TOLERANCE_M=75;
+const ACCURACY_REVIEW_LIMIT_M=100;
+const WINDOW_BEFORE_START_MIN=15;
+const WINDOW_AFTER_START_MIN=180;
+const AUTO_CHECKOUT_MINUTES=420;
+
+// Grace is data now (new-server.md, 20 Dec: ops sets it for one site, a group, or all).
+// The newest row that applies wins, site before company, 15 minutes when nothing is set.
+async function graceFor(env:Env,siteId:string,workDate:string){
+ const row=await env.DB.prepare(`SELECT grace_minutes FROM attendance_grace_settings
+  WHERE effective_from<=? AND (site_id=? OR scope='all')
+  ORDER BY CASE WHEN site_id IS NULL THEN 1 ELSE 0 END,effective_from DESC,created_at DESC LIMIT 1`).bind(workDate,siteId).first<{grace_minutes:number}>();
+ return row?.grace_minutes??15;
+}
+
+type SiteRow={id:string;latitude:number;longitude:number;geofence_radius_m:number;timezone:string};
+// Refusal happens only outside every company site (attendance-payroll.md, 19 Dec).
+async function siteAt(env:Env,lat:number,lon:number){
+ const sites=await env.DB.prepare("SELECT id,latitude,longitude,geofence_radius_m,timezone FROM sites WHERE is_active=1 AND latitude IS NOT NULL AND longitude IS NOT NULL").all<SiteRow>();
+ let found:SiteRow|null=null,best=Number.POSITIVE_INFINITY;
+ for(const site of sites.results||[]){
+  const distance=distanceM(lat,lon,site.latitude,site.longitude);
+  if(distance<=site.geofence_radius_m+GEOFENCE_TOLERANCE_M&&distance<best){best=distance;found=site;}
+ }
+ return found?{site:found,distance:Math.round(best)}:null;
+}
+
 type ShiftRow={shift_id:string;code:string;name:string;start_time:string;end_time:string;grace_minutes:number;site_id:string;latitude:number|null;longitude:number|null;geofence_radius_m:number;timezone:string;effective_from:string;effective_to:string|null};
 async function assignmentForDate(env:Env,employeeId:string,workDate:string){
  return env.DB.prepare(`SELECT a.shift_id,a.site_id_snapshot AS site_id,a.timezone_snapshot AS timezone,a.effective_from,COALESCE(cl.effective_to,a.effective_to) AS effective_to,
@@ -39,13 +70,40 @@ async function assignmentForDate(env:Env,employeeId:string,workDate:string){
  WHERE a.employee_id=? AND a.effective_from<=? AND (COALESCE(cl.effective_to,a.effective_to) IS NULL OR COALESCE(cl.effective_to,a.effective_to)>=?)
  ORDER BY a.effective_from DESC LIMIT 1`).bind(employeeId,workDate,workDate).first<ShiftRow>();
 }
+// No assigned shift must never block a punch (item 7): the day is recorded on the shift
+// nearest the punch time and flagged for review.
+async function nearestShift(env:Env,minuteOfDay:number){
+ const rows=await env.DB.prepare("SELECT id AS shift_id,code,name,start_time,end_time,grace_minutes FROM shifts WHERE is_active=1").all<{shift_id:string;code:string;name:string;start_time:string;end_time:string;grace_minutes:number}>();
+ let best:{shift_id:string;code:string;name:string;start_time:string;end_time:string;grace_minutes:number}|null=null,bestGap=Number.POSITIVE_INFINITY;
+ for(const shift of rows.results||[]){
+  const gap=Math.abs(timeMinute(shift.start_time)-minuteOfDay);
+  if(gap<bestGap){bestGap=gap;best=shift;}
+ }
+ return best;
+}
+export async function setAttendanceGrace(req:Request,env:Env,actor:Session){
+ if(!(await has(env,actor,"attendance.edit"))&&actor.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const scope=d.scope,siteId=d.site_id??null,grace=d.grace_minutes,effective=d.effective_from;
+ if(!["all","site"].includes(String(scope))||!Number.isInteger(grace)||Number(grace)<0||Number(grace)>180||
+    (scope==="site"&&!idOk(siteId))||(scope==="all"&&siteId!==null)||typeof effective!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(effective))return json({error:"INVALID_REQUEST"},400);
+ const id=uuid(),requestId=uuid(),at=now();
+ try{
+  const r=await env.DB.batch([
+   env.DB.prepare("INSERT INTO attendance_grace_settings(id,scope,site_id,grace_minutes,effective_from,created_by_user_id,request_id,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(id,String(scope),scope==="site"?siteId as string:null,Number(grace),effective,actor.userId,requestId,at),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"attendance.grace_set","attendance_grace_settings",id,JSON.stringify({scope,site_id:scope==="site"?siteId:null,grace_minutes:Number(grace),effective_from:effective}),requestId)
+  ]);
+  if(!r[0].meta.changes)return json({error:"GRACE_SETTING_FAILED"},409);
+  return json({ok:true,setting:{id,scope,site_id:scope==="site"?siteId:null,grace_minutes:Number(grace),effective_from:effective}},201);
+ }catch{return json({error:"GRACE_SETTING_FAILED"},409)}
+}
 export async function createShift(req:Request,env:Env,actor:Session,update=false){
  if(!(await has(env,actor,"shifts.manage")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const code=typeof d.code==="string"?d.code.trim().toUpperCase():"",name=typeof d.name==="string"?d.name.trim():"";
  const start=typeof d.start_time==="string"?d.start_time:"",end=typeof d.end_time==="string"?d.end_time:"",grace=d.grace_minutes;
  const active=d.is_active;
- if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>120||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(start)||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(end)||!Number.isInteger(grace)||Number(grace)!==15||(update&&(!idOk(d.shift_id)||typeof active!=="boolean"))||(!update&&active!==undefined))return json({error:"INVALID_REQUEST"},400);
+ if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>120||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(start)||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(end)||!Number.isInteger(grace)||Number(grace)<0||Number(grace)>180||(update&&(!idOk(d.shift_id)||typeof active!=="boolean"))||(!update&&active!==undefined))return json({error:"INVALID_REQUEST"},400);
  const id=update?d.shift_id as string:uuid(),at=now();
  const old=update?await env.DB.prepare("SELECT code,name,start_time,end_time,grace_minutes,is_active,updated_at FROM shifts WHERE id=?").bind(id).first<{code:string;name:string;start_time:string;end_time:string;grace_minutes:number;is_active:number;updated_at:string}>():null;
  if(update&&!old)return json({error:"NOT_FOUND"},404);
@@ -120,8 +178,11 @@ export async function punch(req:Request,env:Env,actor:Session){
  const at=now();
  const employee=await env.DB.prepare("SELECT id,site_id,employment_status FROM employees WHERE id=?").bind(actor.employeeId).first<{id:string;site_id:string;employment_status:string}>();
  if(!employee||employee.employment_status!=="active")return json({error:"EMPLOYEE_INACTIVE"},403);
- const site=await env.DB.prepare("SELECT latitude,longitude,geofence_radius_m,timezone FROM sites WHERE id=? AND is_active=1").bind(employee.site_id).first<{latitude:number|null;longitude:number|null;geofence_radius_m:number;timezone:string}>();
- if(!site||site.latitude===null||site.longitude===null)return json({error:"SITE_GEOFENCE_NOT_CONFIGURED"},409);
+ // Any registered company site is a valid place to punch; only outside every site is refused.
+ const located=await siteAt(env,lat,lon);
+ if(!located)return json({error:"OUTSIDE_COMPANY_SITES"},403);
+ const site=located.site;
+ const otherSite=site.id!==employee.site_id;
  let local;try{local=localParts(at,site.timezone)}catch{return json({error:"SITE_TIMEZONE_INVALID"},409)}
  const yesterday=addDays(local.date,-1);
  const todayAssignment=await assignmentForDate(env,actor.employeeId,local.date);
@@ -130,37 +191,41 @@ export async function punch(req:Request,env:Env,actor:Session){
  const yesterdayEndMinute=yesterdayAssignment?timeMinute(yesterdayAssignment.end_time):0;
  const yesterdayIsOvernight=!!yesterdayAssignment&&yesterdayAssignment.end_time<=yesterdayAssignment.start_time&&
    (local.time<yesterdayAssignment.end_time|| (!!yesterdayOpen&&local.minute<=yesterdayEndMinute+360));
- const assignment=(yesterdayIsOvernight?yesterdayAssignment:todayAssignment) as ShiftRow|null;
- if(!assignment)return json({error:"SHIFT_NOT_ASSIGNED"},409);
- const overnight=assignment.end_time<=assignment.start_time;
+ const assigned=(yesterdayIsOvernight?yesterdayAssignment:todayAssignment) as ShiftRow|null;
+ // No assigned shift must not block the punch: fall back to the shift nearest the punch time.
+ const nearest=assigned?null:await nearestShift(env,local.minute);
+ if(!assigned&&!nearest)return json({error:"NO_SHIFT_AVAILABLE"},409);
+ const shift=assigned??{shift_id:nearest!.shift_id,code:nearest!.code,name:nearest!.name,start_time:nearest!.start_time,end_time:nearest!.end_time,grace_minutes:nearest!.grace_minutes};
+ const overnight=shift.end_time<=shift.start_time;
  const workDate=yesterdayIsOvernight?yesterday:local.date;
- if(workDate<assignment.effective_from||(assignment.effective_to!==null&&workDate>assignment.effective_to))return json({error:"SHIFT_NOT_ASSIGNED_FOR_WORK_DATE"},409);
- const shiftStart=timeMinute(assignment.start_time),shiftEnd=timeMinute(assignment.end_time)+(overnight?1440:0);
+ if(assigned&&(workDate<assigned.effective_from||(assigned.effective_to!==null&&workDate>assigned.effective_to)))return json({error:"SHIFT_NOT_ASSIGNED_FOR_WORK_DATE"},409);
+ const shiftStart=timeMinute(shift.start_time),shiftEnd=timeMinute(shift.end_time)+(overnight?1440:0);
  const relativeMinute=local.minute+(workDate!==local.date?1440:0);
- if(assignment.site_id!==employee.site_id||assignment.timezone!==site.timezone)return json({error:"SHIFT_SITE_ASSIGNMENT_MISMATCH"},409);
- const dist=distanceM(lat,lon,site.latitude,site.longitude);
- const locationFlag=accuracy>50||dist>site.geofence_radius_m;
- const windowFlag=relativeMinute<shiftStart-240||relativeMinute>shiftEnd+360;
+ const grace=await graceFor(env,site.id,workDate);
+ const accuracyFlag=accuracy>ACCURACY_REVIEW_LIMIT_M;
+ const windowFlag=relativeMinute<shiftStart-WINDOW_BEFORE_START_MIN||relativeMinute>shiftStart+WINDOW_AFTER_START_MIN;
+ // A punch at another company site is recorded and goes to review, never refused.
+ const reviewFlag=accuracyFlag||windowFlag||otherSite||!assigned;
+ const reviewReason=otherSite?"OTHER_SITE":!assigned?"NO_ASSIGNED_SHIFT":windowFlag?"OUTSIDE_PUNCH_WINDOW":accuracyFlag?"LOCATION_REVIEW_REQUIRED":null;
  const old=await env.DB.prepare("SELECT id,clock_in_at,clock_out_at,status,late_minutes FROM attendance_days WHERE employee_id=? AND work_date=?").bind(actor.employeeId,workDate).first<{id:string;clock_in_at:string|null;clock_out_at:string|null;status:string;late_minutes:number}>();
  if(old?.status==="rejected")return json({error:"ATTENDANCE_REJECTED_CONTACT_SUPERVISOR"},409);
  const requestId=uuid();
  try{
   if(!old){
-   const id=uuid(),late=Math.max(0,relativeMinute-shiftStart-assignment.grace_minutes),status=locationFlag||windowFlag?"pending_review":"in_progress";
+   const id=uuid(),late=Math.max(0,relativeMinute-shiftStart-grace),status=reviewFlag?"pending_review":"in_progress";
    const r=await env.DB.batch([
-    env.DB.prepare("INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,clock_in_at,in_latitude,in_longitude,in_accuracy_m,distance_in_m,late_minutes,status,review_reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,actor.employeeId,workDate,assignment.shift_id,assignment.start_time,assignment.end_time,assignment.grace_minutes,employee.site_id,at,lat,lon,accuracy,Math.round(dist),late,status,windowFlag?"OUTSIDE_PUNCH_WINDOW":locationFlag?"LOCATION_REVIEW_REQUIRED":null),
-    env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"attendance.clock_in","attendance",id,JSON.stringify({work_date:workDate,status,late_minutes:late,distance_m:Math.round(dist),accuracy_m:accuracy}),requestId)
+    env.DB.prepare("INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,clock_in_at,in_latitude,in_longitude,in_accuracy_m,distance_in_m,late_minutes,status,review_reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,actor.employeeId,workDate,shift.shift_id,shift.start_time,shift.end_time,grace,site.id,at,lat,lon,accuracy,located.distance,late,status,reviewReason),
+    env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"attendance.clock_in","attendance",id,JSON.stringify({work_date:workDate,status,late_minutes:late,distance_m:located.distance,accuracy_m:accuracy,site_id:site.id,other_site:otherSite,assigned_shift:!!assigned}),requestId)
    ]);
    if(!r[0].meta.changes)return json({error:"DUPLICATE_PUNCH"},409);
-   return json({ok:true,action:"clock_in",work_date:workDate,status,late_minutes:late,distance_m:Math.round(dist)});
+   return json({ok:true,action:"clock_in",work_date:workDate,status,late_minutes:late,distance_m:located.distance,site_id:site.id,review_reason:reviewReason});
   }
   if(old.clock_out_at)return json({error:"ALREADY_CLOCKED_OUT"},409);
   if(new Date(at).getTime()<=new Date(old.clock_in_at!).getTime())return json({error:"INVALID_PUNCH_ORDER"},409);
-  const outStatus=locationFlag||windowFlag?"pending_review":old.status==="in_progress"?"accepted":old.status;
-  const reason=windowFlag?"OUTSIDE_PUNCH_WINDOW":locationFlag?"LOCATION_REVIEW_REQUIRED":null;
+  const outStatus=reviewFlag?"pending_review":old.status==="in_progress"?"accepted":old.status;
   const r=await env.DB.batch([
-   env.DB.prepare("UPDATE attendance_days SET clock_out_at=?,out_latitude=?,out_longitude=?,out_accuracy_m=?,distance_out_m=?,status=?,review_reason=COALESCE(?,review_reason),updated_at=? WHERE id=? AND clock_out_at IS NULL AND status<>'rejected'").bind(at,lat,lon,accuracy,Math.round(dist),outStatus,reason,at,old.id),
-   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"attendance.clock_out","attendance",old.id,JSON.stringify({clock_out_at:null,status:old.status}),JSON.stringify({clock_out_at:at,status:outStatus,distance_m:Math.round(dist),accuracy_m:accuracy}),requestId)
+   env.DB.prepare("UPDATE attendance_days SET clock_out_at=?,out_latitude=?,out_longitude=?,out_accuracy_m=?,distance_out_m=?,status=?,review_reason=COALESCE(?,review_reason),updated_at=? WHERE id=? AND clock_out_at IS NULL AND status<>'rejected'").bind(at,lat,lon,accuracy,located.distance,outStatus,reviewReason,at,old.id),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"attendance.clock_out","attendance",old.id,JSON.stringify({clock_out_at:null,status:old.status}),JSON.stringify({clock_out_at:at,status:outStatus,distance_m:located.distance,accuracy_m:accuracy,site_id:site.id}),requestId)
   ]);
   if(!r[0].meta.changes)return json({error:"CONCURRENT_PUNCH"},409);
   return json({ok:true,action:"clock_out",work_date:workDate,status:outStatus});
@@ -201,12 +266,16 @@ export async function reviewAttendance(req:Request,env:Env,actor:Session){
   if(!assigned)return json({error:"FORBIDDEN"},403);
  }else if(actor.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
  if(decision==="reject"&&reason.length<3)return json({error:"REASON_REQUIRED"},400);
- if(decision==="accept"&&(!row.clock_in_at||!row.clock_out_at))return json({error:"BOTH_PUNCHES_REQUIRED"},409);
+ if(decision==="accept"&&!row.clock_in_at)return json({error:"CLOCK_IN_REQUIRED"},409);
+ // Spec (attendance-payroll.md, 16 Dec): one punch is enough; the check-out is automatic
+ // seven hours after the shift start. Acceptance must not demand both punches.
+ const autoCheckout=decision==="accept"&&!row.clock_out_at;
+ const autoClockOut=autoCheckout?new Date(new Date(row.clock_in_at!).getTime()+AUTO_CHECKOUT_MINUTES*60000).toISOString():row.clock_out_at;
  const status=decision==="accept"?"accepted":"rejected",at=now();
  const r=await env.DB.batch([
-  env.DB.prepare("UPDATE attendance_days SET status=?,review_reason=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status,reason||null,actor.userId,at,at,id),
-  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"attendance."+decision,"attendance",id,JSON.stringify({status:"pending_review"}),JSON.stringify({status,reason:reason||null}),uuid())
+  env.DB.prepare("UPDATE attendance_days SET status=?,clock_out_at=COALESCE(clock_out_at,?),review_reason=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status,autoClockOut,reason||null,actor.userId,at,at,id),
+  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"attendance."+decision,"attendance",id,JSON.stringify({status:"pending_review",clock_out_at:row.clock_out_at}),JSON.stringify({status,reason:reason||null,auto_checkout:autoCheckout,clock_out_at:autoClockOut}),uuid())
  ]);
  if(!r[0].meta.changes)return json({error:"CONCURRENT_REVIEW"},409);
- return json({ok:true,attendance_id:id,status});
+ return json({ok:true,attendance_id:id,status,auto_checkout:autoCheckout,clock_out_at:autoClockOut});
 }

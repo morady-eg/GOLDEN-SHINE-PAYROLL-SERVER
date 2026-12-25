@@ -26,6 +26,7 @@ export type PayableDaysResult =
       paid_rest_dates: string[];
       absence_dates: string[];
       excluded_calendar_dates: string[];
+      review_dates: string[];
     }
   | {
       ready: false;
@@ -224,13 +225,18 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
     if (restGaps.size) return { ready: false, reason: "WEEKLY_REST_SCHEDULE_GAP", dates: [...restGaps].sort() };
     if (shiftGaps.size) return { ready: false, reason: "SHIFT_ASSIGNMENT_GAP", dates: [...shiftGaps].sort() };
     if (openWindows.size) return { ready: false, reason: "SHIFT_WINDOW_NOT_CLOSED", dates: [...openWindows].sort() };
-    if (reviews.size) return { ready: false, reason: "ATTENDANCE_REVIEW_REQUIRED", dates: [...reviews].sort() };
+    // Spec (attendance-payroll.md, 19 Dec): "a day under review counts in nothing until he
+    // decides". It is therefore not paid, not deducted and not an absence; it must not stop
+    // the rest of the month from being calculated and approved.
 
     const absenceDates = [...absences].sort();
     const presentDates = [...present].sort();
     const paidRestDates = [...paidRest].sort();
+    // A day still under review counts in nothing: it is not paid, not deducted and not an
+    // absence, so on the 30-day basis it is withheld until Ops decides. Paying an undecided
+    // day would put money out for a day nobody has confirmed.
     const payableDays = fullMonth
-      ? Math.max(0, 30 - absenceDates.length)
+      ? Math.max(0, 30 - absenceDates.length - reviews.size)
       : present.size + paidRest.size;
     if (!Number.isSafeInteger(payableDays) || payableDays > 30) {
       return { ready: false, reason: "INVALID_INPUT", dates: [] };
@@ -243,7 +249,8 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
       present_dates: presentDates,
       paid_rest_dates: paidRestDates,
       absence_dates: absenceDates,
-      excluded_calendar_dates: excludedCalendarDates
+      excluded_calendar_dates: excludedCalendarDates,
+      review_dates: [...reviews].sort()
     };
   } catch {
     return { ready: false, reason: "INVALID_INPUT", dates: [] };

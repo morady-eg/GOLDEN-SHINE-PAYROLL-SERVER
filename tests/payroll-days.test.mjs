@@ -199,7 +199,9 @@ test("a new hire month counts accepted presence plus fixed/approved rest dates",
   }
 });
 
-test("pending review on a working day blocks payroll instead of guessing",()=>{
+test("a day under review counts in nothing and does not block the month",()=>{
+  // Spec (attendance-payroll.md, 19 Dec): the day counts in nothing until Ops decides, and
+  // one undecided day must not stop the rest of the month being calculated.
   const input=structuredClone(base);
   input.month_key="2026-04";
   input.now_iso="2026-05-02T12:00:00Z";
@@ -207,7 +209,10 @@ test("pending review on a working day blocks payroll instead of guessing",()=>{
   acceptedForWorkingDays(input,"2026-04-01","2026-04-30");
   input.attendance.find(x=>x.work_date==="2026-04-06").status="pending_review";
   const result=derivePayableDays(input);
-  assert.deepEqual(result,{ready:false,reason:"ATTENDANCE_REVIEW_REQUIRED",dates:["2026-04-06"]});
+  assert.equal(result.ready,true,JSON.stringify(result));
+  assert.deepEqual(result.review_dates,["2026-04-06"]);
+  assert.deepEqual(result.absence_dates,[]);
+  assert.equal(result.payable_days,29);
 });
 
 test("a missing shift assignment blocks absence inference",()=>{
