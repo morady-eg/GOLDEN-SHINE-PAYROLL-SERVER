@@ -81,3 +81,13 @@ calculated but not approved carries `approved: false` and `net_pay: null` so the
 The running summary reports what has been earned to date, what is pending, what is deducted and what
 is withheld, all from the same tables. Only the caller's own employee row is ever read: another
 employee's id answers `403`.
+
+## Employee photos (migration `0071`)
+
+`POST`, `GET` and `DELETE /me/photo` for the employee himself, and `POST /admin/employees/{id}/photo`
+for ops. The bytes go to the `PHOTOS` KV namespace through `src/photo-storage.ts` (three calls:
+put, get, delete); `employee_photos` holds the pointer, the content type, the size and the sha256,
+one row per employee, replaced in place. The type is sniffed from the bytes rather than trusted from
+the header, the cap is 2 MiB enforced while reading, and a missing photo answers `404 PHOTO_NOT_FOUND`
+so the app can show a placeholder without treating it as a failure. Deleting removes both the object
+and the row.

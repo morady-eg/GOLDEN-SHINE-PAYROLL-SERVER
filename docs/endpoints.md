@@ -33,6 +33,7 @@ routes that answer without a session; everything else answers `401 UNAUTHORIZED`
 | POST | `/push/unregister` | `unregisterPushToken` (push.ts) | any signed-in session |
 | GET | `/me/payslip/{month}` | `myPayslip` (me.ts) | any signed-in session |
 | GET | `/me/money` | `myMoney` (me.ts) | any signed-in session |
+| POST | `/admin/employees/{id}/photo` | `adminPhoto` (photos.ts) | role `ops_manager` |
 | GET | `/notifications` | `listNotifications` (notifications.ts) | any signed-in session |
 | POST | `/notifications/read-all` | `markAllNotificationsRead` (notifications.ts) | any signed-in session |
 | POST | `/notifications/{id}/read` | `markNotificationRead` (notifications.ts) | any signed-in session |
@@ -134,6 +135,9 @@ refuse a write after the handler has decided to allow it; when it does, the rout
   record, `403 FORBIDDEN` when the request names another employee, `400 INVALID_MONTH`.
 - `POST /push/register` and `/unregister`: `400 INVALID_BODY`, `400 INVALID_REGISTRATION`,
   `404 DEVICE_NOT_FOUND`, `403 FORBIDDEN` for another user's device, `409 REGISTRATION_CONFLICT`.
+- `/me/photo` and `POST /admin/employees/{id}/photo`: `415 UNSUPPORTED_IMAGE_TYPE` (the bytes are
+  sniffed, not the header), `413 PHOTO_TOO_LARGE`, `400 PHOTO_REQUIRED`, `404 PHOTO_NOT_FOUND`,
+  `403 FORBIDDEN`, `503 PHOTO_STORAGE_NOT_BOUND` when the PHOTOS namespace is not bound.
 - `GET /admin/locks`: `400 INVALID_STATUS`.
 - `GET /admin/attendance/grace`: `400 INVALID_DATE`.
 - `GET /reports/attendance.pdf`: same data and the same errors as `GET /reports/attendance`.

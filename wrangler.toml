@@ -8,3 +8,7 @@ workers_dev = true
 binding = "DB"
 database_name = "golden-shine-payroll-staging-20261225"
 database_id = "e4e78bf4-9ff5-420c-accf-6a31a521c9bd"
+
+[[kv_namespaces]]
+binding = "PHOTOS"
+id = "2ec8c59f564842afbf70feac3379983f"
