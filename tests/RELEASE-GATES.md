@@ -39,6 +39,7 @@
 - [ ] An operator cannot change their own role or deactivate their own account.
 - [ ] User create/update audit entries exist only after successful state changes.
 - [x] Permission catalog, per-user effective permission listing, and Ops-only revocation API are wired to Worker routes; D1 writes create append-only before/after audit events.
+- [x] Revoking `users.read`, `users.manage`, or `devices.manage` blocks the corresponding user directory/mutations, device management, and GS assignment routes (admin-permissions regression tests).
 - [x] GM/deputy audit reads mask actor user IDs and names; Ops audit reads retain actor identity (audit API tests).
 - [ ] Notification center and push delivery: not implemented. Define event-to-recipient rules, in-app read state, retention, and whether push delivery is required before implementation.
 - [ ] Every future business endpoint enforces permission AND row/site scope; returning a permission list alone is not authorization.
