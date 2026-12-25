@@ -9,7 +9,6 @@ CREATE TABLE payroll_deduction_cap_usage (
  base_salary_piasters INTEGER NOT NULL CHECK(typeof(base_salary_piasters)='integer' AND base_salary_piasters>0),
  reserved_amount_piasters INTEGER NOT NULL CHECK(
   typeof(reserved_amount_piasters)='integer' AND reserved_amount_piasters>=0
-  AND reserved_amount_piasters<=base_salary_piasters
  ),
  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  FOREIGN KEY(payroll_period_employee_id,employee_id,payroll_period_id)
