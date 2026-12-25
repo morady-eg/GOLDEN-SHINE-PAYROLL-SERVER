@@ -226,6 +226,10 @@ test("duplicate final-pay request is rejected and snapshot inputs become immutab
 test("actual close endpoint closes after complete roster final-pay coverage and replays idempotently",async()=>{
  const second=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-employee2",[employee2]),env,ops));
  assert.equal(second.status,201,JSON.stringify(second.body));
+ assert.equal(second.body.snapshots[0].deductions_withheld_piasters,1000);
+ assert.equal(second.body.snapshots[0].net_pay_piasters,9000);
+ const adminExpenseStatus=await db.prepare("SELECT status FROM deduction_ledger WHERE employee_id=? AND category='expense'").bind(employee2).first();
+ assert.equal(adminExpenseStatus.status,"applied");
  const selfApproval=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"ops-self-approve-final-pay-0001"})}),env,ops));
  assert.equal(selfApproval.status,403);
  assert.equal(selfApproval.body.error,"PAYROLL_SELF_APPROVAL_FORBIDDEN");
