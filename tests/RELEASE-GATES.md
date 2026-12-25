@@ -5,7 +5,7 @@
 - [ ] Employee A cannot read Employee B.
 - [ ] General supervisor cannot access financial data or attachments.
 - [ ] GM and deputy accounts do not receive approver identity.
-- [x] Deputy_accounts alone can approve a complete final-pay roster; Ops alone performs the separate close action (migration 0043 + route tests).
+- [x] Deputy_accounts or a different Ops account can approve a complete final-pay roster; the period/snapshot preparer cannot self-approve, and Ops performs the separate close action (migration 0043 + route tests).
 - [x] D1 rejects close without deputy approval and freezes reviewed payroll inputs after approval (migration 0043 + financial invariant tests).
 - [x] Financial ledger self-approval is rejected by a database trigger (SQLite behavior test).
 - [ ] Duplicate concurrent approval applies exactly once.
