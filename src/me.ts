@@ -1,5 +1,6 @@
 import type { Env, Session } from "./identity.ts";
 import { formatPiasters } from "./pdf-report.ts";
+import { loadPermissions } from "./authorization.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const monthOk=(v:string)=>monthOkPattern.test(v);
@@ -34,6 +35,7 @@ async function approvalFor(env:Env,periodId:string){
 
 // GET /me/payslip/{month}
 export async function myPayslip(env:Env,actor:Session,month:string,requestedEmployeeId:string|null){
+ if(!(await loadPermissions(env,actor)).includes("self.view"))return json({error:"FORBIDDEN"},403);
  if(actor.employeeId===null)return json({error:"NOT_AN_EMPLOYEE"},403);
  // Somebody else's id is refused with 403, never 404: this route is not a place to probe for ids.
  if(requestedEmployeeId&&requestedEmployeeId!==actor.employeeId)return json({error:"FORBIDDEN"},403);
@@ -85,6 +87,7 @@ export async function myPayslip(env:Env,actor:Session,month:string,requestedEmpl
 
 // GET /me/money: the running summary for the current month.
 export async function myMoney(env:Env,actor:Session){
+ if(!(await loadPermissions(env,actor)).includes("self.view"))return json({error:"FORBIDDEN"},403);
  if(actor.employeeId===null)return json({error:"NOT_AN_EMPLOYEE"},403);
  const month=cairoToday().slice(0,7);
  const period=await periodFor(env,month);

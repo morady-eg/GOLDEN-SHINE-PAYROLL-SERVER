@@ -276,7 +276,7 @@ export async function reviewAttendance(req:Request,env:Env,actor:Session){
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.attendance_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["accept","reject"].includes(String(decision))||reason.length>240)return json({error:"INVALID_REQUEST"},400);
- const row=await env.DB.prepare("SELECT a.id,a.employee_id,a.site_id,a.status,a.clock_in_at,a.clock_out_at,e.supervisor_employee_id FROM attendance_days a JOIN employees e ON e.id=a.employee_id WHERE a.id=?").bind(id).first<{id:string;employee_id:string;site_id:string;status:string;clock_in_at:string|null;clock_out_at:string|null;supervisor_employee_id:string|null}>();
+ const row=await env.DB.prepare("SELECT a.id,a.employee_id,a.site_id,a.status,a.clock_in_at,a.clock_out_at FROM attendance_days a JOIN employees e ON e.id=a.employee_id WHERE a.id=?").bind(id).first<{id:string;employee_id:string;site_id:string;status:string;clock_in_at:string|null;clock_out_at:string|null}>();
  if(!row)return json({error:"NOT_FOUND"},404);
  if(row.status!=="pending_review")return json({error:"INVALID_STATE"},409);
  if(row.employee_id===actor.employeeId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);

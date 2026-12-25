@@ -276,3 +276,22 @@ untouched, so each grant and revoke still records its reason and before/after. T
 alternatives in `docs/decisions/permission-grants.md`; the review of employees, sites, jobs and
 supervision, with the 45-against-57 permission-key comparison and the six final-approval keys, is
 `docs/review/04-employees-sites-jobs.md`.
+
+## Part five — the guards around employees (migration `0076`)
+
+- A general supervisor now opens only the files of the employees assigned to him; the single-file
+  route applies the same scope the list route always did (`src/organization.ts`).
+- Salary history is a permission, not a role: `employees.salary.read`, reserved to ops (it can never
+  be granted), and an employee always sees his own.
+- The final delete exists and is ops-only: `employees.delete`, a written reason, an audit row holding
+  the whole row before it goes, and a refusal when a login, payroll, salary history or the deduction
+  ledger still points at the employee. Nothing is deleted automatically; terminating a contract is
+  still the normal exit.
+- `employees.supervisor_employee_id` is retired: the three database guards on it could never fire and
+  the cycle check under it could never run, because the API refused to write the column at all. The
+  pointer now aborts on any write, and the demotion guard reads `general_supervisor_assignments`
+  instead of the retired column. Decision and rejected alternatives: `docs/decisions/retire-supervisor-pointer.md`.
+- Five permission keys that no route checked are gone from the catalog (`money.read`, `reports.read`,
+  `attachments.read`, `notifications.manage`) and `self.view` now guards the employee's own money
+  routes, so no row on the permissions screen promises something the server does not enforce.
+- The supervisor-assignment audit no longer invents a before-state for a row that did not exist.

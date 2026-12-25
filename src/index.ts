@@ -18,7 +18,7 @@ import { listAuditEvents } from "./audit";
 import { listUsers, createUser, updateUser, adminResetPassword } from "./users";
 import { listGeneralSupervisorAssignments, mutateGeneralSupervisorAssignment } from "./supervisor-assignments";
 import { listEmployees } from "./employees";
-import { listSites, listJobs, saveSite, saveJob, saveEmployee, getEmployee, getEmployeeSalaryHistory } from "./organization";
+import { deleteEmployee, listSites, listJobs, saveSite, saveJob, saveEmployee, getEmployee, getEmployeeSalaryHistory } from "./organization";
 import { createShift, listShifts, assignShift, setSiteGeofence, punch, myAttendance, teamAttendance, reviewAttendance, setAttendanceGrace, getAttendanceGrace, manualAttendance, editAttendance } from "./attendance";
 import { requestWeeklyRest, listWeeklyRest, decideWeeklyRest } from "./weekly-rest";
 import { deleteEmployeeWeeklyRest, listEmployeeWeeklyRest, setEmployeeWeeklyRest } from "./weekly-rest-schedule";
@@ -152,6 +152,7 @@ export default {
   if(request.method==="POST"&&url.pathname==="/admin/jobs/update")return await saveJob(request,env,session,true);
   if(request.method==="POST"&&url.pathname==="/admin/employees")return await saveEmployee(request,env,session,false);
   if(request.method==="POST"&&url.pathname==="/admin/employees/update")return await saveEmployee(request,env,session,true);
+  if(request.method==="DELETE"&&/^\/admin\/employees\/[0-9a-f-]{36}$/i.test(url.pathname))return await deleteEmployee(request,env,session,url.pathname.split("/")[3]);
   if(request.method==="GET"&&url.pathname==="/finance/audit")return await listAuditEvents(url,env,session);
   // Each of these carries its own ops guard. There is no gate in the middle of the table: a route is
   // only as open as its own line says, so a new route cannot inherit a permission by where it sits.

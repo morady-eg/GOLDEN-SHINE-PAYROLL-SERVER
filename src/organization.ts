@@ -102,18 +102,16 @@ export async function saveEmployee(req:Request,env:Env,actor:Session,update=fals
  if(!(await allowed(env,actor,"employees.manage")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const code=text(d.employee_code,40).toUpperCase(),name=text(d.full_name,160),jobId=d.job_id,siteId=d.site_id;
- const supervisorId=d.supervisor_employee_id===null||d.supervisor_employee_id===""||d.supervisor_employee_id===undefined?null:d.supervisor_employee_id;
  // Login and password reset match on these (new-server.md, Passwords and devices).
  const mobile=d.mobile===undefined?undefined:(d.mobile===null||d.mobile===""?null:String(d.mobile).trim());
  const nationalId=d.national_id===undefined?undefined:(d.national_id===null||d.national_id===""?null:String(d.national_id).trim());
  if((mobile!==undefined&&mobile!==null&&!/^01\d{9}$/.test(mobile))||(nationalId!==undefined&&nationalId!==null&&!/^\d{14}$/.test(nationalId)))return json({error:"INVALID_REQUEST"},400);
  const status=update?d.employment_status:"active";
- if(supervisorId!==null)return json({error:"USE_GENERAL_SUPERVISOR_ASSIGNMENT_ENDPOINT"},400);
- if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>160||!idOk(jobId)||!idOk(siteId)||(supervisorId!==null&&!idOk(supervisorId))||!["active","suspended","terminated"].includes(String(status))||(update&&!idOk(d.employee_id))||(d.hired_at!==undefined&&d.hired_at!==null&&!dateOnly(d.hired_at))||(d.terminated_at!==undefined&&d.terminated_at!==null&&!dateOnly(d.terminated_at)))return json({error:"INVALID_REQUEST"},400);
+ if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>160||!idOk(jobId)||!idOk(siteId)||!["active","suspended","terminated"].includes(String(status))||(update&&!idOk(d.employee_id))||(d.hired_at!==undefined&&d.hired_at!==null&&!dateOnly(d.hired_at))||(d.terminated_at!==undefined&&d.terminated_at!==null&&!dateOnly(d.terminated_at)))return json({error:"INVALID_REQUEST"},400);
  const id=update?d.employee_id as string:uuid(),at=now();
  const refs=await env.DB.prepare("SELECT (SELECT is_active FROM jobs WHERE id=?) AS job_active,(SELECT is_active FROM sites WHERE id=?) AS site_active").bind(jobId,siteId).first<{job_active:number|null;site_active:number|null}>();
  if(!refs||refs.job_active!==1||refs.site_active!==1)return json({error:"INACTIVE_OR_MISSING_REFERENCE"},400);
- const old=update?await env.DB.prepare("SELECT employee_code,full_name,job_id,site_id,supervisor_employee_id,employment_status,hired_at,terminated_at,mobile,national_id,updated_at FROM employees WHERE id=?").bind(id).first<{employee_code:string;full_name:string;job_id:string;site_id:string;supervisor_employee_id:string|null;employment_status:string;hired_at:string|null;terminated_at:string|null;mobile:string|null;national_id:string|null;updated_at:string}>():null;
+ const old=update?await env.DB.prepare("SELECT employee_code,full_name,job_id,site_id,employment_status,hired_at,terminated_at,mobile,national_id,updated_at FROM employees WHERE id=?").bind(id).first<{employee_code:string;full_name:string;job_id:string;site_id:string;employment_status:string;hired_at:string|null;terminated_at:string|null;mobile:string|null;national_id:string|null;updated_at:string}>():null;
  if(update&&!old)return json({error:"NOT_FOUND"},404);
  const hiredAt=update?(d.hired_at===undefined?old!.hired_at:d.hired_at as string|null):(d.hired_at??null) as string|null;
  const nextMobile=update?(mobile===undefined?old!.mobile:mobile):(mobile??null);
@@ -128,20 +126,16 @@ export async function saveEmployee(req:Request,env:Env,actor:Session,update=fals
   const history=await env.DB.prepare("SELECT 1 FROM employee_salary_history WHERE employee_id=? UNION ALL SELECT 1 FROM payroll_period_employees WHERE employee_id=? UNION ALL SELECT 1 FROM attendance_days WHERE employee_id=? UNION ALL SELECT 1 FROM weekly_rest_requests WHERE employee_id=? LIMIT 1").bind(id,id,id,id).first();
   if(history)return json({error:"EMPLOYEE_HIRE_DATE_IMMUTABLE"},409);
  }
- if(update&&supervisorId){
-  const cycle=await env.DB.prepare("WITH RECURSIVE descendants(id) AS (SELECT id FROM employees WHERE supervisor_employee_id=? UNION ALL SELECT e.id FROM employees e JOIN descendants d ON e.supervisor_employee_id=d.id) SELECT 1 FROM descendants WHERE id=? LIMIT 1").bind(id,supervisorId).first();
-  if(cycle)return json({error:"SUPERVISOR_CYCLE"},409);
- }
  try{
   const statements=update?[
-   env.DB.prepare("UPDATE employees SET employee_code=?,full_name=?,job_id=?,site_id=?,supervisor_employee_id=?,employment_status=?,hired_at=?,terminated_at=?,mobile=?,national_id=?,updated_at=? WHERE id=? AND updated_at=?").bind(code,name,jobId,siteId,supervisorId,status,hiredAt,terminatedAt,nextMobile,nextNationalId,at,id,old!.updated_at),
-   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"employee.updated","employee",id,JSON.stringify({employee_code:old!.employee_code,full_name:old!.full_name,job_id:old!.job_id,site_id:old!.site_id,supervisor_employee_id:old!.supervisor_employee_id,employment_status:old!.employment_status,hired_at:old!.hired_at,terminated_at:old!.terminated_at}),JSON.stringify({employee_code:code,full_name:name,job_id:jobId,site_id:siteId,supervisor_employee_id:supervisorId,employment_status:status,hired_at:hiredAt,terminated_at:terminatedAt,mobile:nextMobile,national_id_set:nextNationalId!==null}),uuid())
+   env.DB.prepare("UPDATE employees SET employee_code=?,full_name=?,job_id=?,site_id=?,employment_status=?,hired_at=?,terminated_at=?,mobile=?,national_id=?,updated_at=? WHERE id=? AND updated_at=?").bind(code,name,jobId,siteId,status,hiredAt,terminatedAt,nextMobile,nextNationalId,at,id,old!.updated_at),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"employee.updated","employee",id,JSON.stringify({employee_code:old!.employee_code,full_name:old!.full_name,job_id:old!.job_id,site_id:old!.site_id,employment_status:old!.employment_status,hired_at:old!.hired_at,terminated_at:old!.terminated_at}),JSON.stringify({employee_code:code,full_name:name,job_id:jobId,site_id:siteId,employment_status:status,hired_at:hiredAt,terminated_at:terminatedAt,mobile:nextMobile,national_id_set:nextNationalId!==null}),uuid())
   ]:[
-   env.DB.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id,supervisor_employee_id,employment_status,hired_at,mobile,national_id) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(id,code,name,jobId,siteId,supervisorId,"active",d.hired_at??null,nextMobile,nextNationalId),
-   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"employee.created","employee",id,JSON.stringify({employee_code:code,full_name:name,job_id:jobId,site_id:siteId,supervisor_employee_id:supervisorId,employment_status:"active",hired_at:d.hired_at??null,mobile:nextMobile,national_id_set:nextNationalId!==null}),uuid())
+   env.DB.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id,employment_status,hired_at,mobile,national_id) VALUES(?,?,?,?,?,?,?,?,?)").bind(id,code,name,jobId,siteId,"active",d.hired_at??null,nextMobile,nextNationalId),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"employee.created","employee",id,JSON.stringify({employee_code:code,full_name:name,job_id:jobId,site_id:siteId,employment_status:"active",hired_at:d.hired_at??null,mobile:nextMobile,national_id_set:nextNationalId!==null}),uuid())
   ];
   const r=await env.DB.batch(statements);if(!r[0].meta.changes)return json({error:"NOT_FOUND"},404);
-  return json({ok:true,employee:{id,employee_code:code,full_name:name,job_id:jobId,site_id:siteId,supervisor_employee_id:supervisorId,employment_status:status,hired_at:hiredAt,terminated_at:terminatedAt,mobile:nextMobile,national_id_set:nextNationalId!==null}});
+  return json({ok:true,employee:{id,employee_code:code,full_name:name,job_id:jobId,site_id:siteId,employment_status:status,hired_at:hiredAt,terminated_at:terminatedAt,mobile:nextMobile,national_id_set:nextNationalId!==null}});
  }catch{return json({error:"EMPLOYEE_CONFLICT_OR_REFERENCE"},409)}
 }
 
@@ -152,14 +146,52 @@ export async function getEmployee(employeeId:string,env:Env,actor:Session){
  const self=actor.employeeId!==null&&actor.employeeId===employeeId;
  if(!self&&!(await allowed(env,actor,"employees.read")))return json({error:"FORBIDDEN"},403);
  if(!idOk(employeeId))return json({error:"INVALID_EMPLOYEE"},400);
- const row=await env.DB.prepare("SELECT e.id,e.employee_code,e.full_name,e.job_id,j.title AS job_title,e.site_id,s.name AS site_name,e.employment_status,e.hired_at,e.terminated_at,e.mobile,e.supervisor_employee_id FROM employees e LEFT JOIN jobs j ON j.id=e.job_id LEFT JOIN sites s ON s.id=e.site_id WHERE e.id=?").bind(employeeId).first();
+ const row=await env.DB.prepare("SELECT e.id,e.employee_code,e.full_name,e.job_id,j.title AS job_title,e.site_id,s.name AS site_name,e.employment_status,e.hired_at,e.terminated_at,e.mobile FROM employees e LEFT JOIN jobs j ON j.id=e.job_id LEFT JOIN sites s ON s.id=e.site_id WHERE e.id=?").bind(employeeId).first();
  if(!row)return json({error:"EMPLOYEE_NOT_FOUND"},404);
+ // The list route scopes a general supervisor to his assigned employees; this route has to do the
+ // same, or an id he guessed opens a file the list would never show him.
+ if(!self&&actor.role==="general_supervisor"){
+  const assigned=await env.DB.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(actor.userId,employeeId).first();
+  if(!assigned)return json({error:"FORBIDDEN"},403);
+ }
  return json({employee:row});
 }
 export async function getEmployeeSalaryHistory(employeeId:string,env:Env,actor:Session){
- if(!["ops_manager","gm","deputy_accounts","employee"].includes(actor.role))return json({error:"FORBIDDEN"},403);
  if(!idOk(employeeId))return json({error:"INVALID_EMPLOYEE"},400);
- if(actor.role==="employee"&&actor.employeeId!==employeeId)return json({error:"FORBIDDEN"},403);
+ // Salary is a permission, not a role: employees.salary.read is reserved to ops (NON_GRANTABLE), and
+ // an employee always sees his own history without it.
+ const own=actor.employeeId!==null&&actor.employeeId===employeeId;
+ if(!own&&!(await allowed(env,actor,"employees.salary.read")))return json({error:"FORBIDDEN"},403);
  const rows=await env.DB.prepare("SELECT id,effective_from,monthly_salary_piasters,created_at FROM employee_salary_history WHERE employee_id=? ORDER BY effective_from DESC LIMIT 100").bind(employeeId).all();
  return json({employee_id:employeeId,salary_history:rows.results||[]});
+}
+
+// The final delete. Terminating a contract is the normal way an employee leaves (employment_status
+// 'terminated'); this route exists for a record that should never have existed. It is ops only, it
+// needs a written reason, and it refuses to erase anything money already refers to: payroll rows,
+// salary history and the deduction ledger stay, so the employee stays. Every refusal names the
+// reason, and nothing is ever deleted automatically.
+export async function deleteEmployee(req:Request,env:Env,actor:Session,employeeId:string){
+ if(actor.role!=="ops_manager"||!(await allowed(env,actor,"employees.delete")))return json({error:"FORBIDDEN"},403);
+ if(!idOk(employeeId))return json({error:"INVALID_EMPLOYEE"},400);
+ let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const reason=typeof d.reason==="string"?d.reason.trim():"";
+ if(reason.length<10||reason.length>500)return json({error:"REASON_REQUIRED"},400);
+ const row=await env.DB.prepare("SELECT id,employee_code,full_name,job_id,site_id,employment_status,hired_at,terminated_at,mobile,created_at,updated_at FROM employees WHERE id=?").bind(employeeId).first();
+ if(!row)return json({error:"EMPLOYEE_NOT_FOUND"},404);
+ const linked=await env.DB.prepare("SELECT id FROM users WHERE employee_id=? LIMIT 1").bind(employeeId).first<{id:string}>();
+ if(linked)return json({error:"EMPLOYEE_HAS_USER_ACCOUNT"},409);
+ const money=await env.DB.prepare(`SELECT 1 AS hit FROM payroll_period_employees WHERE employee_id=?
+   UNION ALL SELECT 1 FROM employee_salary_history WHERE employee_id=?
+   UNION ALL SELECT 1 FROM deduction_ledger WHERE employee_id=? LIMIT 1`).bind(employeeId,employeeId,employeeId).first<{hit:number}>();
+ if(money)return json({error:"EMPLOYEE_HAS_FINANCIAL_HISTORY"},409);
+ const requestId=uuid();
+ try{
+  const r=await env.DB.batch([
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,reason,request_id) VALUES(?,?,?,?,?,?,?,?,?)").bind(uuid(),actor.userId,actor.role,"employee.deleted","employee",employeeId,JSON.stringify(row),reason,requestId),
+   env.DB.prepare("DELETE FROM employees WHERE id=?").bind(employeeId)
+  ]);
+  if(r[1].meta.changes<1)return json({error:"EMPLOYEE_NOT_FOUND"},404);
+ }catch{return json({error:"EMPLOYEE_HAS_RECORDS"},409)}
+ return json({ok:true,employee_id:employeeId,request_id:requestId});
 }
