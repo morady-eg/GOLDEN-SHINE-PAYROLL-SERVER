@@ -46,7 +46,7 @@ export async function listPayrollFinalPaySnapshots(url:URL,env:Env,actor:Session
  const rows=await env.DB.prepare(`SELECT employee_id,gross_entitlement_piasters,deductions_withheld_piasters,
   deductions_uncollected_piasters,net_pay_piasters,source_hash
   FROM payroll_final_pay_snapshots WHERE payroll_period_id=? AND (?='' OR employee_id>?)
-  ORDER BY employee_id LIMIT ?`).bind(periodId,after,after,limit).all<Omit<FinalPayRow,"id"|"base_pay_piasters"|"earnings_total_piasters"|"deductions_requested_piasters"|"calculation_json">>();
+  ORDER BY employee_id LIMIT ?`).bind(periodId,after,after,limit).all<Omit<FinalPayRow,"id"|"created_by_user_id"|"base_pay_piasters"|"earnings_total_piasters"|"deductions_requested_piasters"|"calculation_json">>();
  const items=rows.results||[];
  return json({period:{id:period.id,month_key:period.month_key,status:period.status,approved_at:period.approved_at,
   approved_employee_count:period.approved_employee_count,approved_snapshot_hash:period.approved_snapshot_hash},
