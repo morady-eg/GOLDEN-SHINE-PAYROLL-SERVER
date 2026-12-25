@@ -72,6 +72,7 @@ before(async()=>{
  await db.prepare("INSERT INTO employees(id) VALUES(?)").bind(employee2).run();
  await db.prepare("INSERT INTO users VALUES(?,'employee',1,?)").bind(employeeSession.userId,employeeSession.employeeId).run();
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,?)").bind(selfOps.userId,selfOps.employeeId).run();
+ await applyMigration("migrations/0042_payroll_cap_and_self_approval_guards.sql");
  await db.prepare("INSERT INTO payroll_periods(id,month_key,status) VALUES(?,'2026-12','open')").bind(period).run();
  await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(pe,period,employee).run();
  await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(pe2,period,employee2).run();
@@ -90,7 +91,6 @@ before(async()=>{
   .bind("expense-final-0001",period,pe,employee,"expense","expense","expense-source-1",ops.userId).run();
  await db.prepare("INSERT INTO payroll_earnings VALUES(?,?,?,?,?,?,500)")
   .bind("bonus-final-0001",period,pe,employee,"bonus","bonus-source-1").run();
- await applyMigration("migrations/0042_payroll_cap_and_self_approval_guards.sql");
  await applyMigration("migrations/0043_payroll_deputy_approval.sql");
 });
 after(async()=>{await mf.dispose();});
