@@ -306,13 +306,12 @@ INSERT INTO deduction_ledger(
 ) VALUES('forged-penalty','p-cap','pe-cap','cap_emp','penalty','penalty','pen-1',3000,'pending_ops','sup_user','penalty-source-pen-1');
 "
 
-sql "
+expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('over-cap','p-cap','pe-cap','cap_emp','penalty','penalty','pen-1',3001,'pending_ops','sup_user','penalty-source-pen-1');
 "
-assert_eq "SELECT amount_piasters FROM deduction_ledger WHERE id='over-cap';" "3001" "deduction request above base salary is retained for earned-pay allocation"
 sql "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
@@ -362,6 +361,21 @@ SET status='approved',last_actor_user_id='ops',last_request_id='self-approve-000
 WHERE id='self-approval';
 "
 
+# An Ops account linked to the target employee cannot approve a request created by a different account.
+sql "
+INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
+VALUES('ops-linked-employee','ops-linked-employee','x','x','ops_manager','emp',1);
+INSERT INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id)
+VALUES('linked-self-exp','pe3','emp',100,'Linked self-approval test','employee_user','linked-self-exp-0001');
+INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id)
+VALUES('linked-self-deduction','p3','pe3','emp','expense','expense','linked-self-exp',100,'pending_supervisor','employee_user','linked-self-create-0001');
+UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='linked-self-handoff-0001',updated_at=CURRENT_TIMESTAMP
+WHERE id='linked-self-deduction';
+"
+expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
+UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops-linked-employee',last_request_id='linked-self-approve-0001',updated_at=CURRENT_TIMESTAMP
+WHERE id='linked-self-deduction';
+"
 assert_eq "SELECT COUNT(*) FROM deduction_approval_events WHERE deduction_id='d1';" "4" "creation, supervisor handoff, approval and application have immutable decision history"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='deduction_ledger' AND target_id='d1';" "4" "financial lifecycle writes general audit events"
 expect_fail "DEDUCTION_APPROVAL_AUDIT_IMMUTABLE" "DELETE FROM deduction_approval_events WHERE deduction_id='d1';"
@@ -376,13 +390,13 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('d2','p-cap','pe-cap','cap_emp','penalty','penalty','pen-2',2999,'pending_ops','sup_user','penalty-source-pen-2');
 "
-sql "
+expect_fail "DEDUCTION_CAP_OR_PERIOD_CLOSED" "
 INSERT INTO deduction_ledger(
  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('d3','p-cap','pe-cap','cap_emp','penalty','penalty','pen-3',1,'pending_ops','sup_user','penalty-source-pen-3');
 "
-assert_eq "SELECT COUNT(*) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "5" "multiple requests may exceed salary until final earned-pay allocation"
+assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "10000" "monthly deduction reservations cannot exceed base salary"
 sql "UPDATE deduction_ledger SET status='rejected',last_actor_user_id='ops',last_request_id='reject-d2-0001',decision_reason='Invalid request',updated_at=CURRENT_TIMESTAMP WHERE id='d2';"
 sql "
 INSERT INTO deduction_ledger(
@@ -390,7 +404,7 @@ INSERT INTO deduction_ledger(
  amount_piasters,status,created_by_user_id,last_request_id
 ) VALUES('d4','p-cap','pe-cap','cap_emp','penalty','penalty','pen-4',2999,'pending_ops','sup_user','penalty-source-pen-4');
 "
-assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "13002" "rejected reservation released while over-entitlement requests remain recorded"
+assert_eq "SELECT SUM(amount_piasters) FROM deduction_ledger WHERE payroll_period_employee_id='pe-cap' AND status IN ('pending_supervisor','pending_ops','approved','applied');" "10000" "rejected reservation releases room under monthly salary cap"
 
 
 expect_fail "PAYROLL_SNAPSHOT_OPS_REQUEST_OR_OPEN_PERIOD_REQUIRED" "
