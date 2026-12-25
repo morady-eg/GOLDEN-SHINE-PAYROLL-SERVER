@@ -6,6 +6,9 @@ import type { LatenessBand, LatenessPolicy } from "./payroll-lateness-money.ts";
 // The lateness switch. One master `enabled` above three bands; the payroll engine reads them through
 // `loadLatenessPolicy`, so "off" means a deduction of exactly zero rather than a constant in code.
 
+// The accepted grace range, one number for the reader, the writer and the attendance screen.
+export const GRACE_MAX_MINUTES=180;
+
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
 const now=()=>new Date().toISOString();
@@ -27,16 +30,29 @@ type BandRow={id:string;position:number;from_minute:number;to_minute:number|null
 
 /** What the payroll engine uses. Null means the tables could not be read, and the caller keeps the
  * behaviour it had before this table existed rather than silently charging nothing. */
-export async function loadLatenessPolicy(env:Env):Promise<LatenessPolicy|null>{
+export type LatenessPolicyLoad =
+ | {ok:true;policy:LatenessPolicy|null}
+ | {ok:false;error:"LATENESS_SETTINGS_INVALID";field:"grace_minutes"|"enabled";value:string};
+
+/** What the payroll engine uses. A missing row means the tables could not be read, and the caller
+ * keeps the behaviour it had before this table existed. A row that exists with a value outside the
+ * accepted range is refused by name: a silent fallback would let someone believe a wrong setting took
+ * effect, and a negative grace charges minutes that were never late. */
+export async function loadLatenessPolicy(env:Env):Promise<LatenessPolicyLoad>{
  try{
   const [settings,bands]=await Promise.all([
    env.DB.prepare("SELECT enabled,grace_minutes FROM lateness_settings WHERE id='default'").first<{enabled:number;grace_minutes:number}>(),
    env.DB.prepare("SELECT id,position,from_minute,to_minute,enabled,value_kind,value FROM lateness_bands ORDER BY position").all<BandRow>(),
   ]);
-  if(!settings)return null;
-  return {
-   enabled:Number(settings.enabled)===1,
-   grace_minutes:Number(settings.grace_minutes),
+  if(!settings)return {ok:true,policy:null};
+  const enabled=Number(settings.enabled),grace=Number(settings.grace_minutes);
+  if(!Number.isInteger(enabled)||(enabled!==0&&enabled!==1))
+   return {ok:false,error:"LATENESS_SETTINGS_INVALID",field:"enabled",value:String(settings.enabled)};
+  if(!Number.isInteger(grace)||grace<0||grace>GRACE_MAX_MINUTES)
+   return {ok:false,error:"LATENESS_SETTINGS_INVALID",field:"grace_minutes",value:String(settings.grace_minutes)};
+  return {ok:true,policy:{
+   enabled:enabled===1,
+   grace_minutes:grace,
    bands:(bands.results||[]).map(row=>({
     from_minute:Number(row.from_minute),
     to_minute:row.to_minute===null?null:Number(row.to_minute),
@@ -44,8 +60,8 @@ export async function loadLatenessPolicy(env:Env):Promise<LatenessPolicy|null>{
     value_kind:row.value_kind,
     value:Number(row.value),
    })),
-  };
- }catch{return null;}
+  }};
+ }catch{return {ok:true,policy:null};}
 }
 
 export type PolicyCheck={ok:true;enabled:boolean;grace_minutes:number;bands:LatenessBand[]}|{ok:false;error:string};
@@ -57,7 +73,7 @@ export function validatePolicy(input:unknown):PolicyCheck{
  const body=input as Record<string,unknown>;
  if(typeof body.enabled!=="boolean")return {ok:false,error:"INVALID_ENABLED"};
  const grace=body.grace_minutes;
- if(typeof grace!=="number"||!Number.isInteger(grace)||grace<0||grace>240)return {ok:false,error:"INVALID_GRACE"};
+ if(typeof grace!=="number"||!Number.isInteger(grace)||grace<0||grace>GRACE_MAX_MINUTES)return {ok:false,error:"INVALID_GRACE"};
  const raw=body.bands;
  if(!Array.isArray(raw)||raw.length<1||raw.length>6)return {ok:false,error:"INVALID_BANDS"};
  const bands:LatenessBand[]=[];

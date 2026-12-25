@@ -229,7 +229,9 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
   }>=[];
   // The lateness switch: read once per calculation run, so every employee in the month is charged
   // under the same policy.
-  const latenessPolicy=await loadLatenessPolicy(env);
+  const latenessLoad=await loadLatenessPolicy(env);
+  if(!latenessLoad.ok){await release();return json({error:latenessLoad.error,field:latenessLoad.field,value:latenessLoad.value},409);}
+  const latenessPolicy=latenessLoad.policy;
   for(const snapshot of snapshots){
    if(!snapshot.hired_at||!/^\d{4}-\d{2}-\d{2}$/.test(snapshot.hired_at.slice(0,10)))
     {await release();return json({error:"EMPLOYEE_HIRE_DATE_REQUIRED",employee_id:snapshot.employee_id},409);}

@@ -1,3 +1,4 @@
+import { AUTO_CHECKOUT_MINUTES } from "./attendance-constants.ts";
 import { MAX_BODY_BYTES } from "./api.ts";
 import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
@@ -36,7 +37,6 @@ const GEOFENCE_TOLERANCE_M=75;
 const ACCURACY_REVIEW_LIMIT_M=100;
 const WINDOW_BEFORE_START_MIN=15;
 const WINDOW_AFTER_START_MIN=180;
-const AUTO_CHECKOUT_MINUTES=420;
 
 // Grace is data now (new-server.md, 20 Dec: ops sets it for one site, a group, or all).
 // The newest row that applies wins, site before company, 15 minutes when nothing is set.

@@ -7,6 +7,7 @@ import { setUserPermissionOverride } from "../src/permissions.ts";
 import { listEmployees } from "../src/employees.ts";
 import { listJobs, listSites } from "../src/organization.ts";
 import { listShifts, getAttendanceGrace } from "../src/attendance.ts";
+import { getLatenessSettings } from "../src/lateness-settings.ts";
 import { listPermissionCatalog } from "../src/permissions.ts";
 import { listAuditEvents } from "../src/audit.ts";
 
@@ -69,13 +70,29 @@ test("every key: absent without the grant, present with it, gone after the revok
  assert.ok(reserved>=10,"reserved keys are the ops-only ones: "+reserved);
 });
 
+test("every reserved key refuses a grant by name",async()=>{
+ // The conversion kept every converted key reserved. This is the test that keeps that decision from
+ // sliding back: a reserved key may never be granted, and the refusal names the reason.
+ let n=0;
+ for(const key of [...NON_GRANTABLE].sort()){
+  n++;
+  const refused=await override(key,"grant","reserved"+n);
+  assert.equal(refused.status,403,key+" must not be grantable");
+  assert.equal((await refused.json()).error,"PERMISSION_NOT_GRANTABLE",key);
+ }
+ assert.ok(NON_GRANTABLE.has("shifts.manage"),"shifts.manage is one of the reserved keys");
+ assert.ok(NON_GRANTABLE.has("payroll.write"),"payroll.write is reserved too");
+});
+
 test("the read routes a key guards open on the grant and close on the revoke",async()=>{
  const url=new URL("https://local.test/"+Date.now());
  const cases=[
   ["employees.read",()=>listEmployees(new Request("https://local.test/employees"),env,employee)],
   ["employees.read",()=>listJobs(env,employee)],
   ["sites.read",()=>listSites(env,employee)],
-  ["shifts.manage",()=>listShifts(env,employee)],
+  // shifts.manage is reserved (migration 0087), so a grant can no longer open it: this case uses a
+  // key that is genuinely grantable and gates a read route the employee does not hold by default.
+  ["attendance.read",()=>getLatenessSettings(env,employee)],
   ["attendance.edit",()=>getAttendanceGrace(new URL("https://local.test/admin/attendance/grace"),env,employee)],
   ["permissions.read",()=>listPermissionCatalog(env,employee)],
   ["audit.read",()=>listAuditEvents(url,env,employee)]

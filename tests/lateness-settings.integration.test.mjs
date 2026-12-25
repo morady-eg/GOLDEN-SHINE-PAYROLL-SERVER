@@ -47,8 +47,10 @@ test("the seeded settings are production's: every band off, grace 15",async()=>{
 });
 
 test("with the seeded settings the payroll engine deducts exactly zero for a late month",async()=>{
- const policy=await loadLatenessPolicy(env);
- assert.ok(policy,"the policy is readable");
+ const loaded=await loadLatenessPolicy(env);
+ assert.ok(loaded.ok,"the policy is readable");
+ const policy=loaded.policy;
+ assert.ok(policy);
  const month=[{status:"accepted",late_minutes:20,grace_minutes_snapshot:15},{status:"accepted",late_minutes:90,grace_minutes_snapshot:15}];
  const reservation=calculateMonthlyLatenessReservation(500000,month,policy);
  assert.equal(reservation.ready,true);
@@ -71,8 +73,9 @@ test("an ops change saves, audits the old and new values, and switches the money
  assert.equal(JSON.parse(audit.results[0].after_json).enabled,true);
  assert.equal(JSON.parse(audit.results[0].before_json).bands[0].enabled,false);
  assert.equal(JSON.parse(audit.results[0].after_json).bands[0].enabled,true);
- const policy=await loadLatenessPolicy(env);
- const reservation=calculateMonthlyLatenessReservation(500000,[{status:"accepted",late_minutes:20,grace_minutes_snapshot:15}],policy);
+ const loaded=await loadLatenessPolicy(env);
+ assert.ok(loaded.ok);
+ const reservation=calculateMonthlyLatenessReservation(500000,[{status:"accepted",late_minutes:20,grace_minutes_snapshot:15}],loaded.policy);
  assert.equal(reservation.deduction_piasters,4167n,"25% of a day once the band is on");
 });
 
@@ -97,4 +100,56 @@ test("a supervisor may read the settings but not change them",async()=>{
  const write=await result(await saveLatenessSettings(post({enabled:true,grace_minutes:15,bands:read.body.bands,expected_updated_at:read.body.updated_at,reason:"محاولة مشرف"}),env,gsSession));
  assert.equal(write.status,403);
  assert.equal(write.body.error,"FORBIDDEN");
+});
+
+// The grace is money: a negative grace charges minutes that were never late, and a value the reader
+// silently replaces would let someone believe a setting took effect when it did not. Four cases, on
+// the reader and on the writer.
+async function storedGrace(value){
+ await db.prepare("UPDATE lateness_settings SET grace_minutes=? WHERE id='default'").bind(value).run();
+ return loadLatenessPolicy(env);
+}
+async function resetGrace(){
+ await db.prepare("UPDATE lateness_settings SET grace_minutes=15 WHERE id='default'").run();
+}
+test("the table itself cannot store a negative, an oversized or a non-numeric grace",async()=>{
+ // The column carries CHECK(grace_minutes BETWEEN 0 AND 240), so the dangerous values never land.
+ // The reader still validates, because 181..240 passes the CHECK and would otherwise be used.
+ for(const bad of [-1,500,"نص"]){
+  await assert.rejects(db.prepare("UPDATE lateness_settings SET grace_minutes=? WHERE id='default'").bind(bad).run(),
+   /CHECK constraint failed|datatype mismatch/);
+ }
+ const stored=await db.prepare("SELECT grace_minutes FROM lateness_settings WHERE id='default'").first();
+ assert.equal(stored.grace_minutes,15,"the row is unchanged");
+});
+test("a stored grace of 240 passes the CHECK and is still refused by the reader by name",async()=>{
+ const loaded=await storedGrace(240);
+ assert.equal(loaded.ok,false);
+ assert.equal(loaded.error,"LATENESS_SETTINGS_INVALID");
+ assert.equal(loaded.field,"grace_minutes");
+ assert.equal(loaded.value,"240");
+ await resetGrace();
+});
+test("a stored grace of 20 is accepted and used",async()=>{
+ const loaded=await storedGrace(20);
+ assert.equal(loaded.ok,true);
+ assert.equal(loaded.policy.grace_minutes,20);
+ await resetGrace();
+});
+test("the writer refuses the same three values and accepts 20",async()=>{
+ const current=await result(await getLatenessSettings(env,opsSession));
+ const bands=current.body.bands;
+ for(const bad of [-1,500,"نص"]){
+  const refused=await result(await saveLatenessSettings(post({enabled:false,grace_minutes:bad,bands,expected_updated_at:current.body.updated_at,reason:"اختبار رفض قيمة سماحية غلط"}),env,opsSession));
+  assert.ok([400,409].includes(refused.status),JSON.stringify(refused.body));
+  assert.equal(refused.body.error,"INVALID_GRACE",JSON.stringify(refused.body));
+ }
+ const stored=await db.prepare("SELECT grace_minutes FROM lateness_settings WHERE id='default'").first();
+ assert.equal(stored.grace_minutes,15,"nothing was written by the refused attempts");
+ // The bands must still start one minute after the grace, so a grace of 20 shifts them by five.
+ const shifted=[{...bands[0],from_minute:21,to_minute:35},{...bands[1],from_minute:36,to_minute:65},{...bands[2],from_minute:66,to_minute:null}];
+ const saved=await result(await saveLatenessSettings(post({enabled:false,grace_minutes:20,bands:shifted,expected_updated_at:current.body.updated_at,reason:"سماحية عشرين دقيقة بعد الاختبار"}),env,opsSession));
+ assert.equal(saved.status,200,JSON.stringify(saved.body));
+ assert.equal(saved.body.grace_minutes,20);
+ await resetGrace();
 });

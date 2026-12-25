@@ -1,3 +1,4 @@
+import { AUTO_CHECKOUT_MINUTES } from "./attendance-constants.ts";
 import type { Env } from "./identity.ts";
 import { notify } from "./notifications.ts";
 
@@ -6,7 +7,6 @@ import { notify } from "./notifications.ts";
 // failing never stops the others.
 
 const now=()=>new Date().toISOString();
-const AUTO_CHECKOUT_MINUTES=420;
 
 export type JobResult={job:string;changed:number;detail?:Record<string,unknown>};
 
