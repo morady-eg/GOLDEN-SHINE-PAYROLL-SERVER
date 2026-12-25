@@ -1,7 +1,9 @@
 import type { Env } from "./identity";
 
 function allowedOrigin(origin:string,env:Pick<Env,"CORS_ALLOWED_ORIGINS">):string|null{
- const configured=(env.CORS_ALLOWED_ORIGINS??"*").split(",").map(x=>x.trim()).filter(Boolean);
+ // Closed by default: with no configuration the browser gets no CORS headers at all. The apps are
+ // native and need none; a page that has a token is the case this closes.
+ const configured=(env.CORS_ALLOWED_ORIGINS??"").split(",").map(x=>x.trim()).filter(Boolean);
  if(configured.includes("*"))return "*";
  return configured.includes(origin)?origin:null;
 }

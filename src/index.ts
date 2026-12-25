@@ -30,7 +30,10 @@ import { approvePayrollPeriod, listPayrollFinalPaySnapshots } from "./payroll-ap
 import { createSalaryHistory } from "./salary-history";
 import { freezePayrollRoster, listPayrollRoster } from "./payroll-roster";
 import { createExtraShiftRequest, confirmExtraShiftRequest, decideExtraShiftRequest, createExtraShiftCatalog, addExtraShiftPrice, createBonusAward, listExtraShiftRequests, listBonusAwards, listExtraShiftCatalog } from "./extra-shifts";
-const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
+import { API_VERSION, MAX_BODY_BYTES, canonicalPath, fail, json as apiJson, requestedVersion, withTimeout } from "./api.ts";
+const json=(body:unknown,status=200)=>apiJson(body,status);
+// An ops-only route says so on its own line. Nothing is inherited from where the line sits.
+const opsOnly=(session:{role:string},work:()=>Promise<Response>)=>session.role==="ops_manager"?work():json({error:"FORBIDDEN"},403);
 export default {
  async scheduled(_event:unknown,env:Env,ctx?:{waitUntil(promise:Promise<unknown>):void}){
   const work=runScheduled(env);
@@ -40,9 +43,14 @@ export default {
  const requestId=crypto.randomUUID();
  const preflight=preflightResponse(request,env);
  if(preflight)return preflight;
- const response=await (async()=>{
  const url=new URL(request.url);
+ // `/v1/...` and `/...` are the same route; the version is reported on every response.
+ const version=requestedVersion(url.pathname)||API_VERSION;
+ url.pathname=canonicalPath(url.pathname);
+ const oversized=Number(request.headers.get("content-length")||0)>MAX_BODY_BYTES;
+ const response=await withTimeout((async()=>{
  try{
+  if(oversized)return fail(413,"REQUEST_TOO_LARGE",requestId);
   if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"golden-shine-payroll"});
   if(request.method==="GET"&&url.pathname==="/app/version")return await getAppVersion(url,env);
   if(request.method==="POST"&&url.pathname==="/auth/login")return await login(request,env);
@@ -51,10 +59,10 @@ export default {
   if(request.method==="POST"&&url.pathname==="/auth/password-reset/complete")return await completePasswordReset(request,env);
   const session=await requireSession(request,env);
   if(url.pathname==="/auth/me"&&request.method==="GET"){
-   if(!session)return json({error:"UNAUTHORIZED"},401);
+   if(!session)return fail(401,"UNAUTHORIZED",requestId);
    return json({user:{id:session.userId,role:session.role,employee_id:session.employeeId,must_change_password:session.mustChangePassword}});
   }
-  if(!session)return json({error:"UNAUTHORIZED"},401);
+  if(!session)return fail(401,"UNAUTHORIZED",requestId);
   if(request.method==="POST"&&url.pathname==="/auth/change-password")return await changePassword(request,env,session);
   // Forced password change blocks all administrative routes until completed.
   if(request.method==="POST"&&url.pathname==="/app/version/report")return await reportAppUpdate(request,env,session);
@@ -80,7 +88,7 @@ export default {
   if(request.method==="POST"&&/^\/notifications\/[0-9a-f-]{36}\/read$/i.test(url.pathname))return await markNotificationRead(request,env,session,url.pathname.split("/")[2]);
   if(request.method==="GET"&&url.pathname==="/admin/dashboard")return await getDashboard(env,session);
   if(request.method==="GET"&&url.pathname==="/auth/permissions")return json({permissions:await loadPermissions(env,session)});
-  if(session.mustChangePassword)return json({error:"PASSWORD_CHANGE_REQUIRED"},403);
+  if(session.mustChangePassword)return fail(403,"PASSWORD_CHANGE_REQUIRED",requestId);
   if(request.method==="GET"&&url.pathname==="/employees")return await listEmployees(request,env,session);
   if(request.method==="GET"&&url.pathname==="/sites")return await listSites(env,session);
   if(request.method==="GET"&&url.pathname==="/jobs")return await listJobs(env,session);
@@ -145,23 +153,27 @@ export default {
   if(request.method==="POST"&&url.pathname==="/admin/employees")return await saveEmployee(request,env,session,false);
   if(request.method==="POST"&&url.pathname==="/admin/employees/update")return await saveEmployee(request,env,session,true);
   if(request.method==="GET"&&url.pathname==="/finance/audit")return await listAuditEvents(url,env,session);
-  if(session.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
-  if(request.method==="GET"&&url.pathname==="/admin/permissions/catalog")return await listPermissionCatalog(env,session);
-  if(request.method==="GET"&&url.pathname==="/admin/users/permissions")return await listUserPermissions(url,env,session);
-  if(request.method==="POST"&&url.pathname==="/admin/permissions/override")return await setUserPermissionOverride(request,env,session);
-  if(request.method==="GET"&&url.pathname==="/admin/general-supervisor-assignments")return await listGeneralSupervisorAssignments(env,session);
-  if(request.method==="POST"&&url.pathname==="/admin/general-supervisor-assignments")return await mutateGeneralSupervisorAssignment(request,env,session);
-  if(request.method==="GET"&&url.pathname==="/admin/users")return await listUsers(env,session);
-  if(request.method==="POST"&&url.pathname==="/admin/users")return await createUser(request,env,session);
-  if(request.method==="POST"&&url.pathname==="/admin/users/update")return await updateUser(request,env,session);
-  if(request.method==="GET"&&url.pathname==="/admin/devices")return await listDevices(env,session);
-  if(request.method==="POST"&&url.pathname==="/admin/devices/decision")return await decideDevice(request,env,session,ctx);
-  return json({error:"NOT_FOUND"},404);
+  // Each of these carries its own ops guard. There is no gate in the middle of the table: a route is
+  // only as open as its own line says, so a new route cannot inherit a permission by where it sits.
+  if(request.method==="GET"&&url.pathname==="/admin/permissions/catalog")return opsOnly(session,()=>listPermissionCatalog(env,session));
+  if(request.method==="GET"&&url.pathname==="/admin/users/permissions")return opsOnly(session,()=>listUserPermissions(url,env,session));
+  if(request.method==="POST"&&url.pathname==="/admin/permissions/override")return opsOnly(session,()=>setUserPermissionOverride(request,env,session));
+  if(request.method==="GET"&&url.pathname==="/admin/general-supervisor-assignments")return opsOnly(session,()=>listGeneralSupervisorAssignments(env,session));
+  if(request.method==="POST"&&url.pathname==="/admin/general-supervisor-assignments")return opsOnly(session,()=>mutateGeneralSupervisorAssignment(request,env,session));
+  if(request.method==="GET"&&url.pathname==="/admin/users")return opsOnly(session,()=>listUsers(env,session));
+  if(request.method==="POST"&&url.pathname==="/admin/users")return opsOnly(session,()=>createUser(request,env,session));
+  if(request.method==="POST"&&url.pathname==="/admin/users/update")return opsOnly(session,()=>updateUser(request,env,session));
+  if(request.method==="GET"&&url.pathname==="/admin/devices")return opsOnly(session,()=>listDevices(env,session));
+  if(request.method==="POST"&&url.pathname==="/admin/devices/decision")return opsOnly(session,()=>decideDevice(request,env,session,ctx));
+  return fail(404,"NOT_FOUND",requestId);
  }catch(error){
   const detail=error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error);
   console.error(JSON.stringify({event:"worker.unhandled_exception",request_id:requestId,method:request.method,path:new URL(request.url).pathname,cf_ray:request.headers.get("CF-Ray"),error:detail}));
-  return json({error:"INTERNAL_ERROR",request_id:requestId},500);
+  return fail(500,"INTERNAL_ERROR",requestId);
  }
- })();
- return withCors(response,request,env);
+ })(),requestId);
+ const stamped=new Response(response.body,{status:response.status,statusText:response.statusText,headers:new Headers(response.headers)});
+ stamped.headers.set("x-request-id",requestId);
+ stamped.headers.set("x-api-version",version);
+ return withCors(stamped,request,env);
 }};
