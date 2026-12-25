@@ -604,8 +604,12 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
    env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
    env.DB.prepare(`UPDATE deduction_ledger SET status='applied',last_actor_user_id=?,last_request_id=?,updated_at=?
     WHERE payroll_period_id=? AND employee_id IN (${placeholders}) AND status='approved'
-     AND EXISTS(SELECT 1 FROM payroll_periods WHERE id=? AND status='open')`)
-    .bind(actor.userId,requestId,createdAt,periodId,...sortedIds,periodId),
+     AND EXISTS(SELECT 1 FROM payroll_periods WHERE id=? AND status='open')
+     AND ((category='expense' AND NOT EXISTS(SELECT 1 FROM user_permission_overrides
+       WHERE user_id=? AND permission_key='expenses.decide' AND effect='revoke'))
+      OR (category='penalty' AND NOT EXISTS(SELECT 1 FROM user_permission_overrides
+       WHERE user_id=? AND permission_key='penalties.decide' AND effect='revoke')))`)
+    .bind(actor.userId,requestId,createdAt,periodId,...sortedIds,periodId,actor.userId,actor.userId),
    ...snapshots.map(x=>env.DB.prepare(`INSERT INTO payroll_final_pay_snapshots(
     id,payroll_period_id,payroll_period_employee_id,employee_id,base_pay_piasters,earnings_total_piasters,
     gross_entitlement_piasters,deductions_requested_piasters,deductions_withheld_piasters,
