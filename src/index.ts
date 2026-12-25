@@ -95,7 +95,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="POST"&&url.pathname==="/admin/permissions/override")return await setUserPermissionOverride(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/general-supervisor-assignments")return await listGeneralSupervisorAssignments(env,session);
   if(request.method==="POST"&&url.pathname==="/admin/general-supervisor-assignments")return await mutateGeneralSupervisorAssignment(request,env,session);
-  if(request.method==="GET"&&url.pathname==="/admin/users")return await listUsers(env);
+  if(request.method==="GET"&&url.pathname==="/admin/users")return await listUsers(env,session);
   if(request.method==="POST"&&url.pathname==="/admin/users")return await createUser(request,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/users/update")return await updateUser(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/devices")return await listDevices(env);
