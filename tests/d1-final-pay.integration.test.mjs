@@ -59,6 +59,7 @@ before(async()=>{
  CREATE TABLE idempotency_keys(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,request_hash TEXT NOT NULL,status TEXT NOT NULL,response_json TEXT,completed_at TEXT,UNIQUE(actor_user_id,idempotency_key));
  CREATE TABLE user_permission_overrides(user_id TEXT NOT NULL,permission_key TEXT NOT NULL,effect TEXT NOT NULL);
  CREATE TABLE general_supervisor_assignments(id TEXT PRIMARY KEY,supervisor_user_id TEXT NOT NULL,employee_id TEXT NOT NULL,is_active INTEGER NOT NULL);
+  CREATE TABLE general_supervisor_identity(supervisor_user_id TEXT PRIMARY KEY,employee_id TEXT NOT NULL);
  CREATE TABLE weekly_rest_requests(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,status TEXT NOT NULL,requested_by_user_id TEXT NOT NULL,decided_by_user_id TEXT,decided_at TEXT);
  `);
  await applyMigration("migrations/0034_final_pay_allocation_and_snapshots.sql");
@@ -77,6 +78,9 @@ before(async()=>{
  await db.prepare("INSERT INTO users VALUES(?,'employee',1,?)").bind(employeeSession.userId,employeeSession.employeeId).run();
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,?)").bind(selfOps.userId,selfOps.employeeId).run();
  await applyMigration("migrations/0042_payroll_cap_and_self_approval_guards.sql");
+  await applyMigration("migrations/0043_payroll_deputy_approval.sql");
+  await applyMigration("migrations/0044_base_salary_deduction_cap.sql");
+  await applyMigration("migrations/0045_atomic_deduction_cap_reservations.sql");
  await db.prepare("INSERT INTO payroll_periods(id,month_key,status) VALUES(?,'2026-12','open')").bind(period).run();
  await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(pe,period,employee).run();
  await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(pe2,period,employee2).run();
