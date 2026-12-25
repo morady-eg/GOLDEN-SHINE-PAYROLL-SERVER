@@ -131,7 +131,7 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
   /GS_WEEKLY_REST_SELF_OR_IDENTITY_INVALID/
  );
  const rows=await db.prepare("SELECT employee_id FROM general_supervisor_assignments WHERE supervisor_user_id=? AND is_active=1 ORDER BY employee_id").bind(uid(2)).all();
- assert.deepEqual(rows.results.map(x=>x.employee_id),[uid(30),uid(31)].sort());
+ assert.deepEqual(rows.results.map(x=>x.employee_id),[uid(30),uid(31),uid(34)].sort());
  const unassigned=await db.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(uid(2),uid(32)).first();
  assert.equal(unassigned,null,"same-site unassigned employee is not implicitly visible");
  const listed=await listGeneralSupervisorAssignments(env,ops);
