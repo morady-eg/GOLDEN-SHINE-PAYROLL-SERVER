@@ -7,7 +7,7 @@ Cloudflare Workers + D1 + TypeScript implementation of the Golden Shine payroll 
 ## Documentation
 
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — what each slice changed, why, its migration and its head commit.
-- [`docs/endpoints.md`](docs/endpoints.md) — every route, who may call it, and what it refuses. Regenerate with `node scripts/endpoints.mjs > docs/endpoints.md`.
+- [`docs/endpoints.md`](docs/endpoints.md) — every route, who may call it, what it reads and what it refuses, generated from the router and the handlers. Regenerate with `node scripts/endpoints.mjs > docs/endpoints.md`; `tests/endpoints-doc.test.mjs` fails when the file and the code disagree. The prose that a table cannot carry (the two router gates, and codes that look alike but are not) lives in [`docs/endpoints.notes.md`](docs/endpoints.notes.md).
 - [`docs/decisions/`](docs/decisions/) — the decisions that shaped the code, with the alternatives that were rejected.
 
 ## Current implementation

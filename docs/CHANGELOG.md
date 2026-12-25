@@ -130,3 +130,23 @@ hour of the same alert day sends nothing.
 shift has started in the site's own timezone, and reminds the employee's own login once per work
 date if there is no attendance row for that day. The dedupe key is the employee and the work date,
 so the fifteen-minute cadence sends one reminder per shift rather than a nag every quarter hour.
+
+## The endpoint map, rebuilt from the code (no migration)
+
+`docs/endpoints.md` is now generated from the router and the handlers rather than from a hand-kept
+list: for each of the 106 routes it carries who may call it, the body and query fields the handler
+reads, and every error code the handler and its helpers can answer. `tests/endpoints-doc.test.mjs`
+regenerates the page and fails when it differs from the file, so the map cannot drift again. The
+prose a table cannot carry (the two router gates, and codes that look alike but are not) moved to
+`docs/endpoints.notes.md`.
+
+The sweep found four things the old page had wrong:
+- `GET`, `POST` and `DELETE /me/photo` were missing entirely: the router matches them with an array
+  of methods, which the old generator did not read.
+- `GET /leave/team` was missing for the same reason, a line that answers two paths.
+- `GET /admin/users`, `POST /admin/users`, `POST /admin/users/update`, `/admin/users/permissions`,
+  `/admin/permissions/*`, `/admin/devices*` and `/admin/general-supervisor-assignments` were listed
+  as "any signed-in session" or "see handler". The router refuses everyone but `ops_manager` at
+  `src/index.ts:145` before those handlers run.
+- `GET /reports/attendance` was listed as `attendance.read` alone. The guard is `attendance.read`
+  **or** the `gm`/`deputy_accounts` role, and the page now says so.
