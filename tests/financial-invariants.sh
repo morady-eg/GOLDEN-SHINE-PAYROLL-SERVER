@@ -79,7 +79,7 @@ INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_ac
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('employee_user','employee','x','x','employee','emp',1);
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
-VALUES('gm_user','gm','x','x','gm',1);
+VALUES('gm_user','gm','x','x','gm',1);\nINSERT INTO users(id,username,password_hash,password_salt,role,is_active)\nVALUES('deputy_user','deputy','x','x','deputy_accounts',1);
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
 VALUES('hire_test_emp','E-HIRE','Hire Date Test','job','site','2025-12-01');
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
@@ -902,7 +902,29 @@ sql "UPDATE users SET role='employee' WHERE id='employee_user';"
 # Closed payroll has no post-close payment/receipt tracking surface.
 assert_eq "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='payroll_manual_disbursements';" "0" "post-close payment tracking table is retired"
 
-if [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
+
+# A payroll period cannot be approved by Ops, approved without a complete frozen
+# roster/final-pay set, or closed before a deputy_accounts approval exists.
+expect_fail "PAYROLL_DEPUTY_APPROVAL_PREREQUISITES_INVALID" "
+INSERT INTO payroll_period_approvals(
+ id,payroll_period_id,approved_by_user_id,snapshot_hash,employee_count,gross_total_piasters,
+ deductions_withheld_total_piasters,deductions_uncollected_total_piasters,net_total_piasters,
+ reconciliation_json,request_id
+) VALUES('approval-ops','p1','ops',lower(hex(randomblob(32))),1,'100','0','0','100','{}','approval-ops-0001');
+"
+expect_fail "PAYROLL_DEPUTY_APPROVAL_PREREQUISITES_INVALID" "
+INSERT INTO payroll_period_approvals(
+ id,payroll_period_id,approved_by_user_id,snapshot_hash,employee_count,gross_total_piasters,
+ deductions_withheld_total_piasters,deductions_uncollected_total_piasters,net_total_piasters,
+ reconciliation_json,request_id
+) VALUES('approval-incomplete','p1','deputy_user',lower(hex(randomblob(32))),1,'100','0','0','100','{}','approval-incomplete-0001');
+"
+expect_fail "PAYROLL_DEPUTY_APPROVAL_REQUIRED" "
+UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,
+ close_request_id='period-close-without-deputy-0001' WHERE id='p1';
+"
+expect_fail "PAYROLL_APPROVAL_IMMUTABLE" "UPDATE payroll_period_approvals SET snapshot_hash=lower(hex(randomblob(32))) WHERE id='missing-approval';"
+\nif [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
   echo "FAIL: foreign-key violations after financial behavior tests" >&2
   exit 1
 fi
