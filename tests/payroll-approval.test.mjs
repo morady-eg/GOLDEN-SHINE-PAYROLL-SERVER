@@ -114,8 +114,9 @@ test("Ops may approve only when no active deputy account exists",async()=>{
  const independentOps={...actor,userId:"ops-reviewer",role:"ops_manager"};
  const response=await approvePayrollPeriod(request(),env,independentOps);
  assert.equal(response.status,201);
- assert.equal((await response.json()).approved,true);
- assert.equal((await response.json()).approval_mode,"ops_fallback_no_active_deputy");
+ const data=await response.json();
+ assert.equal(data.approved,true);
+ assert.equal(data.approval_mode,"ops_fallback_no_active_deputy");
  assert.equal(calls.length,1);
 });
 
