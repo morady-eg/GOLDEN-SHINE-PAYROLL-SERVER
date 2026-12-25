@@ -194,6 +194,9 @@ export async function reviewAttendance(req:Request,env:Env,actor:Session){
  if(row.status!=="pending_review")return json({error:"INVALID_STATE"},409);
  if(row.employee_id===actor.employeeId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  if(actor.role==="general_supervisor"){
+  const identity=await env.DB.prepare("SELECT employee_id FROM general_supervisor_identity WHERE supervisor_user_id=?").bind(actor.userId).first<{employee_id:string}>();
+  if(!identity)return json({error:"SUPERVISOR_IDENTITY_REQUIRED"},403);
+  if(identity.employee_id===row.employee_id)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
   const assigned=await env.DB.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(actor.userId,row.employee_id).first();
   if(!assigned)return json({error:"FORBIDDEN"},403);
  }else if(actor.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
