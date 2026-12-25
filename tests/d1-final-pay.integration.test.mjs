@@ -207,3 +207,33 @@ test("final-pay endpoint is Ops-only and rejects closed periods",async()=>{
  const closed=await result(await createPayrollFinalPaySnapshots(req("closed-final-pay-key-0001"),env,ops));
  assert.equal(closed.status,409);assert.equal(closed.body.error,"PAYROLL_PERIOD_CLOSED");
 });
+
+test("D1 serializes concurrent monthly deduction reservations at the salary cap",async()=>{
+ const capPeriod="10000000-0000-4000-8000-000000000102";
+ const capEmployee="20000000-0000-4000-8000-000000000103";
+ const capPe="30000000-0000-4000-8000-000000000103";
+ const capCalc="40000000-0000-4000-8000-000000000103";
+ const capLate="50000000-0000-4000-8000-000000000103";
+ await db.prepare("INSERT INTO employees(id) VALUES(?)").bind(capEmployee).run();
+ await db.prepare("INSERT INTO payroll_periods(id,month_key,status) VALUES(?,'2026-12','open')").bind(capPeriod).run();
+ await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(capPe,capPeriod,capEmployee).run();
+ const calcJson=JSON.stringify({employee_id:capEmployee,monthly_salary_piasters:10000,base_pay_piasters:10000,attendance:[]});
+ const calcHash=await sha(calcJson);
+ await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(capCalc,capPeriod,capPe,capEmployee,calcHash,calcJson).run();
+ await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?,0,NULL)").bind(capLate,capPeriod,capPe,capEmployee,capCalc,calcHash).run();
+ const insert=(suffix,amount)=>db.prepare(`INSERT INTO deduction_ledger(
+  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+  amount_piasters,status,created_by_user_id
+ ) VALUES(?,?,?,?,?,?,?,?,'pending_ops',?)`).bind(
+  "cap-concurrent-"+suffix,capPeriod,capPe,capEmployee,"expense","expense","cap-source-"+suffix,amount,ops.userId
+ ).run();
+ const outcomes=await Promise.allSettled([insert("a",6000),insert("b",6000)]);
+ assert.equal(outcomes.filter(x=>x.status==="fulfilled").length,1,JSON.stringify(outcomes));
+ assert.equal(outcomes.filter(x=>x.status==="rejected").length,1,JSON.stringify(outcomes));
+ const afterRace=await db.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(amount_piasters),0) AS total FROM deduction_ledger WHERE payroll_period_employee_id=? AND status IN ('pending_supervisor','pending_ops','approved','applied')").bind(capPe).first();
+ assert.deepEqual([afterRace.n,afterRace.total],[1,6000]);
+ await insert("boundary",4000);
+ const atCap=await db.prepare("SELECT COALESCE(SUM(amount_piasters),0) AS total FROM deduction_ledger WHERE payroll_period_employee_id=? AND status IN ('pending_supervisor','pending_ops','approved','applied')").bind(capPe).first();
+ assert.equal(atCap.total,10000);
+ await assert.rejects(()=>insert("over",1),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
+});
