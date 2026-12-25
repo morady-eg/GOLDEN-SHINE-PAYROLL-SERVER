@@ -1,6 +1,7 @@
 import { MAX_BODY_BYTES } from "./api.ts";
 import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
+import { withMoneyView, monthStatusMap } from "./money-view.ts";
 import { finalApprovalAllowed } from "./employee-changes.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
@@ -209,7 +210,8 @@ export async function listExtraShiftRequests(url:URL,env:Env,actor:Session):Prom
  else if(!["ops_manager","gm","deputy_accounts"].includes(actor.role))return json({error:"FORBIDDEN"},403);
  sql+=" ORDER BY x.created_at DESC,x.id DESC LIMIT ?";binds.push(limit);
  const rows=await env.DB.prepare(sql).bind(...binds).all();
- return json({requests:rows.results||[]});
+ const statuses=await monthStatusMap(env);
+ return json({requests:withMoneyView((rows.results||[]) as Array<Record<string,unknown>>,statuses,row=>String(row.application_date??"").slice(0,7))});
 }
 
 export async function listBonusAwards(url:URL,env:Env,actor:Session):Promise<Response>{
@@ -225,7 +227,9 @@ export async function listBonusAwards(url:URL,env:Env,actor:Session):Promise<Res
   else if(actor.role==="general_supervisor"){sql+=" AND EXISTS(SELECT 1 FROM general_supervisor_assignments gsa WHERE gsa.supervisor_user_id=? AND gsa.employee_id=e.id AND gsa.is_active=1)";binds.push(actor.userId);}
  else if(!["ops_manager","gm","deputy_accounts"].includes(actor.role))return json({error:"FORBIDDEN"},403);
  sql+=" ORDER BY b.created_at DESC,b.id DESC LIMIT ?";binds.push(limit);
- const rows=await env.DB.prepare(sql).bind(...binds).all();return json({bonuses:rows.results||[]});
+ const rows=await env.DB.prepare(sql).bind(...binds).all();
+ const statuses=await monthStatusMap(env);
+ return json({bonuses:withMoneyView((rows.results||[]) as Array<Record<string,unknown>>,statuses,row=>String(row.month_key??""))});
 }
 
 export async function listExtraShiftCatalog(url:URL,env:Env,actor:Session):Promise<Response>{

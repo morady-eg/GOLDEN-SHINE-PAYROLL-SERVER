@@ -198,6 +198,28 @@ export async function punch(req:Request,env:Env,actor:Session){
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const lat=d.latitude,lon=d.longitude,accuracy=d.accuracy_m;
  if(typeof lat!=="number"||!Number.isFinite(lat)||lat< -90||lat>90||typeof lon!=="number"||!Number.isFinite(lon)||lon< -180||lon>180||typeof accuracy!=="number"||!Number.isFinite(accuracy)||accuracy<0||accuracy>500)return json({error:"INVALID_LOCATION"},400);
+ // The offline queue can send the same punch twice when the network drops. With a key from the app
+ // the second send returns the first answer instead of punching again.
+ const idemKey=typeof d.idempotency_key==="string"?d.idempotency_key.trim():"";
+ if(idemKey!==""&&!/^[A-Za-z0-9._:-]{8,128}$/.test(idemKey))return json({error:"INVALID_REQUEST"},400);
+ let idemHash="";
+ if(idemKey!==""){
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify({employee_id:actor.employeeId,latitude:lat,longitude:lon,accuracy_m:accuracy})));
+  idemHash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
+  const prior=await env.DB.prepare("SELECT request_hash,status,response_json FROM idempotency_keys WHERE actor_user_id=? AND idempotency_key=?").bind(actor.userId,idemKey).first<{request_hash:string;status:string;response_json:string|null}>();
+  if(prior){
+   if(prior.request_hash!==idemHash)return json({error:"IDEMPOTENCY_KEY_REUSED"},409);
+   if(prior.status!=="completed"||!prior.response_json)return json({error:"REQUEST_IN_PROGRESS"},409);
+   try{const stored=JSON.parse(prior.response_json);return json({...stored,replayed:true});}catch{return json({error:"IDEMPOTENCY_RESULT_INVALID"},500);}
+  }
+  await env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,idemKey,idemHash).run();
+ }
+ const finish=async(payload:Record<string,unknown>,status=200)=>{
+  if(idemKey!==""){
+   await env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND status='processing'").bind(JSON.stringify(payload),now(),actor.userId,idemKey).run();
+  }
+  return json(payload,status);
+ };
  const at=now();
  const employee=await env.DB.prepare("SELECT id,site_id,employment_status FROM employees WHERE id=?").bind(actor.employeeId).first<{id:string;site_id:string;employment_status:string}>();
  if(!employee||employee.employment_status!=="active")return json({error:"EMPLOYEE_INACTIVE"},403);
@@ -241,7 +263,7 @@ export async function punch(req:Request,env:Env,actor:Session){
     env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"attendance.clock_in","attendance",id,JSON.stringify({work_date:workDate,status,late_minutes:late,distance_m:located.distance,accuracy_m:accuracy,site_id:site.id,other_site:otherSite,assigned_shift:!!assigned}),requestId)
    ]);
    if(!r[0].meta.changes)return json({error:"DUPLICATE_PUNCH"},409);
-   return json({ok:true,action:"clock_in",work_date:workDate,status,late_minutes:late,distance_m:located.distance,site_id:site.id,review_reason:reviewReason});
+   return await finish({ok:true,action:"clock_in",work_date:workDate,status,late_minutes:late,distance_m:located.distance,site_id:site.id,review_reason:reviewReason});
   }
   if(old.clock_out_at)return json({error:"ALREADY_CLOCKED_OUT"},409);
   if(new Date(at).getTime()<=new Date(old.clock_in_at!).getTime())return json({error:"INVALID_PUNCH_ORDER"},409);
@@ -251,15 +273,64 @@ export async function punch(req:Request,env:Env,actor:Session){
    env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"attendance.clock_out","attendance",old.id,JSON.stringify({clock_out_at:null,status:old.status}),JSON.stringify({clock_out_at:at,status:outStatus,distance_m:located.distance,accuracy_m:accuracy,site_id:site.id}),requestId)
   ]);
   if(!r[0].meta.changes)return json({error:"CONCURRENT_PUNCH"},409);
-  return json({ok:true,action:"clock_out",work_date:workDate,status:outStatus});
+  return await finish({ok:true,action:"clock_out",work_date:workDate,status:outStatus});
  }catch{return json({error:"DUPLICATE_OR_INVALID_PUNCH"},409)}
 }
 export async function myAttendance(url:URL,env:Env,actor:Session){
  if(!(await has(env,actor,"self.attendance.read")))return json({error:"FORBIDDEN"},403);
  if(!actor.employeeId)return json({attendance:[]});
- const rows=await env.DB.prepare("SELECT work_date,shift_start_snapshot,shift_end_snapshot,clock_in_at,clock_out_at,late_minutes,status,review_reason FROM attendance_days WHERE employee_id=? ORDER BY work_date DESC LIMIT 90").bind(actor.employeeId).all();
- return json({attendance:rows.results||[]});
+ const month=url.searchParams.get("month")||"";
+ if(month!==""&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return json({error:"INVALID_MONTH"},400);
+ // `id` is what the objection route addresses; without it the app cannot point at a day at all.
+ const rows=await env.DB.prepare(`SELECT d.id,d.work_date,d.shift_start_snapshot,d.shift_end_snapshot,d.clock_in_at,d.clock_out_at,
+  d.late_minutes,d.status,d.review_reason,d.distance_in_m,d.site_id,s.name AS site_name
+  FROM attendance_days d LEFT JOIN sites s ON s.id=d.site_id
+  WHERE d.employee_id=? AND (?='' OR substr(d.work_date,1,7)=?)
+  ORDER BY d.work_date DESC LIMIT 90`).bind(actor.employeeId,month,month).all();
+ return json({attendance:rows.results||[],month:month||null});
 }
+
+// Everything the punch screen shows before the punch, computed with the same helpers the punch uses.
+export async function punchPreview(url:URL,env:Env,actor:Session){
+ if(!(await has(env,actor,"attendance.punch")))return json({error:"FORBIDDEN"},403);
+ if(!actor.employeeId)return json({error:"EMPLOYEE_LINK_REQUIRED"},403);
+ const lat=Number(url.searchParams.get("lat")),lon=Number(url.searchParams.get("lon")),accuracy=Number(url.searchParams.get("accuracy_m"));
+ if(!Number.isFinite(lat)||lat< -90||lat>90||!Number.isFinite(lon)||lon< -180||lon>180||!Number.isFinite(accuracy)||accuracy<0||accuracy>500)return json({error:"INVALID_LOCATION"},400);
+ const employee=await env.DB.prepare("SELECT id,site_id,employment_status FROM employees WHERE id=?").bind(actor.employeeId).first<{id:string;site_id:string;employment_status:string}>();
+ if(!employee||employee.employment_status!=="active")return json({error:"EMPLOYEE_INACTIVE"},403);
+ const located=await siteAt(env,lat,lon);
+ const nearest=await nearestSite(env,lat,lon);
+ const at=now();
+ const site=located?.site??nearest?.site??null;
+ if(!site)return json({error:"OUTSIDE_COMPANY_SITES",nearest:null},409);
+ let local;try{local=localParts(at,site.timezone)}catch{return json({error:"SITE_TIMEZONE_INVALID"},409)}
+ const assignment=await assignmentForDate(env,actor.employeeId,local.date);
+ const shiftRow=assignment??(await nearestShift(env,local.minute) as unknown as ShiftRow|null);
+ if(!shiftRow)return json({error:"NO_SHIFT_AVAILABLE"},409);
+ const start=timeMinute(shiftRow.start_time),overnight=shiftRow.end_time<=shiftRow.start_time,end=timeMinute(shiftRow.end_time)+(overnight?1440:0);
+ const grace=await graceFor(env,site.id,local.date);
+ const day=await env.DB.prepare("SELECT id,clock_in_at,clock_out_at,status FROM attendance_days WHERE employee_id=? AND work_date=?").bind(actor.employeeId,local.date).first<{id:string;clock_in_at:string|null;clock_out_at:string|null;status:string}>();
+ return json({
+  server_time:at,
+  work_date:local.date,
+  site:{id:site.id,name:(site as unknown as {name?:string}).name??null,distance_m:nearest?Math.round(nearest.distance):null,radius_m:site.geofence_radius_m,inside:!!located,accuracy_ok:accuracy<=ACCURACY_REVIEW_LIMIT_M},
+  shift:{id:shiftRow.shift_id,code:shiftRow.code,name:shiftRow.name,start_time:shiftRow.start_time,end_time:shiftRow.end_time,grace_minutes:grace,source:assignment?"assigned":"nearest"},
+  window:{opens_at:minuteText(start-WINDOW_BEFORE_START_MIN),closes_at:minuteText(start+WINDOW_AFTER_START_MIN),inside:local.minute>=start-WINDOW_BEFORE_START_MIN&&local.minute<=start+WINDOW_AFTER_START_MIN},
+  punched_today:day?{attendance_id:day.id,clock_in_at:day.clock_in_at,clock_out_at:day.clock_out_at,status:day.status}:null,
+  next_action:!day?"clock_in":day.clock_out_at?"none":"clock_out"
+ });
+}
+
+async function nearestSite(env:Env,lat:number,lon:number){
+ const sites=await env.DB.prepare("SELECT id,name,latitude,longitude,geofence_radius_m,timezone FROM sites WHERE is_active=1 AND latitude IS NOT NULL AND longitude IS NOT NULL").all<SiteRow&{name:string}>();
+ let best:{site:SiteRow&{name:string};distance:number}|null=null;
+ for(const s of sites.results||[]){
+  const distance=distanceM(lat,lon,s.latitude,s.longitude);
+  if(!best||distance<best.distance)best={site:s,distance};
+ }
+ return best;
+}
+const minuteText=(minute:number)=>{const m=((minute%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");};
 export async function teamAttendance(url:URL,env:Env,actor:Session){
  if(!(await has(env,actor,"attendance.read")))return json({error:"FORBIDDEN"},403);
  const from=url.searchParams.get("from")||"",to=url.searchParams.get("to")||"";
