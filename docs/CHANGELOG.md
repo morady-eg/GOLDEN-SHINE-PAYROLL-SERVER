@@ -316,3 +316,32 @@ supervision, with the 45-against-57 permission-key comparison and the six final-
   whole catalog (grant -> live -> revoke -> gone) and seven read routes (closed -> open -> closed).
 - Two role comparisons remain next to a permission check and both are behaviour, not guards: an
   employee requesting for himself, and the branch that picks which key applies.
+
+## Part five — change requests, the final-approval switch, and the report's own view (migration `0078`)
+
+- The two changes a general supervisor asks for now have a flow: `POST /admin/employee-changes`
+  (work time or site, with a reason and an effective date), `POST /admin/employee-changes/decide`,
+  and `GET /admin/employee-changes` scoped to his assigned employees. Approving applies the change:
+  a site move rewrites `employees.site_id`, a work-time change closes the open shift assignment and
+  opens the new one with the shift snapshot captured at assignment time. Both are audited.
+- The final-approval bypass for those two kinds: `final.worktime` and `final.site_move` (grantable,
+  which is the point) plus one switch per kind in `final_approval_settings`. The switch is what ops
+  opens and closes with the reserved `permissions.manage`; a key alone does nothing while its switch
+  is off. `attendance.review.override` and `audit.identity.read` are the two reserved keys from the
+  review (re-deciding a reviewed day, and seeing names in the audit trail).
+- `GET /reports/attendance` without `employee_id` is no longer a refusal: a granted employee reads
+  his own record, a supervisor reads his team, ops, the GM and the deputy read everything, and a
+  caller who is none of those gets `EMPLOYEE_ID_REQUIRED` (400) instead of `FORBIDDEN`.
+- The permission map now shows 49 keys, every one guarded, and the endpoints table describes the
+  conditional guard on the decide route honestly.
+
+## Part five — the leave bypass (migration `0079`)
+
+`final.leave` (grantable) plus the leave switch lets a general supervisor decide his own employee's
+weekly-rest request instead of handing it to ops. Migration `0079` relaxes the 0009 trigger that
+demanded an ops decider: the decider is ops, or a user holding `final.leave` while the leave switch is
+open. The supervisor is still scoped to his assigned employees, and a self-approval is still refused.
+
+The other three kinds (`final.expenses`, `final.attendance`, `final.extra_shifts`) are not in the
+catalog yet on purpose: each of their flows has its own database trigger to audit first, and a key in
+the catalog that a trigger refuses is exactly the false promise this review keeps removing.

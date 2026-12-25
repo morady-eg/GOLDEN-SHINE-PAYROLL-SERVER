@@ -32,7 +32,9 @@ export async function listAuditEvents(url:URL,env:Env,actor:Session):Promise<Res
   a.before_json,a.after_json,a.reason,a.request_id,a.created_at
   FROM audit_events a LEFT JOIN users u ON u.id=a.actor_user_id
   WHERE ${clauses.join(" AND ")} ORDER BY a.created_at DESC,a.id DESC LIMIT ?`).bind(...binds).all<AuditRow>();
- const rows=result.results||[],mask=actor.role!=="ops_manager";
+ // The trail names who did what. Reading it takes audit.read; seeing the names takes the reserved
+// audit.identity.read, so a granted audit.read shows hashed identifiers and nothing more.
+ const rows=result.results||[],mask=!(await loadPermissions(env,actor)).includes("audit.identity.read");
  const items=rows.map(row=>({
   id:row.id,actor_role:row.actor_role,
   actor_user_id:mask?null:row.actor_user_id,
