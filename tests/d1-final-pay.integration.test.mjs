@@ -98,6 +98,8 @@ before(async()=>{
  await applyMigration("migrations/0043_payroll_deputy_approval.sql");
  await applyMigration("migrations/0045_atomic_deduction_cap_reservations.sql");
  await applyMigration("migrations/0044_base_salary_deduction_cap.sql");
+ await applyMigration("migrations/0045_admin_expense_creator_decision.sql");
+ await applyMigration("migrations/0046_deputy_first_approval.sql");
 });
 after(async()=>{await mf.dispose();});
 
