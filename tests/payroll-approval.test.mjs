@@ -24,7 +24,7 @@ function makeEnv({ready=true}={}){
    async first(){
     if(sql.startsWith("SELECT permission_key,effect FROM user_permission_overrides"))return null;
     if(sql.startsWith("SELECT request_hash,status,response_json FROM idempotency_keys"))return null;
-    if(sql.startsWith("SELECT id,month_key,status FROM payroll_periods"))return {id:periodId,month_key:"2026-11",status:"open"};
+    if(sql.startsWith("SELECT id,month_key,status,created_by_user_id FROM payroll_periods"))return {id:periodId,month_key:"2026-11",status:"open",created_by_user_id:"ops-user"};
     if(sql.startsWith("SELECT p.id,p.month_key,p.status,m.roster_frozen_at"))return {
      id:periodId,month_key:"2026-11",status:"open",roster_frozen_at:"2026-11-01T00:00:00Z",
      roster_employee_count:1,roster_count:1,snapshot_count:1,calculation_count:1,
@@ -43,7 +43,7 @@ function makeEnv({ready=true}={}){
      chargeable_late_minutes:0,amount_piasters:0,blocker_code:null,source_hash:calculationHash
     }]};
     if(sql.startsWith("SELECT id,employee_id,base_pay_piasters,earnings_total_piasters"))return {results:ready?[{
-     id:"final-1",employee_id:employeeId,base_pay_piasters:10000,earnings_total_piasters:0,
+     id:"final-1",employee_id:employeeId,created_by_user_id:"ops-user",base_pay_piasters:10000,earnings_total_piasters:0,
      gross_entitlement_piasters:10000,deductions_requested_piasters:0,deductions_withheld_piasters:0,
      deductions_uncollected_piasters:0,net_pay_piasters:10000,source_hash:finalPayHash,calculation_json:finalPay
     }]:[]};
@@ -82,9 +82,10 @@ test("approval is blocked while final-pay coverage is incomplete",async()=>{
  assert.equal(calls.length,0);
 });
 
-test("Ops cannot use the deputy approval route",async()=>{
+test("an Ops account that created the period cannot approve its own payroll",async()=>{
  const {env,calls}=makeEnv();
  const response=await approvePayrollPeriod(request(),env,{...actor,role:"ops_manager"});
  assert.equal(response.status,403);
+ assert.equal((await response.json()).error,"PAYROLL_SELF_APPROVAL_FORBIDDEN");
  assert.equal(calls.length,0);
 });
