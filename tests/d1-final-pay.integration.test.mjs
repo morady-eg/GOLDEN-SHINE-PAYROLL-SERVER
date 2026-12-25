@@ -142,6 +142,11 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  assert.equal(approval.body.gross_total_piasters,"20500");
  assert.equal(approval.body.deductions_withheld_total_piasters,"10500");
  assert.equal(approval.body.net_total_piasters,"10000");
+ const savedApproval=await db.prepare("SELECT id,snapshot_hash FROM payroll_period_approvals WHERE payroll_period_id=?").bind(period).first();
+ assert.match(savedApproval.snapshot_hash,/^[0-9a-f]{64}$/);
+ await assert.rejects(()=>db.prepare("UPDATE payroll_period_approvals SET snapshot_hash='tampered' WHERE id=?").bind(savedApproval.id).run(),/PAYROLL_APPROVAL_IMMUTABLE/);
+ await assert.rejects(()=>db.prepare("DELETE FROM payroll_period_approvals WHERE id=?").bind(savedApproval.id).run(),/PAYROLL_APPROVAL_IMMUTABLE/);
+ await assert.rejects(()=>db.prepare("UPDATE payroll_periods SET status='closed',closed_by_user_id=?,closed_at=CURRENT_TIMESTAMP,close_request_id=NULL WHERE id=?").bind(ops.userId,period).run(),/PAYROLL_PERIOD_CLOSE_REQUEST_REQUIRED/);
  const closed=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-complete-final-pay"})}),env,ops));
  assert.equal(closed.status,200,JSON.stringify(closed.body));
  assert.equal(closed.body.period.status,"closed");
