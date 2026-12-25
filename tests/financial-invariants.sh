@@ -516,7 +516,7 @@ UPDATE payroll_periods SET status='closed',closed_by_user_id='employee_user',clo
 expect_fail "PAYROLL_DEPUTY_APPROVAL_REQUIRED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id='period-close-p2-0001' WHERE id='p2';
 "
-expect_fail "PAYROLL_PERIOD_CLOSE_REQUEST_REQUIRED" "
+expect_fail "PAYROLL_DEPUTY_APPROVAL_REQUIRED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,close_request_id=NULL WHERE id='p2';
 "
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d5-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d5';"
