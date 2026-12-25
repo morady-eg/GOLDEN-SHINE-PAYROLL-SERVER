@@ -26,7 +26,7 @@ export async function mutateGeneralSupervisorAssignment(req:Request,env:Env,acto
  if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("users.manage"))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const action=d.action,supervisor=d.supervisor_user_id,employee=d.employee_id;
- if(!["assign","remove","set_identity"].includes(String(action))||!idOk(supervisor)||!idOk(employee))return json({error:"INVALID_REQUEST"},400);
+ if(!["assign","remove","set_identity","preserve_suspended"].includes(String(action))||!idOk(supervisor)||!idOk(employee))return json({error:"INVALID_REQUEST"},400);
  const requestId=uuid(),at=new Date().toISOString();
  if(action==="set_identity"){
   const existing=await env.DB.prepare("SELECT employee_id FROM general_supervisor_identity WHERE supervisor_user_id=?").bind(supervisor).first<{employee_id:string}>();
@@ -44,8 +44,37 @@ export async function mutateGeneralSupervisorAssignment(req:Request,env:Env,acto
   }catch{return json({error:"INVALID_SUPERVISOR_OR_IDENTITY_EMPLOYEE"},409)}
  }
  const current=await env.DB.prepare("SELECT id,is_active FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? ORDER BY created_at DESC LIMIT 1").bind(supervisor,employee).first<{id:string;is_active:number}>();
+ if(action==="preserve_suspended"){
+  const employeeRow=await env.DB.prepare("SELECT employment_status FROM employees WHERE id=?").bind(employee).first<{employment_status:string}>();
+  if(employeeRow?.employment_status!=="suspended")return json({error:"EMPLOYEE_NOT_SUSPENDED"},409);
+  const identity=await env.DB.prepare("SELECT employee_id FROM general_supervisor_identity WHERE supervisor_user_id=?").bind(supervisor).first<{employee_id:string}>();
+  if(!identity)return json({error:"SUPERVISOR_IDENTITY_REQUIRED"},409);
+  if(identity.employee_id===employee)return json({error:"SELF_ASSIGNMENT_FORBIDDEN"},403);
+  if(current)return json({error:"ASSIGNMENT_ALREADY_RECORDED"},409);
+  const id=uuid();
+  try{
+   const result=await env.DB.batch([
+    env.DB.prepare("INSERT INTO general_supervisor_assignments(id,supervisor_user_id,employee_id,assigned_by_user_id,updated_by_user_id,is_active,created_at,updated_at) VALUES(?,?,?,?,?,0,?,?)").bind(id,supervisor,employee,actor.userId,actor.userId,at,at),
+    env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0")
+     .bind(uuid(),actor.userId,actor.role,"general_supervisor.assignment.preserved_for_reactivation","general_supervisor_assignment",id,JSON.stringify({supervisor_user_id:supervisor,employee_id:employee,is_active:false}),requestId)
+   ]);
+   if(!result[0].meta.changes)return json({error:"ASSIGNMENT_PRESERVE_FAILED"},409);
+   return json({ok:true,assignment_id:id,is_active:false,restoration_state:"pending_reactivation",request_id},201);
+  }catch{return json({error:"ASSIGNMENT_PRESERVE_CONFLICT"},409)}
+ }
  if(action==="assign"){
   if(current?.is_active===1)return json({error:"ASSIGNMENT_ALREADY_ACTIVE"},409);
+  if(current?.is_active===0){
+   try{
+    const result=await env.DB.batch([
+     env.DB.prepare("UPDATE general_supervisor_assignments SET is_active=1,updated_by_user_id=?,updated_at=? WHERE id=? AND is_active=0").bind(actor.userId,at,current.id),
+     env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0")
+      .bind(uuid(),actor.userId,actor.role,"general_supervisor.assignment.restored","general_supervisor_assignment",current.id,JSON.stringify({is_active:false}),JSON.stringify({is_active:true}),requestId)
+    ]);
+    if(!result[0].meta.changes)return json({error:"ASSIGNMENT_RESTORE_FAILED"},409);
+    return json({ok:true,assignment_id:current.id,is_active:true,restored:true,request_id},200);
+   }catch{return json({error:"EMPLOYEE_MUST_BE_ACTIVE_TO_RESTORE"},409)}
+  }
   const id=uuid();
   try{
    const result=await env.DB.batch([
