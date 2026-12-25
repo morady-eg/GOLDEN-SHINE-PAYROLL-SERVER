@@ -15,7 +15,7 @@ async function read(req:Request):Promise<Record<string,unknown>>{
  const parsed=JSON.parse(new TextDecoder().decode(bytes));if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw new Error("BODY");return parsed as Record<string,unknown>;
 }
 async function allowed(env:Env,actor:Session,key:string){return (await loadPermissions(env,actor)).includes(key);}
-type OverrideRow={permission_key:string;effect:string;reason:string;changed_by:string;created_at:string};
+type OverrideRow={permission_key:string;effect:string;reason:string;changed_by:string;created_at:string;request_id:string|null};
 type Idem={request_hash:string;status:string;response_json:string|null};
 async function replay(env:Env,actor:Session,key:string,hash:string){
  const prior=await env.DB.prepare("SELECT request_hash,status,response_json FROM idempotency_keys WHERE actor_user_id=? AND idempotency_key=?").bind(actor.userId,key).first<Idem>();
@@ -36,7 +36,7 @@ export async function listUserPermissions(url:URL,env:Env,actor:Session):Promise
  if(!idOk(userId))return reply({error:"INVALID_USER_ID"},400);
  const target=await env.DB.prepare("SELECT id,role,is_active FROM users WHERE id=?").bind(userId).first<{id:string;role:string;is_active:number}>();
  if(!target)return reply({error:"USER_NOT_FOUND"},404);
- const rows=await env.DB.prepare("SELECT permission_key,effect,reason,changed_by,created_at FROM user_permission_overrides WHERE user_id=? ORDER BY permission_key").bind(userId).all<OverrideRow>();
+ const rows=await env.DB.prepare("SELECT permission_key,effect,reason,changed_by,created_at,request_id FROM user_permission_overrides WHERE user_id=? ORDER BY permission_key").bind(userId).all<OverrideRow>();
  const overrides=rows.results||[];
  return reply({user:{id:target.id,role:target.role,is_active:target.is_active===1},
   role_permissions:[...(ROLE_CEILINGS[target.role]||[])].sort(),
@@ -58,24 +58,19 @@ export async function setUserPermissionOverride(req:Request,env:Env,actor:Sessio
  const requestHash=await sha256(JSON.stringify({user_id:userId,permission_key:permissionKey,effect,reason}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
  const nextOverrides=(current.results||[]).filter(x=>x.permission_key!==permissionKey).concat([{permission_key:permissionKey,effect:effect as string,reason,changed_by:actor.userId,created_at:now()}]);
- const response={ok:true,user_id:userId,role:target.role,permission_key:permissionKey,effect,
+ const requestId=uuid(),at=now();
+ const response={ok:true,user_id:userId,role:target.role,permission_key:permissionKey,effect,request_id:requestId,
   effective:effectivePermissions(target.role,nextOverrides).includes(permissionKey),
   effective_permissions:effectivePermissions(target.role,nextOverrides)};
- const requestId=uuid(),at=now();
  try{
   const writes=await env.DB.batch([
    env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')")
     .bind(uuid(),actor.userId,key,requestHash),
-   env.DB.prepare(`INSERT INTO user_permission_overrides(user_id,permission_key,effect,changed_by,reason)
-    SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND role=? AND is_active=1)
+   env.DB.prepare(`INSERT INTO user_permission_overrides(user_id,permission_key,effect,changed_by,reason,request_id)
+    SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND role=? AND is_active=1)
     ON CONFLICT(user_id,permission_key) DO UPDATE SET effect=excluded.effect,changed_by=excluded.changed_by,
-     reason=excluded.reason,created_at=CURRENT_TIMESTAMP`)
-    .bind(userId,permissionKey,effect,actor.userId,reason,userId,target.role),
-   env.DB.prepare(`INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id)
-    SELECT ?,?,?,?,?,?,?,?,?,? WHERE changes()>0`)
-    .bind(uuid(),actor.userId,actor.role,"user_permission_override.updated","user_permission_override",
-     userId+":"+permissionKey,JSON.stringify({permission_key:permissionKey,effect:existing?.effect??null,role:target.role}),
-     JSON.stringify({permission_key:permissionKey,effect,role:target.role}),reason,requestId),
+     reason=excluded.reason,request_id=excluded.request_id,created_at=CURRENT_TIMESTAMP`)
+    .bind(userId,permissionKey,effect,actor.userId,reason,requestId,userId,target.role),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
     .bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
