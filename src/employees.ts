@@ -1,4 +1,4 @@
-import type { Env, Session } from "./identity";
+import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
 
 const reply = (body: unknown, status = 200) =>
