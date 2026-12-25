@@ -5,6 +5,7 @@ import { Miniflare } from "miniflare";
 import { listGeneralSupervisorAssignments, mutateGeneralSupervisorAssignment } from "../src/supervisor-assignments.ts";
 import { createUser, updateUser } from "../src/users.ts";
 import { listEmployees } from "../src/employees.ts";
+import { listSites } from "../src/organization.ts";
 
 const mf = new Miniflare({ workers: [{ config: {
   name: "gs-assignment-d1-integration",
@@ -40,8 +41,8 @@ after(async()=>{await mf.dispose();});
 test("GS can be unlinked from site, assigned across sites, and limited to explicit employees",async()=>{
  await db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,is_active,token_version,must_change_password) VALUES(?,?,?,?, 'ops_manager',1,1,0),(?,?,?,?, 'general_supervisor',1,1,0)")
   .bind(uid(1),"ops.scope","hash","salt",uid(2),"gs.scope","hash","salt").run();
- await db.prepare("INSERT INTO sites(id,code,name) VALUES(?,?,?),(?,?,?)")
-  .bind(uid(10),"SCOPE-A","Scope Site A",uid(11),"SCOPE-B","Scope Site B").run();
+ await db.prepare("INSERT INTO sites(id,code,name) VALUES(?,?,?),(?,?,?),(?,?,?)")
+  .bind(uid(10),"SCOPE-A","Scope Site A",uid(11),"SCOPE-B","Scope Site B",uid(12),"SCOPE-C","Unassigned Site C").run();
  await db.prepare("INSERT INTO jobs(id,code,title) VALUES(?,?,?)").bind(uid(20),"SCOPE-JOB","Scope Job").run();
  await db.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id) VALUES(?,?,?,?,?),(?,?,?,?,?),(?,?,?,?,?),(?,?,?,?,?)")
   .bind(uid(30),"SCOPE-EMP-A","Employee A",uid(20),uid(10),uid(31),"SCOPE-EMP-B","Employee B",uid(20),uid(11),uid(32),"SCOPE-EMP-C","GS identity employee",uid(20),uid(10),uid(33),"SCOPE-EMP-D","Second GS identity",uid(20),uid(10)).run();
@@ -98,6 +99,9 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
  const employeeList=await listEmployees(new Request("https://local.test/employees"),env,gs);
  const employeeListBody=await employeeList.json();
  assert.deepEqual(employeeListBody.employees.map(x=>x.id).sort(),[uid(30),uid(31)].sort(),"GS directory returns only assigned employees across sites");
+ const gsSites=await listSites(env,gs);
+ const gsSitesBody=await gsSites.json();
+ assert.deepEqual(gsSitesBody.sites.map(x=>x.id).sort(),[uid(10),uid(11)].sort(),"GS sees only sites containing explicitly assigned employees, without a single-site identity");
  const siteFiltered=await listEmployees(new Request("https://local.test/employees?site_id="+uid(10)),env,gs);
  const siteFilteredBody=await siteFiltered.json();
  assert.deepEqual(siteFilteredBody.employees.map(x=>x.id),[uid(30)],"site filter narrows the assigned set without widening it");
