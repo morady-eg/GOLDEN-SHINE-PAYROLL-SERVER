@@ -65,8 +65,23 @@ test("permission override API blocks self-change and out-of-ceiling grants",asyn
  assert.equal(outside.status,409);
  assert.equal((await outside.json()).error,"PERMISSION_OUTSIDE_ROLE_CEILING");
  const grant=await setUserPermissionOverride(req({user_id:deputyId,permission_key:"employees.read",effect:"grant",reason:"No-op grants are forbidden",idempotency_key:"perm-grant-0001"}),employeeEnv,ops);
- assert.equal(grant.status,400);
+ assert.equal(grant.status,409);
+ assert.equal((await grant.json()).error,"PERMISSION_OUTSIDE_ROLE_CEILING");
  assert.equal(batches.length,0);
+});
+
+test("permission restore only clears an existing revocation and returns the role default",async()=>{
+ const {env,batches}=permissionEnv({overrides:[{permission_key:"employees.read",effect:"revoke",reason:"Temporary restriction",changed_by:ops.userId,created_at:"2026-12-25T08:00:00Z",request_id:"previous-request"}]});
+ const response=await setUserPermissionOverride(req({user_id:deputyId,permission_key:"employees.read",effect:"grant",reason:"Restore default role permission",idempotency_key:"perm-restore-0001"}),env,ops);
+ const data=await response.json();
+ assert.equal(response.status,201);
+ assert.equal(data.effective,true);
+ assert.ok(data.effective_permissions.includes("employees.read"));
+ assert.match(batches[0][1].sql,/ON CONFLICT\\(user_id,permission_key\\) DO UPDATE/);
+ const {env:emptyEnv}=permissionEnv();
+ const noOp=await setUserPermissionOverride(req({user_id:deputyId,permission_key:"employees.read",effect:"grant",reason:"No existing revocation",idempotency_key:"perm-noop-0001"}),emptyEnv,ops);
+ assert.equal(noOp.status,409);
+ assert.equal((await noOp.json()).error,"NO_REVOCATION_TO_RESTORE");
 });
 
 test("Ops permission management can be revoked by the role override itself",async()=>{
