@@ -36,7 +36,7 @@ export async function requestWeeklyRest(req:Request,env:Env,actor:Session){
    env.DB.prepare("INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,created_at,updated_at) SELECT ?,?,?,?,?,?,'pending_ops',?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=? AND employment_status='active')").bind(id,employeeId,day,week,actor.userId,actor.role,at,at,employeeId),
    env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"weekly_rest.requested","weekly_rest",id,JSON.stringify({employee_id:employeeId,rest_date:day,week_start:week}),requestId)
   ]);
-  if(!result[0].meta.changes)return json({error:"EMPLOYEE_INACTIVE"},409);
+  if(!result[0].meta.changes)return json({error:"EMPLOYEE_NOT_ACTIVE"},409);
   return json({ok:true,request_id:id,status:"pending_ops",rest_date:day,week_start:week});
  }catch(e){return json({error:"REST_REQUEST_CONFLICT"},409);}
 }
