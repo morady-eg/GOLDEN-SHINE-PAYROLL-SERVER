@@ -5,6 +5,7 @@ import { Miniflare } from "miniflare";
 import { createPayrollFinalPaySnapshots } from "../src/payroll.ts";
 import { closePayrollPeriod } from "../src/payroll-close.ts";
 import { approvePayrollPeriod } from "../src/payroll-approval.ts";
+import { createAdminExpense, decideDeduction } from "../src/expenses.ts";
 
 const mf=new Miniflare({workers:[{config:{
  name:"final-pay-d1-integration",compatibilityDate:"2026-12-24",
@@ -53,6 +54,7 @@ before(async()=>{
  CREATE TABLE payroll_lateness_reservations(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,payroll_day_calculation_id TEXT NOT NULL,status TEXT NOT NULL,amount_piasters INTEGER NOT NULL,source_hash TEXT NOT NULL,chargeable_late_minutes INTEGER NOT NULL DEFAULT 0,blocker_code TEXT);
  CREATE TABLE deduction_ledger(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,category TEXT NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,amount_piasters INTEGER NOT NULL,status TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_actor_user_id TEXT,last_request_id TEXT,decision_reason TEXT,updated_at TEXT);
  CREATE TABLE payroll_earnings(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,earning_type TEXT NOT NULL,source_id TEXT NOT NULL,amount_piasters INTEGER NOT NULL);
+ CREATE TABLE expense_requests(id TEXT PRIMARY KEY,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,amount_piasters INTEGER NOT NULL,description TEXT NOT NULL,created_by_user_id TEXT NOT NULL,request_id TEXT NOT NULL);
  CREATE TABLE audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,actor_role TEXT NOT NULL,action TEXT NOT NULL,target_type TEXT NOT NULL,target_id TEXT NOT NULL,after_json TEXT,request_id TEXT NOT NULL);
  CREATE TABLE idempotency_keys(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,request_hash TEXT NOT NULL,status TEXT NOT NULL,response_json TEXT,completed_at TEXT,UNIQUE(actor_user_id,idempotency_key));
  CREATE TABLE user_permission_overrides(user_id TEXT NOT NULL,permission_key TEXT NOT NULL,effect TEXT NOT NULL);
@@ -100,6 +102,30 @@ before(async()=>{
  await applyMigration("migrations/0045_atomic_deduction_cap_reservations.sql");
  await applyMigration("migrations/0046_admin_expense_creator_decision.sql");
  await applyMigration("migrations/0047_deputy_first_approval.sql");
+test("Ops can finish an admin-created expense for another employee without self-approval",async()=>{
+ const request=new Request("https://local.test/admin/expenses",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+  employee_id:employee2,amount_piasters:1000,description:"Admin adjustment",idempotency_key:"admin-expense-create-0001"
+ })});
+ const created=await createAdminExpense(request,env,ops);
+ const createdBody=await created.json();
+ assert.equal(created.status,201,JSON.stringify(createdBody));
+ assert.equal(createdBody.status,"pending_ops");
+ const origin=await db.prepare("SELECT admin_created,created_by_user_id FROM deduction_ledger WHERE id=?").bind(createdBody.deduction_id).first();
+ assert.equal(origin.admin_created,1);
+ assert.equal(origin.created_by_user_id,ops.userId);
+ const decision=await decideDeduction(new Request("https://local.test/finance/deductions/decision",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+  deduction_id:createdBody.deduction_id,decision:"approve"
+ })}),env,ops);
+ const decisionBody=await decision.json();
+ assert.equal(decision.status,200,JSON.stringify(decisionBody));
+ assert.equal(decisionBody.status,"approved");
+ const selfAttempt=await createAdminExpense(new Request("https://local.test/admin/expenses",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+  employee_id:employee2,amount_piasters:1000,description:"Self adjustment",idempotency_key:"admin-expense-self-0001"
+ })}),env,selfOps);
+ assert.equal(selfAttempt.status,403);
+ assert.equal((await selfAttempt.json()).error,"SELF_APPROVAL_FORBIDDEN");
+});
+
 });
 after(async()=>{await mf.dispose();});
 
