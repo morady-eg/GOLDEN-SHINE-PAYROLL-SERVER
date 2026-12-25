@@ -126,13 +126,20 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
     }
     const approvedRest = new Set<string>();
     const approvedRestWeeks = new Set<string>();
+    const approvedRestDateByWeek = new Map<string, string>();
     for (const row of input.weekly_rest_requests) {
       if (!validDate(row.rest_date) || !["pending_ops", "approved", "rejected", "cancelled"].includes(row.status)) {
         return { ready: false, reason: "INVALID_INPUT", dates: [] };
       }
       if (row.status === "approved") {
+        const weekStart = mondayOf(row.rest_date);
+        const existingApprovedDate = approvedRestDateByWeek.get(weekStart);
+        if (existingApprovedDate && existingApprovedDate !== row.rest_date) {
+          return { ready: false, reason: "INVALID_INPUT", dates: [existingApprovedDate, row.rest_date].sort() };
+        }
+        approvedRestDateByWeek.set(weekStart, row.rest_date);
         approvedRest.add(row.rest_date);
-        if (!attendance.has(row.rest_date)) approvedRestWeeks.add(mondayOf(row.rest_date));
+        if (!attendance.has(row.rest_date)) approvedRestWeeks.add(weekStart);
       }
     }
     const scheduleDates = new Set<string>();
