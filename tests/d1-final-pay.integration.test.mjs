@@ -236,7 +236,7 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  assert.equal(adminExpenseStatus.status,"applied");
  const selfApproval=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"ops-self-approve-final-pay-0001"})}),env,ops));
  assert.equal(selfApproval.status,403);
- assert.equal(selfApproval.body.error,"PAYROLL_SELF_APPROVAL_FORBIDDEN");
+ assert.equal(selfApproval.body.error,"DEPUTY_APPROVAL_REQUIRED");
  await assert.rejects(()=>db.prepare(`INSERT INTO payroll_period_approvals(
   id,payroll_period_id,approved_by_user_id,snapshot_hash,employee_count,gross_total_piasters,
   deductions_withheld_total_piasters,deductions_uncollected_total_piasters,net_total_piasters,reconciliation_json,request_id
