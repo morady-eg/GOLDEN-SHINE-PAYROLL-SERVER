@@ -69,7 +69,7 @@ export async function setEmployeeWeeklyRest(req:Request,env:Env,actor:Session){
    env.DB.prepare("INSERT INTO employee_weekly_rest_schedules(id,employee_id,day_of_week,effective_from,created_by_user_id,request_id) VALUES(?,?,?,?,?,?)").bind(id,employeeId,day,effective,actor.userId,requestId),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
-  if(result.some(x=>x.meta.changes!==1))return json({error:"WEEKLY_REST_SCHEDULE_CONFLICT"},409);
+  if(result.some(x=>x.meta.changes<1))return json({error:"WEEKLY_REST_SCHEDULE_CONFLICT"},409);
   return json(response,201);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
