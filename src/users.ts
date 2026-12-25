@@ -30,7 +30,7 @@ export async function createUser(req:Request,env:Env,actor:Session){
  const role=typeof data.role==="string"?data.role:"";
  const employeeId=data.employee_id===null||data.employee_id===undefined||data.employee_id===""?null:data.employee_id;
  if(!/^[a-z0-9._@-]{3,100}$/.test(username)||!ROLES.includes(role)||!passOk(data.initial_password)||
-    (employeeId!==null&&!idOk(employeeId))||(role==="general_supervisor"&&employeeId!==null))return reply({error:"INVALID_REQUEST"},400);
+    (employeeId!==null&&!idOk(employeeId))||(role==="employee"&&employeeId===null)||(role==="general_supervisor"&&employeeId!==null))return reply({error:"INVALID_REQUEST"},400);
  const userId=uuid(),at=now(),record=await makePasswordRecord(data.initial_password as string);
  try{
   const result=await env.DB.batch([
