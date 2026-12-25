@@ -60,7 +60,6 @@ before(async()=>{
  CREATE TABLE user_permission_overrides(user_id TEXT NOT NULL,permission_key TEXT NOT NULL,effect TEXT NOT NULL);
  CREATE TABLE general_supervisor_assignments(id TEXT PRIMARY KEY,supervisor_user_id TEXT NOT NULL,employee_id TEXT NOT NULL,is_active INTEGER NOT NULL);
   CREATE TABLE general_supervisor_identity(supervisor_user_id TEXT PRIMARY KEY,employee_id TEXT NOT NULL);
-  CREATE TABLE general_supervisor_identity(supervisor_user_id TEXT PRIMARY KEY,employee_id TEXT NOT NULL);
  CREATE TABLE weekly_rest_requests(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,status TEXT NOT NULL,requested_by_user_id TEXT NOT NULL,decided_by_user_id TEXT,decided_at TEXT);
  `);
  await applyMigration("migrations/0034_final_pay_allocation_and_snapshots.sql");
