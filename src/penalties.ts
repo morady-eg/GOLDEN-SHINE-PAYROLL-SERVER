@@ -63,7 +63,7 @@ export async function createPenalty(req:Request,env:Env,actor:Session):Promise<R
    env.DB.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id,updated_at) VALUES(?,?,?,?,'penalty','penalty',?,?,'pending_ops',?,?,?)").bind(deductionId,target.period_id,target.period_employee_id,target.employee_id,proposalId,target.amount_piasters,actor.userId,requestId,at),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
-  if(result.some(x=>x.meta.changes!==1))return json({error:"PENALTY_CREATE_CONFLICT"},409);
+  if(result.some(x=>x.meta.changes<1))return json({error:"PENALTY_CREATE_CONFLICT"},409);
   return json(response,201);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
@@ -155,7 +155,7 @@ export async function createPenaltyRule(req:Request,env:Env,actor:Session):Promi
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
     .bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
-  if(result.some(x=>x.meta.changes!==1))return json({error:"PENALTY_RULE_CREATE_CONFLICT"},409);
+  if(result.some(x=>x.meta.changes<1))return json({error:"PENALTY_RULE_CREATE_CONFLICT"},409);
   return json(response,201);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
