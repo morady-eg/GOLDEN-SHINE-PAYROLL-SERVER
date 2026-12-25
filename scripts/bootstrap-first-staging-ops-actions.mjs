@@ -9,6 +9,7 @@
  * still refuses to run when wrangler.toml does not name that exact database.
  */
 import { randomUUID, webcrypto } from "node:crypto";
+import { approvalOutcome, noopMessage } from "./bootstrap-approval-decision.mjs";
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 
@@ -118,8 +119,20 @@ async function main() {
     "SELECT d.id device_id,u.id user_id,u.username FROM users u JOIN devices d ON d.user_id=u.id WHERE u.username=" + sql(username) +
     " AND u.role='ops_manager' AND u.is_active=1 AND u.must_change_password=1 AND d.status='pending' AND NOT EXISTS(SELECT 1 FROM devices x WHERE x.user_id=u.id AND x.status='approved')"], true);
   const matches=collectRows(lookup);
-  if(matches.length!==1 || matches[0].username!==username) throw new Error("Expected exactly one pending device for the first Ops user and no approved device.");
-  const d=matches[0], at=new Date().toISOString(), requestId=randomUUID(), auditId=randomUUID();
+  const accountOut=run(["d1","execute",DB_NAME,"--remote","--json","--command",
+    "SELECT u.id user_id,u.username,u.must_change_password," +
+    "(SELECT COUNT(*) FROM devices d WHERE d.user_id=u.id AND d.status='pending') pending_devices," +
+    "(SELECT COUNT(*) FROM devices d WHERE d.user_id=u.id AND d.status='approved') approved_devices " +
+    "FROM users u WHERE u.username=" + sql(username) + " AND u.role='ops_manager' AND u.is_active=1"], true);
+  const account=walk(accountOut, x => Object.hasOwn(x,"user_id") && Object.hasOwn(x,"approved_devices"));
+  const outcome=approvalOutcome(matches, account, username);
+  // Re-running the workflow is normal, so "there is nothing left to approve" is a success
+  // that says why, not an exit 1.
+  if(outcome.action==="noop"){
+    console.log(noopMessage(outcome.reason, username));
+    return;
+  }
+  const d=outcome.device, at=new Date().toISOString(), requestId=randomUUID(), auditId=randomUUID();
   // 0060 requires a non-empty approved_by that is an active ops_manager, so the bootstrap
   // records the new Ops account itself as the approver of its own first device. The guard
   // is left exactly as strict as it is; nothing here widens it.
