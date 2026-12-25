@@ -54,7 +54,6 @@ export async function setUserPermissionOverride(req:Request,env:Env,actor:Sessio
  if(target.is_active!==1)return reply({error:"USER_INACTIVE"},409);
  if(!roleAllowsPermission(target.role,permissionKey))return reply({error:"PERMISSION_OUTSIDE_ROLE_CEILING"},409);
  const current=await env.DB.prepare("SELECT permission_key,effect,reason,changed_by,created_at FROM user_permission_overrides WHERE user_id=?").bind(userId).all<OverrideRow>();
- const existing=(current.results||[]).find(x=>x.permission_key===permissionKey);
  const requestHash=await sha256(JSON.stringify({user_id:userId,permission_key:permissionKey,effect,reason}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
  const nextOverrides=(current.results||[]).filter(x=>x.permission_key!==permissionKey).concat([{permission_key:permissionKey,effect:effect as string,reason,changed_by:actor.userId,created_at:now()}]);
