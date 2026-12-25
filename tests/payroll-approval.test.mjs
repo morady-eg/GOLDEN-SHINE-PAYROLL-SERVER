@@ -17,7 +17,7 @@ const finalPay=JSON.stringify({
   lateness_reservation_id:"late-1",lateness_source_hash:calculationHash,earnings:[],deductions:[]}
 });
 const finalPayHash=hash(finalPay);
-function makeEnv({ready=true,approvalChanges=1}={}){
+function makeEnv({ready=true,approvalChanges=1,activeDeputy=true}={}){
  const calls=[];
  const DB={
   prepare(sql){return {sql,params:[],bind(...params){this.params=params;return this;},
@@ -25,6 +25,7 @@ function makeEnv({ready=true,approvalChanges=1}={}){
     if(sql.startsWith("SELECT permission_key,effect FROM user_permission_overrides"))return null;
     if(sql.startsWith("SELECT request_hash,status,response_json FROM idempotency_keys"))return null;
     if(sql.startsWith("SELECT id,month_key,status,created_by_user_id FROM payroll_periods"))return {id:periodId,month_key:"2026-11",status:"open",created_by_user_id:"ops-user"};
+    if(sql.startsWith("SELECT id FROM users WHERE role='deputy_accounts'"))return activeDeputy?{id:"deputy-user"}:null;
     if(sql.startsWith("SELECT p.id,p.month_key,p.status,m.roster_frozen_at"))return {
      id:periodId,month_key:"2026-11",status:"open",roster_frozen_at:"2026-11-01T00:00:00Z",
      roster_employee_count:1,roster_count:1,snapshot_count:1,calculation_count:1,
@@ -99,12 +100,22 @@ test("an Ops account that created the period cannot approve its own payroll",asy
  assert.equal(calls.length,0);
 });
 
-test("a separate Ops account may approve when it did not create the period or snapshots",async()=>{
- const {env,calls}=makeEnv();
+test("Ops cannot approve while an active deputy account exists",async()=>{
+ const {env,calls}=makeEnv({activeDeputy:true});
+ const independentOps={...actor,userId:"ops-reviewer",role:"ops_manager"};
+ const response=await approvePayrollPeriod(request(),env,independentOps);
+ assert.equal(response.status,403);
+ assert.equal((await response.json()).error,"DEPUTY_APPROVAL_REQUIRED");
+ assert.equal(calls.length,0);
+});
+
+test("Ops may approve only when no active deputy account exists",async()=>{
+ const {env,calls}=makeEnv({activeDeputy:false});
  const independentOps={...actor,userId:"ops-reviewer",role:"ops_manager"};
  const response=await approvePayrollPeriod(request(),env,independentOps);
  assert.equal(response.status,201);
  assert.equal((await response.json()).approved,true);
+ assert.equal((await response.json()).approval_mode,"ops_fallback_no_active_deputy");
  assert.equal(calls.length,1);
 });
 
