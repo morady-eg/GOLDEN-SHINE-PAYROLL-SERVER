@@ -111,16 +111,25 @@ async function main() {
   const matches=collectRows(lookup);
   if(matches.length!==1 || matches[0].username!==username) throw new Error("Expected exactly one pending device for the first Ops user and no approved device.");
   const d=matches[0], at=new Date().toISOString(), requestId=randomUUID(), auditId=randomUUID();
-  const update = "UPDATE devices SET status='approved',approved_by=NULL,approved_at=" + sql(at) +
+  // 0060 requires a non-empty approved_by that is an active ops_manager, so the bootstrap
+  // records the new Ops account itself as the approver of its own first device. The guard
+  // is left exactly as strict as it is; nothing here widens it.
+  const update = "UPDATE devices SET status='approved',approved_by=" + sql(d.user_id) + ",approved_at=" + sql(at) +
     ",blocked_by=NULL,blocked_at=NULL WHERE id=" + sql(d.device_id) + " AND user_id=" + sql(d.user_id) + " AND status='pending'";
+  const afterJson = JSON.stringify({
+    status: "approved",
+    approved_by: d.user_id,
+    bootstrap: "first_ops_account_approved_its_own_first_device",
+  });
   const audit = "INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id,created_at) " +
     "SELECT " + sql(auditId) + ",NULL,'system','bootstrap.first_ops_device_approved','device'," + sql(d.device_id) +
-    ",'{\"status\":\"pending\"}','{\"status\":\"approved\",\"approved_by\":null}','One-time first Ops device bootstrap'," + sql(requestId) + "," + sql(at) +
+    ",'{\"status\":\"pending\"}'," + sql(afterJson) +
+    ",'Bootstrap approval: the first Ops account approved its own first device on isolated Staging'," + sql(requestId) + "," + sql(at) +
     " WHERE changes()=1";
   const results = await d1Batch([update, audit]);
   if (Number(results[0]?.meta?.changes) !== 1 || Number(results[1]?.meta?.changes) !== 1) {
     throw new Error("Atomic device/audit batch did not confirm exactly one row each. Inspect Staging; do not rerun blindly.");
   }
-  console.log("STAGING: exactly one pending device approved and audited atomically for " + username + ".");
+  console.log("STAGING: exactly one pending device approved and audited atomically for " + username + " (approved_by = the bootstrapped Ops account itself).");
 }
 main().catch(e=>{ console.error("STOPPED: "+e.message); process.exitCode=1; });

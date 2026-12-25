@@ -24,6 +24,9 @@ concurrency:
 
 jobs:
   bootstrap:
+    # The workflow runs the checked-out code with a D1 token, so it must only ever
+    # run from main. Dispatching it on a branch is refused here, not trusted there.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
