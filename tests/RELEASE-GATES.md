@@ -8,7 +8,7 @@
 - [x] Deputy_accounts or a different Ops account can approve a complete final-pay roster; the period/snapshot preparer cannot self-approve, and Ops performs the separate close action (migration 0043 + route tests).
 - [x] D1 rejects close without deputy approval and freezes reviewed payroll inputs after approval (migration 0043 + financial invariant tests).
 - [x] Financial ledger self-approval is rejected by a database trigger (SQLite behavior test).
-- [ ] Duplicate concurrent approval applies exactly once.
+- [x] Duplicate concurrent approval applies exactly once in local Miniflare D1: deputy_accounts and an independent Ops reviewer race; one approval row and one audit event remain.
 - [ ] Uncollected deductions remain informational and are never carried forward to another month.
 - [x] Same-month expense, penalty and lateness reservations cannot exceed the monthly base salary (migration 0042; financial invariant test).
 - [ ] Weekly rest cannot be paid twice; rejected attendance is unpaid.
