@@ -92,6 +92,7 @@ function who(guard, functions, file, body = "") {
   for (const role of guard.matchAll(/actor\.role\s*!==?\s*"(\w+)"/g)) parts.push(`\`${role[1]}\``);
   for (const permission of guard.matchAll(/"([a-z][a-z_.]+)"\)\)/g)) parts.push(`\`${permission[1]}\``);
   for (const permission of guard.matchAll(/has\(env,actor,"([a-z_.]+)"\)/g)) parts.push(`\`${permission[1]}\``);
+  if (/canDecide\(env,actor/.test(guard)) return "`employees.manage`, or the final-approval key for the request kind with its switch on";
   if (/canSee\(env,actor\)/.test(guard)) {
     // `canSee` is a helper in the same file: read what it actually asks for.
     const helper = functions.get("canSee")?.file === file ? functions.get("canSee").body : "";

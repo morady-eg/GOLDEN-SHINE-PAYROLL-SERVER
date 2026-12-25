@@ -1,6 +1,7 @@
 import { MAX_BODY_BYTES } from "./api.ts";
 import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
+import { finalApprovalAllowed } from "./employee-changes.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -62,7 +63,10 @@ export async function listWeeklyRest(url:URL,env:Env,actor:Session){
 }
 
 export async function decideWeeklyRest(req:Request,env:Env,actor:Session){
- if(!(await permitted(env,actor,"leave.decide")))return json({error:"FORBIDDEN"},403);
+ // Ops decides every request. A general supervisor decides his own employee's request when ops has
+ // handed him the leave bypass: the final.leave key plus the switch for the kind.
+ const finalLeave=await finalApprovalAllowed(env,actor,"leave");
+ if(!finalLeave&&!(await permitted(env,actor,"leave.decide")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.request_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!idOk(id)||!["approve","reject"].includes(String(decision))||reason.length>240||(decision==="reject"&&reason.length<3))return json({error:"INVALID_REQUEST"},400);
@@ -75,6 +79,10 @@ export async function decideWeeklyRest(req:Request,env:Env,actor:Session){
   if(alreadyApproved)return json({error:"WEEKLY_REST_ALREADY_APPROVED"},409);
  }
  if(row.requested_by_user_id===actor.userId||actor.employeeId===row.employee_id)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
+ if(finalLeave){
+  const scoped=await env.DB.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(actor.userId,row.employee_id).first();
+  if(!scoped)return json({error:"FORBIDDEN"},403);
+ }
  if(row.rest_date<cairoToday())return json({error:"REST_DATE_PASSED"},409);
  const status=decision==="approve"?"approved":"rejected",at=now(),requestId=uuid();
  let result;

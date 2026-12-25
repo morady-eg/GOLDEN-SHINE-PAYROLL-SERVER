@@ -21,11 +21,17 @@ export async function attendanceReport(url:URL,env:Env,actor:Session){
  if(employeeId&&!idOk(employeeId))return json({error:"INVALID_EMPLOYEE"},400);
  const scope: (string|number)[]=[from,to];
  let filter="";
+ // No employee_id does not mean "refused": it means the caller's own view. An employee reads his
+ // own record, a general supervisor reads his team, and ops, the GM and the deputy read everything.
+ // A caller who is none of those has to name an employee.
  if(employeeId){filter=" AND a.employee_id=?";scope.push(employeeId);}
- else if(actor.role==="general_supervisor"){
+ else if(actor.role==="employee"){
+  if(!actor.employeeId)return json({error:"EMPLOYEE_ID_REQUIRED"},400);
+  filter=" AND a.employee_id=?";scope.push(actor.employeeId);
+ }else if(actor.role==="general_supervisor"){
   filter=" AND EXISTS(SELECT 1 FROM general_supervisor_assignments gsa WHERE gsa.supervisor_user_id=? AND gsa.employee_id=a.employee_id AND gsa.is_active=1)";
   scope.push(actor.userId);
- }else if(!["ops_manager","gm","deputy_accounts"].includes(actor.role))return json({error:"FORBIDDEN"},403);
+ }else if(!["ops_manager","gm","deputy_accounts"].includes(actor.role))return json({error:"EMPLOYEE_ID_REQUIRED"},400);
  const rows=await env.DB.prepare(`SELECT a.employee_id,e.employee_code,e.full_name,a.work_date,a.status,a.late_minutes,a.shift_start_snapshot,a.shift_end_snapshot,a.clock_in_at,a.clock_out_at,a.site_id,a.source
   FROM attendance_days a JOIN employees e ON e.id=a.employee_id
   WHERE a.work_date BETWEEN ? AND ?`+filter+` ORDER BY a.work_date,e.employee_code LIMIT 5000`).bind(...scope).all<{employee_id:string;work_date:string;status:string;late_minutes:number}>();

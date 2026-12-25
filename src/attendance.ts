@@ -320,7 +320,9 @@ export async function editAttendance(req:Request,env:Env,actor:Session,attendanc
  // A day that was already reviewed is corrected by ops alone (0068), and only while the month is
  // still open and has no calculation. A supervisor may not re-decide a reviewed day, even his own.
  const reviewed=!!(row.reviewed_by||row.reviewed_at);
- if(reviewed&&actor.role!=="ops_manager")return json({error:"REVIEWED_ROW_OPS_ONLY"},403);
+ // A day that was already reviewed moves money, so re-deciding it takes the reserved
+// attendance.review.override. Reviewing a pending day is attendance.edit, which the supervisor may hold.
+ if(reviewed&&!(await has(env,actor,"attendance.review.override")))return json({error:"REVIEWED_ROW_OPS_ONLY"},403);
  if(actor.role==="general_supervisor"){
   if(row.employee_id===actor.employeeId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
   const assigned=await env.DB.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(actor.userId,row.employee_id).first();
