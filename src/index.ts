@@ -1,5 +1,6 @@
 import { login, logout, requireSession, changePassword, listDevices, decideDevice, type Env } from "./identity";
-import { loadPermissions, PERMISSIONS } from "./authorization";
+import { loadPermissions } from "./authorization";
+import { listPermissionCatalog, listUserPermissions, setUserPermissionOverride } from "./permissions";
 import { listUsers, createUser, updateUser } from "./users";
 import { listGeneralSupervisorAssignments, mutateGeneralSupervisorAssignment } from "./supervisor-assignments";
 import { listEmployees } from "./employees";
@@ -87,7 +88,9 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="POST"&&url.pathname==="/admin/employees")return await saveEmployee(request,env,session,false);
   if(request.method==="POST"&&url.pathname==="/admin/employees/update")return await saveEmployee(request,env,session,true);
   if(session.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
-  if(request.method==="GET"&&url.pathname==="/admin/permissions/catalog")return json({permissions:PERMISSIONS});
+  if(request.method==="GET"&&url.pathname==="/admin/permissions/catalog")return await listPermissionCatalog(env,session);
+  if(request.method==="GET"&&url.pathname==="/admin/users/permissions")return await listUserPermissions(url,env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/permissions/override")return await setUserPermissionOverride(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/general-supervisor-assignments")return await listGeneralSupervisorAssignments(env,session);
   if(request.method==="POST"&&url.pathname==="/admin/general-supervisor-assignments")return await mutateGeneralSupervisorAssignment(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/users")return await listUsers(env);
