@@ -43,8 +43,8 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
  await db.prepare("INSERT INTO sites(id,code,name) VALUES(?,?,?),(?,?,?)")
   .bind(uid(10),"SCOPE-A","Scope Site A",uid(11),"SCOPE-B","Scope Site B").run();
  await db.prepare("INSERT INTO jobs(id,code,title) VALUES(?,?,?)").bind(uid(20),"SCOPE-JOB","Scope Job").run();
- await db.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id) VALUES(?,?,?,?,?),(?,?,?,?,?),(?,?,?,?,?)")
-  .bind(uid(30),"SCOPE-EMP-A","Employee A",uid(20),uid(10),uid(31),"SCOPE-EMP-B","Employee B",uid(20),uid(11),uid(32),"SCOPE-EMP-C","Unassigned Employee",uid(20),uid(10)).run();
+ await db.prepare("INSERT INTO employees(id,employee_code,full_name,job_id,site_id) VALUES(?,?,?,?,?),(?,?,?,?,?),(?,?,?,?,?),(?,?,?,?,?)")
+  .bind(uid(30),"SCOPE-EMP-A","Employee A",uid(20),uid(10),uid(31),"SCOPE-EMP-B","Employee B",uid(20),uid(11),uid(32),"SCOPE-EMP-C","GS identity employee",uid(20),uid(10),uid(33),"SCOPE-EMP-D","Second GS identity",uid(20),uid(10)).run();
 
  const ops={userId:uid(1),role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1};
  const createdGs=await createUser(new Request("https://local.test/admin/users",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({username:"gs.api",role:"general_supervisor",employee_id:null,initial_password:"StrongPassword9GS"})}),env,ops);
@@ -64,15 +64,25 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
  assert.equal(convertedRow.role,"general_supervisor");
  assert.equal(convertedRow.employee_id,null);
  const gs={userId:uid(2),role:"general_supervisor",employeeId:null,mustChangePassword:false,tokenVersion:1};
+ const identitySet=await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"set_identity",supervisor_user_id:uid(2),employee_id:uid(32)})}),env,ops);
+ assert.equal(identitySet.status,201,"Ops must set a separate GS identity employee before assignments");
+ const identityRow=await db.prepare("SELECT employee_id FROM general_supervisor_identity WHERE supervisor_user_id=?").bind(uid(2)).first();
+ assert.equal(identityRow.employee_id,uid(32));
+
  const denied=await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"assign",supervisor_user_id:uid(2),employee_id:uid(30)})}),env,gs);
  assert.equal(denied.status,403,"GS cannot manage assignments");
 
+ const selfAssignment=await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"assign",supervisor_user_id:uid(2),employee_id:uid(32)})}),env,ops);
+ assert.equal(selfAssignment.status,409,"GS cannot be assigned to their own identity employee");
  for(const employeeId of [uid(30),uid(31)]){
   const response=await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"assign",supervisor_user_id:uid(2),employee_id:employeeId})}),env,ops);
   assert.equal(response.status,201);
  }
  await db.prepare("INSERT INTO users(id,username,password_hash,password_salt,role,is_active,token_version,must_change_password) VALUES(?,?,?,?, 'general_supervisor',1,1,0)")
   .bind(uid(3),"gs.other","hash","salt").run();
+ const otherIdentityResult=await mutateGeneralSupervisorAssignment(new Request("https://local.test/admin/general-supervisor-assignments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"set_identity",supervisor_user_id:uid(3),employee_id:uid(33)})}),env,ops);
+ assert.equal(otherIdentityResult.status,201);
+
  await assert.rejects(
   db.prepare("INSERT INTO general_supervisor_assignments(id,supervisor_user_id,employee_id,assigned_by_user_id,is_active) VALUES(?,?,?,?,1)")
    .bind(uid(42),uid(3),uid(30),uid(1)).run(),
