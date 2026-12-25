@@ -77,7 +77,7 @@ before(async()=>{
  await db.prepare("INSERT INTO payroll_period_roster VALUES(?,?)").bind(period,employee).run();
  await db.prepare("INSERT INTO payroll_period_roster VALUES(?,?)").bind(period,employee2).run();
  await db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,2,'2026-12-01T00:00:00.000Z')").bind(period).run();
- const calcJson=JSON.stringify({employee_id:employee,monthly_salary_piasters:10000,base_pay_piasters:10000,attendance:[{status:"accepted",late_minutes:2880,grace_minutes_snapshot:15}]}),hash=await sha(calcJson);
+ const calcJson=JSON.stringify({employee_id:employee,monthly_salary_piasters:10000,base_pay_piasters:10000,attendance:[{status:"accepted",late_minutes:2865,grace_minutes_snapshot:15}]}),hash=await sha(calcJson);
  const calcJson2=JSON.stringify({employee_id:employee2,monthly_salary_piasters:10000,base_pay_piasters:10000,attendance:[]}),hash2=await sha(calcJson2);
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc,period,pe,employee,hash,calcJson).run();
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc2,period,pe2,employee2,hash2,calcJson2).run();
