@@ -14,6 +14,7 @@ const mf=new Miniflare({workers:[{config:{
 const db=await mf.getD1Database("DB"),env={DB:db};
 const ops={userId:"ops-user",role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1};
 const deputy={...ops,userId:"deputy-user",role:"deputy_accounts"};
+const opsReviewer={...ops,userId:"ops-reviewer"};
 const gs={...ops,userId:"gs-user",role:"general_supervisor"};
 const employeeSession={...ops,userId:"employee-user",role:"employee",employeeId:"20000000-0000-4000-8000-000000000101"};
 const selfOps={...ops,userId:"self-ops-user",employeeId:"20000000-0000-4000-8000-000000000102"};
@@ -67,6 +68,7 @@ before(async()=>{
  await applyMigration("migrations/0040_closed_period_record_immutable.sql");
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(ops.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'deputy_accounts',1,NULL)").bind(deputy.userId).run();
+ await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(opsReviewer.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'general_supervisor',1,NULL)").bind(gs.userId).run();
  await db.prepare("INSERT INTO employees(id) VALUES(?)").bind(employee).run();
  await db.prepare("INSERT INTO employees(id) VALUES(?)").bind(employee2).run();
@@ -147,14 +149,23 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  ) VALUES('ops-self-approval',? ,? ,?,2,'20500','8000','0','12500',?,'ops-self-approval-db-0001')`)
   .bind(period,ops.userId,"a".repeat(64),JSON.stringify({final_net_pay_ready:true,final_net_pay_blockers:[]})).run(),
   /PAYROLL_DEPUTY_APPROVAL_PREREQUISITES_INVALID/);
- const approval=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"deputy-approve-final-pay-0001"})}),env,deputy));
- assert.equal(approval.status,201,JSON.stringify(approval.body));
+ const approvalAttempts=await Promise.all([
+  approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"deputy-approve-final-pay-0001"})}),env,deputy).then(result),
+  approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"independent-ops-approve-final-pay-0001"})}),env,opsReviewer).then(result)
+ ]);
+ assert.deepEqual(approvalAttempts.map(x=>x.status).sort(),[201,409],JSON.stringify(approvalAttempts));
+ const approval=approvalAttempts.find(x=>x.status===201);
+ assert.ok(approval,JSON.stringify(approvalAttempts));
  assert.equal(approval.body.approved,true);
  assert.equal(approval.body.employee_count,2);
  assert.equal(approval.body.gross_total_piasters,"20500");
  assert.equal(approval.body.deductions_withheld_total_piasters,"8000");
  assert.equal(approval.body.deductions_uncollected_total_piasters,"0");
  assert.equal(approval.body.net_total_piasters,"12500");
+ const approvalCount=await db.prepare("SELECT COUNT(*) AS n FROM payroll_period_approvals WHERE payroll_period_id=?").bind(period).first();
+ assert.equal(approvalCount.n,1);
+ const approvalAudit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.period.approved' AND target_id=?").bind(period).first();
+ assert.equal(approvalAudit.n,1);
  const savedApproval=await db.prepare("SELECT id,snapshot_hash FROM payroll_period_approvals WHERE payroll_period_id=?").bind(period).first();
  assert.match(savedApproval.snapshot_hash,/^[0-9a-f]{64}$/);
  await assert.rejects(()=>db.prepare("UPDATE payroll_periods SET month_key='2026-12' WHERE id=?").bind(period).run(),/PAYROLL_APPROVAL_FREEZES_PERIOD/);
