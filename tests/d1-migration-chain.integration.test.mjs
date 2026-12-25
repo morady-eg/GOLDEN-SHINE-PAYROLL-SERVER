@@ -69,7 +69,9 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_employee_user_link_insert",
       "trg_payroll_close_requires_deputy_approval", "trg_payroll_approval_insert_guard",
       "trg_payroll_approval_period_identity_update",
-      "trg_payroll_approval_roster_insert", "trg_payroll_approval_deduction_update"
+      "trg_payroll_approval_roster_insert", "trg_payroll_approval_deduction_update",
+      "trg_permission_override_insert_guard", "trg_permission_override_update_guard",
+      "trg_permission_override_no_delete", "trg_permission_override_insert_audit"
     ];
     for (const name of requiredTriggers) {
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();
