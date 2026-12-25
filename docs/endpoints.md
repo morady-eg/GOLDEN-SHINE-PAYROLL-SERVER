@@ -56,6 +56,8 @@ routes that answer without a session; everything else answers `401 UNAUTHORIZED`
 | GET | `/admin/employee-weekly-rest` | `listEmployeeWeeklyRest` (weekly-rest-schedule.ts) | role `ops_manager` |
 | POST | `/admin/employee-weekly-rest` | `setEmployeeWeeklyRest` (weekly-rest-schedule.ts) | role `ops_manager` |
 | POST | `/admin/employee-weekly-rest/delete` | `deleteEmployeeWeeklyRest` (weekly-rest-schedule.ts) | role `ops_manager` |
+| POST | `/rest-days/{id}/cancel` | `cancelWeeklyRestDay` (rest-days.ts) | role `ops_manager` |
+| POST | `/rest-days/{id}/restore` | `restoreWeeklyRestDay` (rest-days.ts) | role `ops_manager` |
 | POST | `/admin/employee-salaries` | `createSalaryHistory` | see handler |
 | GET | `/admin/payroll-periods` | `listPayrollPeriods` | see handler |
 | POST | `/admin/payroll-periods` | `createPayrollPeriod` | see handler |

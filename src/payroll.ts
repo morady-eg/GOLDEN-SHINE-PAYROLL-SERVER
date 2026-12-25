@@ -1,4 +1,5 @@
 import type { Env, Session } from "./identity.ts";
+import { effectiveWeeklyRestSchedule } from "./rest-days.ts";
 import { loadPermissions } from "./authorization.ts";
 import { derivePayableDays, type AttendanceInput, type RestScheduleInput, type ShiftAssignmentInput, type WeeklyRestRequestInput } from "./payroll-days.ts";
 import { calculateBasePayPiasters } from "./payroll-math.ts";
@@ -102,8 +103,7 @@ export async function createPayrollSnapshots(req:Request,env:Env,actor:Session):
  const weeklyRestByEmployee=new Map<string,Array<{id:string;day_of_week:number;effective_from:string}>>();
  for(const source of sources){
   const eligibleFrom=source.hired_at!.slice(0,10)>firstDay?source.hired_at!.slice(0,10):firstDay;
-  const schedule=await env.DB.prepare("SELECT id,day_of_week,effective_from FROM employee_weekly_rest_schedules WHERE employee_id=? AND effective_from<=? AND (effective_from>=? OR effective_from=(SELECT MAX(s2.effective_from) FROM employee_weekly_rest_schedules s2 WHERE s2.employee_id=? AND s2.effective_from<?)) ORDER BY effective_from").bind(source.employee_id,lastDay,eligibleFrom,source.employee_id,eligibleFrom).all<{id:string;day_of_week:number;effective_from:string}>();
-  const timeline=schedule.results||[];
+  const timeline=await effectiveWeeklyRestSchedule(env,source.employee_id,eligibleFrom,lastDay);
   if(!timeline.length||timeline[0].effective_from>eligibleFrom)return json({error:"PAYROLL_WEEKLY_REST_SCHEDULE_REQUIRED",employee_id:source.employee_id,required_effective_from:eligibleFrom,required_action:`POST /admin/employee-weekly-rest with employee_id=${source.employee_id} and effective_from on or before ${eligibleFrom}`},409);
   weeklyRestByEmployee.set(source.employee_id,timeline);
  }
