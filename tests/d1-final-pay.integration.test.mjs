@@ -99,9 +99,9 @@ before(async()=>{
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?,0,NULL)").bind(late2,period,pe2,employee2,calc2,hash2).run();
  await db.prepare("INSERT INTO payroll_earnings VALUES(?,?,?,?,?,?,500)")
   .bind("bonus-final-0001",period,pe,employee,"bonus","bonus-source-1").run();
- await applyMigration("migrations/0043_payroll_deputy_approval.sql");
- await applyMigration("migrations/0044_base_salary_deduction_cap.sql");
- await applyMigration("migrations/0045_atomic_deduction_cap_reservations.sql");
+ 
+ 
+ 
  await applyMigration("migrations/0046_admin_expense_creator_decision.sql");
  await applyMigration("migrations/0047_deputy_first_approval.sql");
 test("Ops can finish an admin-created expense for another employee without self-approval",async()=>{
