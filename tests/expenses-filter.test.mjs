@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validMonthFilter } from "../src/expenses.ts";
+import { validMonthFilter } from "../src/month-filter.ts";
 
 test("deduction month filter accepts valid YYYY-MM values",()=>{
   assert.equal(validMonthFilter("2026-12"),true);
