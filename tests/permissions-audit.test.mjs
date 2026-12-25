@@ -56,9 +56,11 @@ test("permission override API blocks self-change and out-of-ceiling grants",asyn
  const self=await setUserPermissionOverride(req({user_id:ops.userId,permission_key:"payroll.approve",effect:"revoke",reason:"No self edit",idempotency_key:"perm-self-0001"}),env,ops);
  assert.equal(self.status,400);
  const {env:employeeEnv}=permissionEnv({targetRole:"employee"});
- const outside=await setUserPermissionOverride(req({user_id:deputyId,permission_key:"permissions.manage",effect:"grant",reason:"Attempt role escalation",idempotency_key:"perm-escalate-0001"}),employeeEnv,ops);
+ const outside=await setUserPermissionOverride(req({user_id:deputyId,permission_key:"permissions.manage",effect:"revoke",reason:"Attempt role escalation",idempotency_key:"perm-escalate-0001"}),employeeEnv,ops);
  assert.equal(outside.status,409);
  assert.equal((await outside.json()).error,"PERMISSION_OUTSIDE_ROLE_CEILING");
+ const grant=await setUserPermissionOverride(req({user_id:deputyId,permission_key:"employees.read",effect:"grant",reason:"No-op grants are forbidden",idempotency_key:"perm-grant-0001"}),employeeEnv,ops);
+ assert.equal(grant.status,400);
  assert.equal(batches.length,0);
 });
 
