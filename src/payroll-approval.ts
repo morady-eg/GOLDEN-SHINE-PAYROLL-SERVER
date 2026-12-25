@@ -43,11 +43,36 @@ export async function listPayrollFinalPaySnapshots(url:URL,env:Env,actor:Session
   FROM payroll_periods p LEFT JOIN payroll_period_approvals a ON a.payroll_period_id=p.id WHERE p.id=?`)
   .bind(periodId).first<{id:string;month_key:string;status:string;approved_at:string|null;approved_employee_count:number|null;approved_snapshot_hash:string|null}>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
- const rows=await env.DB.prepare(`SELECT employee_id,gross_entitlement_piasters,deductions_withheld_piasters,
-  deductions_uncollected_piasters,net_pay_piasters,source_hash
+ type ReviewRow={employee_id:string;base_pay_piasters:number;earnings_total_piasters:number;
+  gross_entitlement_piasters:number;deductions_requested_piasters:number;deductions_withheld_piasters:number;
+  deductions_uncollected_piasters:number;net_pay_piasters:number;source_hash:string;calculation_json:string};
+ const rows=await env.DB.prepare(`SELECT employee_id,base_pay_piasters,earnings_total_piasters,
+  gross_entitlement_piasters,deductions_requested_piasters,deductions_withheld_piasters,
+  deductions_uncollected_piasters,net_pay_piasters,source_hash,calculation_json
   FROM payroll_final_pay_snapshots WHERE payroll_period_id=? AND (?='' OR employee_id>?)
-  ORDER BY employee_id LIMIT ?`).bind(periodId,after,after,limit).all<Omit<FinalPayRow,"id"|"created_by_user_id"|"base_pay_piasters"|"earnings_total_piasters"|"deductions_requested_piasters"|"calculation_json">>();
- const items=rows.results||[];
+  ORDER BY employee_id LIMIT ?`).bind(periodId,after,after,limit).all<ReviewRow>();
+ const items=[];
+ for(const row of rows.results||[]){
+  let parsed:{source_snapshot?:{earnings?:unknown;deductions?:unknown}};
+  try{parsed=JSON.parse(row.calculation_json) as typeof parsed;}catch{return json({error:"PAYROLL_FINAL_PAY_SOURCE_INVALID"},409);}
+  const source=parsed.source_snapshot;
+  if(!source||!Array.isArray(source.earnings)||!Array.isArray(source.deductions))return json({error:"PAYROLL_FINAL_PAY_SOURCE_INVALID"},409);
+  const earnings=source.earnings.map(value=>{
+   if(!value||typeof value!=="object")return null;
+   const item=value as Record<string,unknown>;
+   return {id:item.id,earning_type:item.earning_type,source_id:item.source_id,amount_piasters:item.amount_piasters};
+  });
+  const deductions=source.deductions.map(value=>{
+   if(!value||typeof value!=="object")return null;
+   const item=value as Record<string,unknown>;
+   return {id:item.id,category:item.category,source_type:item.source_type,source_id:item.source_id,
+    requested_piasters:item.requested_piasters,deducted_piasters:item.deducted_piasters,
+    uncollected_piasters:item.uncollected_piasters};
+  });
+  if(earnings.some(x=>x===null)||deductions.some(x=>x===null))return json({error:"PAYROLL_FINAL_PAY_SOURCE_INVALID"},409);
+  const {calculation_json,...summary}=row;
+  items.push({...summary,earnings,deductions});
+ }
  return json({period:{id:period.id,month_key:period.month_key,status:period.status,approved_at:period.approved_at,
   approved_employee_count:period.approved_employee_count,approved_snapshot_hash:period.approved_snapshot_hash},
   snapshots:items,next_cursor:items.length===limit?items[items.length-1].employee_id:null});
