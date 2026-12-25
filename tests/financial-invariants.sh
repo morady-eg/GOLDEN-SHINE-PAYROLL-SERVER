@@ -79,7 +79,9 @@ INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_ac
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('employee_user','employee','x','x','employee','emp',1);
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
-VALUES('gm_user','gm','x','x','gm',1);\nINSERT INTO users(id,username,password_hash,password_salt,role,is_active)\nVALUES('deputy_user','deputy','x','x','deputy_accounts',1);
+VALUES('gm_user','gm','x','x','gm',1);
+INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
+VALUES('deputy_user','deputy','x','x','deputy_accounts',1);
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
 VALUES('hire_test_emp','E-HIRE','Hire Date Test','job','site','2025-12-01');
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
