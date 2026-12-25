@@ -79,11 +79,11 @@ test("an employee signs in with his mobile number",async()=>{
  assert.equal(unknown.body.error,"INVALID_CREDENTIALS");
 });
 
-test("the password rule is five characters and no complexity maze",async()=>{
- const short=await result(await changePassword(post("/auth/change-password",{current_password:"oldpass1",new_password:"abcd"}),env,{...session,tokenVersion:1}));
+test("the password rule is eight characters and no complexity maze",async()=>{
+ const short=await result(await changePassword(post("/auth/change-password",{current_password:"oldpass1",new_password:"abcdefg"}),env,{...session,tokenVersion:1}));
  assert.equal(short.status,400);
  assert.equal(short.body.error,"PASSWORD_POLICY");
- const simple=await result(await changePassword(post("/auth/change-password",{current_password:"oldpass1",new_password:"abcde"}),env,{...session,tokenVersion:1}));
+ const simple=await result(await changePassword(post("/auth/change-password",{current_password:"oldpass1",new_password:"abcdefgh"}),env,{...session,tokenVersion:1}));
  assert.equal(simple.status,200,JSON.stringify(simple.body));
  assert.equal(simple.body.relogin_required,true);
 });

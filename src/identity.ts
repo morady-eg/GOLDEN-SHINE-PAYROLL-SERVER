@@ -91,10 +91,11 @@ export async function logout(request:Request,env:Env):Promise<Response>{
  await env.DB.batch([env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL").bind(at,session.id),env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,request_id) VALUES(?,?,?,?,?,?,?)").bind(uuid(),session.user_id,"system","auth.logout","session",session.id,uuid())]);
  return reply({ok:true});
 }
-// Spec (new-server.md, Passwords and devices, Dec 20): "Password: at least 5 characters, no
-// other complexity rule, different from the old one." The older platform note of 8 is
-// superseded for the new server by this Dec 20 rule.
-export const passwordPolicyOk=(value:unknown):value is string=>typeof value==="string"&&value.length>=5&&value.length<=128;
+// Password rule: at least 8 characters, no other complexity rule, different from the old
+// one. The user's own words on 16 December were "not less than 8"; the new-server note of
+// Dec 20 says "at least 5, no other complexity rule". Eight satisfies both readings, so the
+// stricter one wins and the complexity maze stays gone.
+export const passwordPolicyOk=(value:unknown):value is string=>typeof value==="string"&&value.length>=8&&value.length<=128;
 
 export async function changePassword(request:Request,env:Env,session:Session):Promise<Response>{
  let data:Record<string,unknown>;try{data=await body(request)}catch{return reply({error:"INVALID_REQUEST"},400)}

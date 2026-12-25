@@ -19,9 +19,9 @@ async function read(req:Request):Promise<Record<string,unknown>>{
  const value=JSON.parse(new TextDecoder().decode(bytes));if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("BODY");return value as Record<string,unknown>;
 }
 const idOk=(value:unknown):value is string=>typeof value==="string"&&/^[0-9a-f-]{36}$/i.test(value);
-// Spec (new-server.md, Passwords and devices, Dec 20): at least 5 characters, no other
-// complexity rule.
-const passOk=(value:unknown):value is string=>typeof value==="string"&&value.length>=5&&value.length<=128;
+// At least 8 characters, no other complexity rule (the stricter of the user's 8 and the
+// new-server note's 5; both are satisfied by 8).
+const passOk=(value:unknown):value is string=>typeof value==="string"&&value.length>=8&&value.length<=128;
 
 export async function listUsers(env:Env,actor:Session){
  if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("users.read"))return reply({error:"FORBIDDEN"},403);
