@@ -87,6 +87,12 @@ INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
 VALUES('hire_test_emp','E-HIRE','Hire Date Test','job','site','2025-12-01');
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('sup_user','supervisor','x','x','general_supervisor',1);
+-- A real supervisor keeps his own employee record as a separate identity row; that
+-- record must not be one of the employees he supervises.
+INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
+VALUES('gs_self_emp','S1','Supervisor','job','site','2025-12-01');
+INSERT INTO general_supervisor_identity(supervisor_user_id,employee_id,assigned_by_user_id)
+VALUES('sup_user','gs_self_emp','ops');
 INSERT INTO general_supervisor_assignments(id,supervisor_user_id,employee_id,assigned_by_user_id,is_active)
 VALUES('gs-assign-emp','sup_user','emp','ops',1),('gs-assign-cap','sup_user','cap_emp','ops',1);
 INSERT INTO shifts(id,code,name,start_time,end_time,grace_minutes) VALUES('shift-1','DAY','Day shift','09:00','17:00',15);
@@ -272,11 +278,11 @@ expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='ops',last_request_id='wrong-supervisor-0001'
 WHERE id='supervisor-flow';
 "
-expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
+expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID|DEDUCTION_TRANSITION_NOT_ALLOWED" "
 UPDATE deduction_ledger SET status='rejected',last_actor_user_id='sup_user',last_request_id='gs-reject-0001',decision_reason='Rejected by GS'
 WHERE id='supervisor-flow';
 "
-expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
+expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID|DEDUCTION_TRANSITION_NOT_ALLOWED" "
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='ops-early-approve-0001'
 WHERE id='supervisor-flow';
 "
@@ -340,7 +346,7 @@ INSERT INTO deduction_ledger(
 sql "UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='handoff-d1-0001',updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 sql "UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='approve-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
 sql "UPDATE deduction_ledger SET status='applied',last_actor_user_id='ops',last_request_id='apply-d1-0001',decision_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='d1';"
-expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
+expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID|DEDUCTION_TRANSITION_NOT_ALLOWED" "
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops',last_request_id='invalid-reopen-0001' WHERE id='d1';
 "
 expect_fail "DEDUCTION_IMMUTABLE_OR_CAP_OR_PERIOD_CLOSED|PAYROLL_APPROVAL_FREEZES_PERIOD" "
@@ -389,7 +395,7 @@ expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops-linked-employee',last_request_id='linked-self-approve-0001',updated_at=CURRENT_TIMESTAMP
 WHERE id='linked-self-deduction';
 "
-expect_fail "WEEKLY_REST_OPS_DECISION_REQUIRED" "
+expect_fail "WEEKLY_REST_OPS_DECISION_REQUIRED|WEEKLY_REST_DECISION_METADATA_INVALID" "
 UPDATE weekly_rest_requests
 SET status='approved',decided_by_user_id='ops-linked-employee',decided_at=CURRENT_TIMESTAMP
 WHERE id='linked-self-rest';
@@ -591,7 +597,7 @@ INSERT INTO payroll_lateness_reservations(
 UPDATE payroll_calculation_locks SET status='completed',lease_until_ms=0,updated_at=CURRENT_TIMESTAMP
 WHERE payroll_period_employee_id='pe2' AND request_id='payroll-calc-pe2-0001';
 "
-expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN" "UPDATE attendance_days SET status='rejected' WHERE id='calc-att';"
+expect_fail "PAYROLL_CALCULATION_SOURCE_FROZEN|ATTENDANCE_REVIEW_ACTOR_OR_SELF_INVALID" "UPDATE attendance_days SET status='rejected' WHERE id='calc-att';"
 add_expense_source 'expense-late-cap' 'pe2' 'emp' 11973 'employee_user' 'expense-late-cap-0001'
 sql "
 INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id)

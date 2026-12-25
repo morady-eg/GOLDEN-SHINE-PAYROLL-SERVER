@@ -247,7 +247,10 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
   approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"deputy-approve-final-pay-0001"})}),env,deputy).then(result),
   approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"independent-ops-approve-final-pay-0001"})}),env,opsReviewer).then(result)
  ]);
- assert.deepEqual(approvalAttempts.map(x=>x.status).sort(),[201,409],JSON.stringify(approvalAttempts));
+ // Deputy-first policy: while an active deputy account exists, Ops is refused
+ // outright (403 DEPUTY_APPROVAL_REQUIRED) instead of racing the deputy for a 409.
+ assert.deepEqual(approvalAttempts.map(x=>x.status).sort(),[201,403],JSON.stringify(approvalAttempts));
+ assert.equal(approvalAttempts.find(x=>x.status===403).body.error,"DEPUTY_APPROVAL_REQUIRED");
  const approval=approvalAttempts.find(x=>x.status===201);
  assert.ok(approval,JSON.stringify(approvalAttempts));
  assert.equal(approval.body.approved,true);
