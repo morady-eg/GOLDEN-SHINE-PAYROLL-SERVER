@@ -9,7 +9,10 @@ fails when this file and the code disagree, so it cannot drift.
 router: `password-change` means the route is reachable while a forced password change is still
 pending, `ops-tail` means the router already refused everyone but `ops_manager` before the
 handler ran. `Reads` lists the body or query fields the handler touches. `Refuses` lists the
-error codes the handler returns itself; `401 UNAUTHORIZED` (no session), `403 FORBIDDEN`
+error codes the handler returns itself, and marks one `(unreachable)` when the route pattern
+already rejects that value before the handler runs, so a caller never sees it: the request falls
+through the route table and gets the router's own answer instead, `403 FORBIDDEN` below the ops
+tail and `404 NOT_FOUND` for an `ops_manager`; `401 UNAUTHORIZED` (no session), `403 FORBIDDEN`
 (permission) and `500 INTERNAL_ERROR` (an unhandled failure, with a request id) are common to
 every route below the session check and are not repeated in each row.
 
@@ -27,17 +30,17 @@ every route below the session check and are not repeated in each row.
 | GET | `/app/releases` | `listAppReleases` (app-releases.ts) | `ops_manager` + reachable mid password change | `app` | `FORBIDDEN` `INVALID_APP_VERSION_QUERY` |
 | POST | `/app/releases` | `createAppRelease` (app-releases.ts) | `ops_manager` + reachable mid password change | `apk_url` `app` `mandatory_at` `notes` `required` `sha256` `version_code` `version_name` | `APP_RELEASE_CONFLICT` `APP_RELEASE_CREATE_FAILED` `FORBIDDEN` `INVALID_RELEASE` `INVALID_REQUEST` |
 | PATCH | `/app/releases/{id}` | `updateAppRelease` (app-releases.ts) | `ops_manager` + reachable mid password change | `mandatory_at` `notes` `required` | `APP_RELEASE_UPDATE_FAILED` `FORBIDDEN` `INVALID_RELEASE` `INVALID_REQUEST` `NOT_FOUND` |
-| GET | `/employees/{id}/salary-history` | `getEmployeeSalaryHistory` (organization.ts) | `ops_manager` or `gm` or `deputy_accounts` or `employee` + reachable mid password change | — | `FORBIDDEN` `INVALID_EMPLOYEE` |
-| GET | `/employees/{id}` | `getEmployee` (organization.ts) | his own record, or `employees.read` + reachable mid password change | — | `EMPLOYEE_NOT_FOUND` `FORBIDDEN` `INVALID_EMPLOYEE` |
+| GET | `/employees/{id}/salary-history` | `getEmployeeSalaryHistory` (organization.ts) | `ops_manager` or `gm` or `deputy_accounts` or `employee` + reachable mid password change | — | `FORBIDDEN` `INVALID_EMPLOYEE` (unreachable) |
+| GET | `/employees/{id}` | `getEmployee` (organization.ts) | his own record, or `employees.read` + reachable mid password change | — | `EMPLOYEE_NOT_FOUND` `FORBIDDEN` `INVALID_EMPLOYEE` (unreachable) |
 | GET | `/reports/attendance.pdf` | `attendanceReportPdf` (report-pdf.ts) | any signed-in session + reachable mid password change | — | `FORBIDDEN` `INVALID_DATE_RANGE` `INVALID_EMPLOYEE` |
 | GET | `/reports/attendance` | `attendanceReport` (reports.ts) | `attendance.read` or `gm`/`deputy_accounts` + reachable mid password change | `employee_id` `from` `to` | `FORBIDDEN` `INVALID_DATE_RANGE` `INVALID_EMPLOYEE` |
-| GET | `/reports/payroll/{month}` | `payrollMonthReport` (reports.ts) | `ops_manager`/`gm`/`deputy_accounts` with `payroll.read` + reachable mid password change | — | `FORBIDDEN` `INVALID_MONTH` `PAYROLL_PERIOD_NOT_FOUND` |
-| GET | `/reports/employee/{id}` | `employeeReport` (reports.ts) | his own record, or `ops_manager` or `gm` or `deputy_accounts` or `general_supervisor` + reachable mid password change | — | `EMPLOYEE_NOT_FOUND` `FORBIDDEN` `INVALID_EMPLOYEE` |
+| GET | `/reports/payroll/{month}` | `payrollMonthReport` (reports.ts) | `ops_manager`/`gm`/`deputy_accounts` with `payroll.read` + reachable mid password change | — | `FORBIDDEN` `INVALID_MONTH` (unreachable) `PAYROLL_PERIOD_NOT_FOUND` |
+| GET | `/reports/employee/{id}` | `employeeReport` (reports.ts) | his own record, or `ops_manager` or `gm` or `deputy_accounts` or `general_supervisor` + reachable mid password change | — | `EMPLOYEE_NOT_FOUND` `FORBIDDEN` `INVALID_EMPLOYEE` (unreachable) |
 | GET | `/admin/locks` | `listPayrollLocks` (admin-locks.ts) | `ops_manager` or `gm` or `deputy_accounts` with `payroll.read` (the `canSee` check) + reachable mid password change | `status` | `FORBIDDEN` `INVALID_STATUS` |
 | POST | `/admin/locks/unlock` | `releasePayrollLock` (admin-locks.ts) | `ops_manager` + `deputy_accounts` + reachable mid password change | — | `FORBIDDEN` `INVALID_BODY` `INVALID_LOCK` `LOCK_ACTIVE` `LOCK_ALREADY_RELEASED` `LOCK_COMPLETED` `LOCK_NOT_FOUND` `LOCK_NOT_RELEASED` |
 | POST | `/push/register` | `registerPushToken` (push.ts) | any signed-in session + reachable mid password change | `device_id` `platform` `token` | `DEVICE_NOT_FOUND` `FORBIDDEN` `INVALID_BODY` `INVALID_REGISTRATION` `REGISTRATION_CONFLICT` |
 | POST | `/push/unregister` | `unregisterPushToken` (push.ts) | any signed-in session + reachable mid password change | `device_id` | `INVALID_BODY` `INVALID_REGISTRATION` |
-| GET | `/me/payslip/{month}` | `myPayslip` (me.ts) | any signed-in session + reachable mid password change | `employee_id` | `FORBIDDEN` `INVALID_MONTH` `NOT_AN_EMPLOYEE` |
+| GET | `/me/payslip/{month}` | `myPayslip` (me.ts) | any signed-in session + reachable mid password change | `employee_id` | `FORBIDDEN` `INVALID_MONTH` (unreachable) `NOT_AN_EMPLOYEE` |
 | GET | `/me/money` | `myMoney` (me.ts) | any signed-in session + reachable mid password change | — | `NOT_AN_EMPLOYEE` |
 | GET | `/me/photo` | `myPhoto` (photos.ts) | any signed-in session + reachable mid password change | — | `NOT_AN_EMPLOYEE` `PHOTO_NOT_FOUND` `PHOTO_REQUIRED` `PHOTO_STORAGE_NOT_BOUND` `PHOTO_TOO_LARGE` `UNSUPPORTED_IMAGE_TYPE` |
 | POST | `/me/photo` | `myPhoto` (photos.ts) | any signed-in session + reachable mid password change | — | `NOT_AN_EMPLOYEE` `PHOTO_NOT_FOUND` `PHOTO_REQUIRED` `PHOTO_STORAGE_NOT_BOUND` `PHOTO_TOO_LARGE` `UNSUPPORTED_IMAGE_TYPE` |
@@ -45,7 +48,7 @@ every route below the session check and are not repeated in each row.
 | POST | `/admin/employees/{id}/photo` | `adminPhoto` (photos.ts) | `ops_manager` + reachable mid password change | — | `EMPLOYEE_NOT_FOUND` `FORBIDDEN` `PHOTO_REQUIRED` `PHOTO_STORAGE_NOT_BOUND` `PHOTO_TOO_LARGE` `UNSUPPORTED_IMAGE_TYPE` |
 | GET | `/notifications` | `listNotifications` (notifications.ts) | any signed-in session + reachable mid password change | `limit` `unread` | `INVALID_FILTER` |
 | POST | `/notifications/read-all` | `markAllNotificationsRead` (notifications.ts) | any signed-in session + reachable mid password change | — | — |
-| POST | `/notifications/{id}/read` | `markNotificationRead` (notifications.ts) | any signed-in session + reachable mid password change | — | `INVALID_NOTIFICATION` `NOT_FOUND` |
+| POST | `/notifications/{id}/read` | `markNotificationRead` (notifications.ts) | any signed-in session + reachable mid password change | — | `INVALID_NOTIFICATION` (unreachable) `NOT_FOUND` |
 | GET | `/admin/dashboard` | `getDashboard` (dashboard.ts) | `ops_manager` or `gm` or `deputy_accounts` + reachable mid password change | — | `FORBIDDEN` |
 | GET | `/auth/permissions` | `inline` | any signed-in session + reachable mid password change | — | — |
 | GET | `/employees` | `listEmployees` (employees.ts) | any signed-in session + reachable mid password change | `limit` `offset` `q` `site_id` | — |
@@ -73,8 +76,8 @@ every route below the session check and are not repeated in each row.
 | GET | `/admin/employee-weekly-rest` | `listEmployeeWeeklyRest` (weekly-rest-schedule.ts) | `ops_manager` + reachable mid password change | `employee_id` | `EMPLOYEE_NOT_FOUND` `FORBIDDEN` `INVALID_EMPLOYEE` |
 | POST | `/admin/employee-weekly-rest` | `setEmployeeWeeklyRest` (weekly-rest-schedule.ts) | `ops_manager` + reachable mid password change | `day_of_week` `effective_from` `employee_id` `idempotency_key` | `ACTIVE_EMPLOYEE_WITH_HIRE_DATE_REQUIRED` `EFFECTIVE_DATE_BEFORE_HIRE` `EMPLOYEE_NOT_FOUND` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `PAST_SCHEDULE_CHANGE_FORBIDDEN` `REQUEST_IN_PROGRESS` `SAME_WEEKLY_REST_DAY` `SCHEDULE_MUST_BE_CHRONOLOGICAL` `SCHEDULE_WOULD_REWRITE_ATTENDANCE_OR_REST` `SCHEDULE_WOULD_REWRITE_PAYROLL_SNAPSHOT` `WEEKLY_REST_SCHEDULE_CONFLICT` |
 | POST | `/admin/employee-weekly-rest/delete` | `deleteEmployeeWeeklyRest` (weekly-rest-schedule.ts) | `ops_manager` + reachable mid password change | `idempotency_key` `schedule_id` | `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `REQUEST_IN_PROGRESS` `WEEKLY_REST_SCHEDULE_CONFLICT` `WEEKLY_REST_SCHEDULE_HAS_RECORDED_REST_DAY` `WEEKLY_REST_SCHEDULE_NOT_FIRST_OR_FUTURE` `WEEKLY_REST_SCHEDULE_NOT_FOUND` `WEEKLY_REST_SCHEDULE_REFERENCED_BY_PAYROLL_SNAPSHOT` |
-| POST | `/rest-days/{id}/cancel` | `cancelWeeklyRestDay` (rest-days.ts) | `ops_manager` + reachable mid password change | `reason` | `ALREADY_CANCELLED` `CONCURRENT_CANCELLATION` `FORBIDDEN` `INVALID_BODY` `INVALID_SCHEDULE` `MONTH_CALCULATED_OR_CLOSED` `REASON_REQUIRED` `SCHEDULE_NOT_FOUND` |
-| POST | `/rest-days/{id}/restore` | `restoreWeeklyRestDay` (rest-days.ts) | `ops_manager` + reachable mid password change | `reason` | `CONCURRENT_RESTORE` `FORBIDDEN` `INVALID_BODY` `INVALID_SCHEDULE` `MONTH_CALCULATED_OR_CLOSED` `NOT_CANCELLED` `REASON_REQUIRED` `SCHEDULE_NOT_FOUND` |
+| POST | `/rest-days/{id}/cancel` | `cancelWeeklyRestDay` (rest-days.ts) | `ops_manager` + reachable mid password change | `reason` | `ALREADY_CANCELLED` `CONCURRENT_CANCELLATION` `FORBIDDEN` `INVALID_BODY` `INVALID_SCHEDULE` (unreachable) `MONTH_CALCULATED_OR_CLOSED` `REASON_REQUIRED` `SCHEDULE_NOT_FOUND` |
+| POST | `/rest-days/{id}/restore` | `restoreWeeklyRestDay` (rest-days.ts) | `ops_manager` + reachable mid password change | `reason` | `CONCURRENT_RESTORE` `FORBIDDEN` `INVALID_BODY` `INVALID_SCHEDULE` (unreachable) `MONTH_CALCULATED_OR_CLOSED` `NOT_CANCELLED` `REASON_REQUIRED` `SCHEDULE_NOT_FOUND` |
 | POST | `/admin/employee-salaries` | `createSalaryHistory` (salary-history.ts) | `ops_manager` + reachable mid password change | `effective_from` `employee_id` `idempotency_key` `monthly_salary_piasters` | `ACTIVE_EMPLOYEE_NOT_FOUND` `EMPLOYEE_HIRE_DATE_REQUIRED` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `REQUEST_IN_PROGRESS` `SALARY_EFFECTIVE_BEFORE_HIRE_DATE` `SALARY_EFFECTIVE_DATE_IN_PAST` `SALARY_EFFECTIVE_DATE_NOT_MONOTONIC` `SALARY_HISTORY_CREATE_CONFLICT` |
 | GET | `/admin/payroll-periods` | `listPayrollPeriods` (payroll.ts) | `ops_manager`/`gm`/`deputy_accounts` with `payroll.read` + reachable mid password change | `limit` `month` `status` | `FORBIDDEN` `INVALID_FILTER` |
 | POST | `/admin/payroll-periods` | `createPayrollPeriod` (payroll.ts) | `ops_manager` + `payroll.calculate` + reachable mid password change | `idempotency_key` `month_key` | `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `PAYROLL_PERIOD_CREATE_CONFLICT` `REQUEST_IN_PROGRESS` |
@@ -181,3 +184,16 @@ Note the two different names, because they are two different routes: the attenda
 It lists every code the handler and the helpers it calls can answer, so a route can show a code its
 own path never produces. It never omits one: if a code is missing from a row, that route cannot
 return it.
+
+### `(unreachable)` means the router answered first
+
+A code marked `(unreachable)` is real code in the handler, and a caller can never see it. The route
+pattern already constrains that value: `{month}` only matches `\d{4}-(0[1-9]|1[0-2])` and `{id}`
+only matches a 36-character hex uuid, so a malformed value never reaches the handler's own check.
+The request falls through the whole route table, whatever the handler would have said, and the
+answer depends on who asked: a caller below the ops tail is stopped by the router's ops-only gate
+and gets `403 FORBIDDEN`, while an `ops_manager` reaches the router's last line and gets
+`404 NOT_FOUND`. The marker exists so the page describes what a caller actually gets. Checked live:
+`GET /reports/payroll/2026-13` is `404 NOT_FOUND` as ops and `403 FORBIDDEN` as an employee,
+`GET /me/payslip/2026-13` and `POST /notifications/not-a-uuid/read` the same, and never the
+`400 INVALID_MONTH` or `400 INVALID_NOTIFICATION` sitting in the handlers.

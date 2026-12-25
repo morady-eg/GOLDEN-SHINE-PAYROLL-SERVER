@@ -54,3 +54,15 @@ It lists every code the handler and the helpers it calls can answer, so a route 
 own path never produces. It never omits one: if a code is missing from a row, that route cannot
 return it.
 
+### `(unreachable)` means the router answered first
+
+A code marked `(unreachable)` is real code in the handler, and a caller can never see it. The route
+pattern already constrains that value: `{month}` only matches `\d{4}-(0[1-9]|1[0-2])` and `{id}`
+only matches a 36-character hex uuid, so a malformed value never reaches the handler's own check.
+The request falls through the whole route table, whatever the handler would have said, and the
+answer depends on who asked: a caller below the ops tail is stopped by the router's ops-only gate
+and gets `403 FORBIDDEN`, while an `ops_manager` reaches the router's last line and gets
+`404 NOT_FOUND`. The marker exists so the page describes what a caller actually gets. Checked live:
+`GET /reports/payroll/2026-13` is `404 NOT_FOUND` as ops and `403 FORBIDDEN` as an employee,
+`GET /me/payslip/2026-13` and `POST /notifications/not-a-uuid/read` the same, and never the
+`400 INVALID_MONTH` or `400 INVALID_NOTIFICATION` sitting in the handlers.
