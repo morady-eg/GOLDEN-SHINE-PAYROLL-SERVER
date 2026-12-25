@@ -27,6 +27,8 @@ WHEN NOT EXISTS(SELECT 1 FROM payroll_periods p WHERE p.id=NEW.payroll_period_id
   WHERE r.payroll_period_id=NEW.payroll_period_id
  )
  OR EXISTS(SELECT 1 FROM payroll_periods p WHERE p.id=NEW.payroll_period_id AND p.created_by_user_id=NEW.approved_by_user_id)
+ OR json_extract(NEW.reconciliation_json,'$.final_net_pay_ready') IS NOT 1
+ OR COALESCE(json_array_length(json_extract(NEW.reconciliation_json,'$.final_net_pay_blockers')),-1)<>0
  OR NOT EXISTS(
   SELECT 1 FROM payroll_period_roster_manifests m
   WHERE m.payroll_period_id=NEW.payroll_period_id
