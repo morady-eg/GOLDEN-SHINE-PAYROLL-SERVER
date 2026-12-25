@@ -31,6 +31,8 @@ routes that answer without a session; everything else answers `401 UNAUTHORIZED`
 | POST | `/admin/locks/unlock` | `releasePayrollLock` (admin-locks.ts) | role `ops_manager` + role `deputy_accounts` |
 | POST | `/push/register` | `registerPushToken` (push.ts) | any signed-in session |
 | POST | `/push/unregister` | `unregisterPushToken` (push.ts) | any signed-in session |
+| GET | `/me/payslip/{month}` | `myPayslip` (me.ts) | any signed-in session |
+| GET | `/me/money` | `myMoney` (me.ts) | any signed-in session |
 | GET | `/notifications` | `listNotifications` (notifications.ts) | any signed-in session |
 | POST | `/notifications/read-all` | `markAllNotificationsRead` (notifications.ts) | any signed-in session |
 | POST | `/notifications/{id}/read` | `markNotificationRead` (notifications.ts) | any signed-in session |
@@ -128,6 +130,10 @@ refuse a write after the handler has decided to allow it; when it does, the rout
   `409 ALREADY_CANCELLED`, `409 NOT_CANCELLED`, `409 CONCURRENT_CANCELLATION`,
   `409 CONCURRENT_RESTORE`, `409 MONTH_CALCULATED_OR_CLOSED`, `400 REASON_REQUIRED`,
   `400 INVALID_SCHEDULE`, `400 INVALID_BODY`.
+- `GET /me/payslip/{month}` and `GET /me/money`: `403 NOT_AN_EMPLOYEE` for a user with no employee
+  record, `403 FORBIDDEN` when the request names another employee, `400 INVALID_MONTH`.
+- `POST /push/register` and `/unregister`: `400 INVALID_BODY`, `400 INVALID_REGISTRATION`,
+  `404 DEVICE_NOT_FOUND`, `403 FORBIDDEN` for another user's device, `409 REGISTRATION_CONFLICT`.
 - `GET /admin/locks`: `400 INVALID_STATUS`.
 - `GET /admin/attendance/grace`: `400 INVALID_DATE`.
 - `GET /reports/attendance.pdf`: same data and the same errors as `GET /reports/attendance`.

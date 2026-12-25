@@ -3,6 +3,7 @@ import { withCors, preflightResponse } from "./cors";
 import { loadPermissions } from "./authorization.ts";
 import { listNotifications, markNotificationRead, markAllNotificationsRead } from "./notifications.ts";
 import { registerPushToken, unregisterPushToken } from "./push.ts";
+import { myPayslip, myMoney } from "./me.ts";
 import { getDashboard } from "./dashboard.ts";
 import { cancelWeeklyRestDay, restoreWeeklyRestDay } from "./rest-days.ts";
 import { listPayrollLocks, releasePayrollLock } from "./admin-locks.ts";
@@ -62,6 +63,8 @@ export default {async fetch(request:Request,env:Env,ctx?:{waitUntil(promise:Prom
   if(request.method==="POST"&&url.pathname==="/admin/locks/unlock")return await releasePayrollLock(request,env,session);
   if(request.method==="POST"&&url.pathname==="/push/register")return await registerPushToken(request,env,session);
   if(request.method==="POST"&&url.pathname==="/push/unregister")return await unregisterPushToken(request,env,session);
+  if(request.method==="GET"&&/^\/me\/payslip\/\d{4}-(0[1-9]|1[0-2])$/.test(url.pathname))return await myPayslip(env,session,url.pathname.split("/")[3],url.searchParams.get("employee_id"));
+  if(request.method==="GET"&&url.pathname==="/me/money")return await myMoney(env,session);
   if(request.method==="GET"&&url.pathname==="/notifications")return await listNotifications(url,env,session);
   if(request.method==="POST"&&url.pathname==="/notifications/read-all")return await markAllNotificationsRead(env,session);
   if(request.method==="POST"&&/^\/notifications\/[0-9a-f-]{36}\/read$/i.test(url.pathname))return await markNotificationRead(request,env,session,url.pathname.split("/")[2]);
