@@ -376,6 +376,18 @@ expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops-linked-employee',last_request_id='linked-self-approve-0001',updated_at=CURRENT_TIMESTAMP
 WHERE id='linked-self-deduction';
 "
+expect_fail "WEEKLY_REST_OPS_DECISION_REQUIRED" "
+INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status)
+VALUES('linked-self-rest','emp','2099-01-06','2099-01-05','employee_user','employee','pending_ops');
+UPDATE weekly_rest_requests
+SET status='approved',decided_by_user_id='ops-linked-employee',decided_at=CURRENT_TIMESTAMP
+WHERE id='linked-self-rest';
+"
+expect_fail "EMPLOYEE_USER_ACTIVE_LINK_REQUIRED" "
+INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
+VALUES('employee-no-link','employee-no-link','x','x','employee',NULL,1);
+"
+expect_fail "GS_ASSIGNMENT_SOFT_DELETE_REQUIRED" "DELETE FROM general_supervisor_assignments WHERE id='gs-assign-emp';"
 assert_eq "SELECT COUNT(*) FROM deduction_approval_events WHERE deduction_id='d1';" "4" "creation, supervisor handoff, approval and application have immutable decision history"
 assert_eq "SELECT COUNT(*) FROM audit_events WHERE target_type='deduction_ledger' AND target_id='d1';" "4" "financial lifecycle writes general audit events"
 expect_fail "DEDUCTION_APPROVAL_AUDIT_IMMUTABLE" "DELETE FROM deduction_approval_events WHERE deduction_id='d1';"
