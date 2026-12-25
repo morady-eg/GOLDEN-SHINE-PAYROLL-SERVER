@@ -47,6 +47,11 @@ function addDays(value: string, amount: number): string {
 function weekday(value: string): number {
   return new Date(value + "T12:00:00Z").getUTCDay();
 }
+function mondayOf(value: string): string {
+  const d = new Date(value + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
 function monthBounds(month: string): { first: string; last: string } {
   const [year, monthNumber] = month.split("-").map(Number);
   return {
@@ -120,11 +125,15 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
       attendance.set(row.work_date, row.status);
     }
     const approvedRest = new Set<string>();
+    const approvedRestWeeks = new Set<string>();
     for (const row of input.weekly_rest_requests) {
       if (!validDate(row.rest_date) || !["pending_ops", "approved", "rejected", "cancelled"].includes(row.status)) {
         return { ready: false, reason: "INVALID_INPUT", dates: [] };
       }
-      if (row.status === "approved") approvedRest.add(row.rest_date);
+      if (row.status === "approved") {
+        approvedRest.add(row.rest_date);
+        approvedRestWeeks.add(mondayOf(row.rest_date));
+      }
     }
     const scheduleDates = new Set<string>();
     for (const row of input.rest_schedules) {
@@ -168,8 +177,11 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
         restGaps.add(date);
         continue;
       }
-      const isFixedRest = weekday(date) === schedule.day_of_week;
       const isApprovedRest = approvedRest.has(date);
+      // An approved alternate rest day replaces the fixed weekly-rest date in
+      // that Monday-Sunday week. Never grant two unworked paid-rest days.
+      const hasApprovedRestInWeek = approvedRestWeeks.has(mondayOf(date));
+      const isFixedRest = weekday(date) === schedule.day_of_week && (!hasApprovedRestInWeek || isApprovedRest);
       const isRest = isFixedRest || isApprovedRest;
       const status = attendance.get(date);
 
