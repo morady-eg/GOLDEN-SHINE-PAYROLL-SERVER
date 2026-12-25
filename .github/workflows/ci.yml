@@ -16,6 +16,8 @@ jobs:
           node-version: 22
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm run typecheck
+      - name: Build Worker bundle without deploying
+        run: npm run worker:dry-run
       - name: Run payroll and authorization unit tests
         run: npm run test:payroll-days
       - name: Run local Miniflare D1 integration tests
