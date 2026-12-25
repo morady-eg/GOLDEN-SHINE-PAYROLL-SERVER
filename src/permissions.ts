@@ -21,8 +21,8 @@ async function replay(env:Env,actor:Session,key:string,hash:string){
  const prior=await env.DB.prepare("SELECT request_hash,status,response_json FROM idempotency_keys WHERE actor_user_id=? AND idempotency_key=?").bind(actor.userId,key).first<Idem>();
  if(!prior)return null;
  if(prior.request_hash!==hash)return reply({error:"IDEMPOTENCY_KEY_REUSED"},409);
- if(prior.status!=="completed"||!prior.response_json)return reply({error:"REQUEST_IN_PROGRESS"},409);
- try{return reply(JSON.parse(prior.response_json));}catch{return reply({error:"IDEMPOTENCY_RESULT_INVALID"},500);}
+ if(prior.status==="processing"||!prior.response_json)return reply({error:"REQUEST_IN_PROGRESS"},409);
+ try{return reply(JSON.parse(prior.response_json),prior.status==="failed"?409:200);}catch{return reply({error:"IDEMPOTENCY_RESULT_INVALID"},500);}
 }
 
 export async function listPermissionCatalog(env:Env,actor:Session):Promise<Response>{
@@ -63,17 +63,21 @@ export async function setUserPermissionOverride(req:Request,env:Env,actor:Sessio
   effective_permissions:effectivePermissions(target.role,nextOverrides)};
  try{
   const writes=await env.DB.batch([
-   env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) SELECT ?,?,?,?,'processing' WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND role=? AND is_active=1)")
-    .bind(uuid(),actor.userId,key,requestHash,userId,target.role),
+   env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')")
+    .bind(uuid(),actor.userId,key,requestHash),
    env.DB.prepare(`INSERT INTO user_permission_overrides(user_id,permission_key,effect,changed_by,reason,request_id)
     SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND role=? AND is_active=1)
     ON CONFLICT(user_id,permission_key) DO UPDATE SET effect=excluded.effect,changed_by=excluded.changed_by,
      reason=excluded.reason,request_id=excluded.request_id,created_at=CURRENT_TIMESTAMP`)
     .bind(userId,permissionKey,effect,actor.userId,reason,requestId,userId,target.role),
-   env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
-    .bind(JSON.stringify(response),at,actor.userId,key,requestHash)
+   env.DB.prepare(`UPDATE idempotency_keys SET
+     status=CASE WHEN EXISTS(SELECT 1 FROM user_permission_overrides WHERE user_id=? AND permission_key=? AND request_id=?) THEN 'completed' ELSE 'failed' END,
+     response_json=CASE WHEN EXISTS(SELECT 1 FROM user_permission_overrides WHERE user_id=? AND permission_key=? AND request_id=?) THEN ? ELSE '{"error":"PERMISSION_OVERRIDE_CONFLICT"}' END,
+     completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'`)
+    .bind(userId,permissionKey,requestId,userId,permissionKey,requestId,JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
-  if(writes.some(x=>x.meta.changes<1))return reply({error:"PERMISSION_OVERRIDE_CONFLICT"},409);
+  if(writes[0].meta.changes<1||writes[2].meta.changes<1)return reply({error:"PERMISSION_OVERRIDE_CONFLICT"},409);
+  if(writes[1].meta.changes<1)return reply({error:"PERMISSION_OVERRIDE_CONFLICT"},409);
   return reply(response,201);
  }catch{
   const priorResult=await replay(env,actor,key,requestHash);if(priorResult)return priorResult;
