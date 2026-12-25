@@ -91,3 +91,12 @@ one row per employee, replaced in place. The type is sniffed from the bytes rath
 the header, the cap is 2 MiB enforced while reading, and a missing photo answers `404 PHOTO_NOT_FOUND`
 so the app can show a placeholder without treating it as a failure. Deleting removes both the object
 and the row.
+
+## Scheduled work (no migration)
+
+`wrangler.toml` now carries a cron trigger (`*/15 * * * *`) and `src/index.ts` exports `scheduled()`,
+which runs `runScheduled()` from `src/scheduled.ts`. Three jobs, each idempotent and each returning
+what it changed: `auto_checkout` writes the automatic check-out seven hours after the check-in for a
+day still open (the spec's one-punch rule), and `prune_password_reset_codes` and
+`prune_rate_limits` remove rows a day past their window. One job failing is logged and does not stop
+the others. No job changes a day's status or writes a money figure.

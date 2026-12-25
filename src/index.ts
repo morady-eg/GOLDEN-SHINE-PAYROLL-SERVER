@@ -5,6 +5,7 @@ import { listNotifications, markNotificationRead, markAllNotificationsRead } fro
 import { registerPushToken, unregisterPushToken } from "./push.ts";
 import { myPayslip, myMoney } from "./me.ts";
 import { myPhoto, adminPhoto } from "./photos.ts";
+import { runScheduled } from "./scheduled.ts";
 import { getDashboard } from "./dashboard.ts";
 import { cancelWeeklyRestDay, restoreWeeklyRestDay } from "./rest-days.ts";
 import { listPayrollLocks, releasePayrollLock } from "./admin-locks.ts";
@@ -29,7 +30,12 @@ import { createSalaryHistory } from "./salary-history";
 import { freezePayrollRoster, listPayrollRoster } from "./payroll-roster";
 import { createExtraShiftRequest, confirmExtraShiftRequest, decideExtraShiftRequest, createExtraShiftCatalog, addExtraShiftPrice, createBonusAward, listExtraShiftRequests, listBonusAwards, listExtraShiftCatalog } from "./extra-shifts";
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
-export default {async fetch(request:Request,env:Env,ctx?:{waitUntil(promise:Promise<unknown>):void}):Promise<Response>{
+export default {
+ async scheduled(_event:unknown,env:Env,ctx?:{waitUntil(promise:Promise<unknown>):void}){
+  const work=runScheduled(env);
+  if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(work);else await work;
+ },
+ async fetch(request:Request,env:Env,ctx?:{waitUntil(promise:Promise<unknown>):void}):Promise<Response>{
  const requestId=crypto.randomUUID();
  const preflight=preflightResponse(request,env);
  if(preflight)return preflight;
