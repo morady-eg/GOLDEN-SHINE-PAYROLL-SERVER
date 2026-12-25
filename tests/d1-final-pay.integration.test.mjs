@@ -238,7 +238,7 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  await assert.rejects(()=>db.prepare(`INSERT INTO payroll_period_approvals(
   id,payroll_period_id,approved_by_user_id,snapshot_hash,employee_count,gross_total_piasters,
   deductions_withheld_total_piasters,deductions_uncollected_total_piasters,net_total_piasters,reconciliation_json,request_id
- ) VALUES('ops-self-approval',? ,? ,?,2,'20500','10000','3000','10500',?,'ops-self-approval-db-0001')`)
+ ) VALUES('ops-self-approval',? ,? ,?,2,'20500','11000','3000','9500',?,'ops-self-approval-db-0001')`)
   .bind(period,ops.userId,"a".repeat(64),JSON.stringify({final_net_pay_ready:true,final_net_pay_blockers:[]})).run(),
   /PAYROLL_DEPUTY_APPROVAL_PREREQUISITES_INVALID/);
  const approvalAttempts=await Promise.all([
@@ -251,9 +251,9 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  assert.equal(approval.body.approved,true);
  assert.equal(approval.body.employee_count,2);
  assert.equal(approval.body.gross_total_piasters,"20500");
- assert.equal(approval.body.deductions_withheld_total_piasters,"10000");
+ assert.equal(approval.body.deductions_withheld_total_piasters,"11000");
  assert.equal(approval.body.deductions_uncollected_total_piasters,"3000");
- assert.equal(approval.body.net_total_piasters,"10500");
+ assert.equal(approval.body.net_total_piasters,"9500");
  const approvalCount=await db.prepare("SELECT COUNT(*) AS n FROM payroll_period_approvals WHERE payroll_period_id=?").bind(period).first();
  assert.equal(approvalCount.n,1);
  const approvalAudit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.period.approved' AND target_type='payroll_period_approvals'").first();
