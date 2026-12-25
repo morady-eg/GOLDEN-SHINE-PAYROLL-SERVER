@@ -107,6 +107,9 @@ export async function decideDeduction(req:Request,env:Env,actor:Session):Promise
  if(!row||!["expense","penalty"].includes(row.category))return json({error:"NOT_FOUND"},404);
  if(actor.role==="general_supervisor"){
   if(decision!=="handoff"||row.category!=="expense"||row.status!=="pending_supervisor"||!(await permitted(env,actor,"expenses.review")))return json({error:"FORBIDDEN"},403);
+  const identity=await env.DB.prepare("SELECT employee_id FROM general_supervisor_identity WHERE supervisor_user_id=?").bind(actor.userId).first<{employee_id:string}>();
+  if(!identity)return json({error:"SUPERVISOR_IDENTITY_REQUIRED"},403);
+  if(identity.employee_id===row.employee_id)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
   const scoped=await env.DB.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(actor.userId,row.employee_id).first();
   if(!scoped)return json({error:"FORBIDDEN"},403);
  }else if(actor.role==="ops_manager"){
