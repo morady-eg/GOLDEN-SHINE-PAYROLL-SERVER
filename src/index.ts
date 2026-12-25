@@ -9,7 +9,7 @@ import { listEmployees } from "./employees";
 import { listSites, listJobs, saveSite, saveJob, saveEmployee } from "./organization";
 import { createShift, listShifts, assignShift, setSiteGeofence, punch, myAttendance, teamAttendance, reviewAttendance } from "./attendance";
 import { requestWeeklyRest, listWeeklyRest, decideWeeklyRest } from "./weekly-rest";
-import { listEmployeeWeeklyRest, setEmployeeWeeklyRest } from "./weekly-rest-schedule";
+import { deleteEmployeeWeeklyRest, listEmployeeWeeklyRest, setEmployeeWeeklyRest } from "./weekly-rest-schedule";
 import { createPenalty, listPenalties, decidePenalty, listPenaltyRules, createPenaltyRule } from "./penalties";
 import { createExpense, createAdminExpense, listDeductions, decideDeduction } from "./expenses";
 import { createPayrollPeriod, listPayrollPeriods, createPayrollSnapshots, createPayrollDayCalculations, listPayrollDayCalculations, getPayrollReconciliation, createPayrollFinalPaySnapshots } from "./payroll";
@@ -56,6 +56,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="POST"&&url.pathname==="/leave/weekly-rest/review")return await decideWeeklyRest(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/employee-weekly-rest")return await listEmployeeWeeklyRest(url,env,session);
    if(request.method==="POST"&&url.pathname==="/admin/employee-weekly-rest")return await setEmployeeWeeklyRest(request,env,session);
+   if(request.method==="POST"&&url.pathname==="/admin/employee-weekly-rest/delete")return await deleteEmployeeWeeklyRest(request,env,session);
    if(request.method==="POST"&&url.pathname==="/admin/employee-salaries")return await createSalaryHistory(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/payroll-periods")return await listPayrollPeriods(url,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/payroll-periods")return await createPayrollPeriod(request,env,session);

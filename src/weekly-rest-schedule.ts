@@ -38,6 +38,42 @@ export async function listEmployeeWeeklyRest(url:URL,env:Env,actor:Session){
  return json({employee,weekday_numbering:"Sunday=0, Monday=1, ..., Saturday=6",current_schedule:current||null,history:rows.results||[]});
 }
 
+export async function deleteEmployeeWeeklyRest(req:Request,env:Env,actor:Session){
+ if(actor.role!=="ops_manager"||!(await permitted(env,actor)))return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const scheduleId=d.schedule_id,key=d.idempotency_key;
+ if(!idOk(scheduleId)||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
+ const requestHash=await hash(JSON.stringify({schedule_id:scheduleId}));
+ const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
+ const row=await env.DB.prepare("SELECT id,employee_id,day_of_week,effective_from FROM employee_weekly_rest_schedules WHERE id=?").bind(scheduleId).first<{id:string;employee_id:string;day_of_week:number;effective_from:string}>();
+ if(!row)return json({error:"WEEKLY_REST_SCHEDULE_NOT_FOUND"},404);
+ // The same three conditions the database enforces, checked here only so the caller gets a
+ // precise reason instead of a generic conflict. The database remains the authority.
+ const snapshotted=await env.DB.prepare("SELECT 1 FROM payroll_period_employees pe JOIN payroll_periods p ON p.id=pe.payroll_period_id WHERE pe.employee_id=? AND ?<=date(p.month_key||'-01','+1 month','-1 day') LIMIT 1").bind(row.employee_id,row.effective_from).first();
+ if(snapshotted)return json({error:"WEEKLY_REST_SCHEDULE_REFERENCED_BY_PAYROLL_SNAPSHOT"},409);
+ const recordedRest=await env.DB.prepare("SELECT 1 FROM weekly_rest_requests w WHERE w.employee_id=? AND w.rest_date>=? AND w.status IN ('pending_ops','approved') AND CAST(strftime('%w',w.rest_date) AS INTEGER)=? LIMIT 1").bind(row.employee_id,row.effective_from,row.day_of_week).first();
+ if(recordedRest)return json({error:"WEEKLY_REST_SCHEDULE_HAS_RECORDED_REST_DAY"},409);
+ const first=await env.DB.prepare("SELECT MIN(effective_from) AS earliest FROM employee_weekly_rest_schedules WHERE employee_id=?").bind(row.employee_id).first<{earliest:string|null}>();
+ // date('now') in the database is UTC, so compare against the same day here.
+ const future=row.effective_from>new Date().toISOString().slice(0,10);
+ if(!future&&first?.earliest!==row.effective_from)return json({error:"WEEKLY_REST_SCHEDULE_NOT_FIRST_OR_FUTURE"},409);
+ const requestId=uuid(),at=now();
+ const response={ok:true,deleted:{id:row.id,employee_id:row.employee_id,day_of_week:row.day_of_week,effective_from:row.effective_from},request_id:requestId};
+ try{
+  const result=await env.DB.batch([
+   env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
+   env.DB.prepare("UPDATE employee_weekly_rest_schedules SET deletion_requested_by_user_id=?,deletion_request_id=? WHERE id=? AND deletion_requested_by_user_id IS NULL").bind(actor.userId,requestId,scheduleId),
+   env.DB.prepare("DELETE FROM employee_weekly_rest_schedules WHERE id=? AND deletion_request_id=?").bind(scheduleId,requestId),
+   env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
+  ]);
+  if(result.some(x=>x.meta.changes<1))return json({error:"WEEKLY_REST_SCHEDULE_CONFLICT"},409);
+  return json(response,200);
+ }catch{
+  const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
+  return json({error:"WEEKLY_REST_SCHEDULE_CONFLICT"},409);
+ }
+}
+
 export async function setEmployeeWeeklyRest(req:Request,env:Env,actor:Session){
  if(actor.role!=="ops_manager"||!(await permitted(env,actor)))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
