@@ -40,7 +40,7 @@
 - [ ] An employee linked to a login account cannot be deleted.
 - [ ] Duplicate employee codes, site codes and job codes are rejected.
 - [ ] A general supervisor cannot widen employee visibility with site_id, supervisor_id or employee_id query parameters.
-- [ ] A general supervisor with no linked employee account receives an empty employee list.
+- [x] General supervisors are standalone accounts with `employee_id = NULL`; their employee list is derived only from explicit active assignments across sites.
 - [ ] Employee directory responses never include salary, national ID, attachment paths or approver identity.
 - [ ] Pagination bounds are enforced and search input cannot alter SQL structure.
 
@@ -96,11 +96,11 @@
 - [ ] An employee cannot have two pending/approved weekly-rest requests in the same week.
 - [ ] Past-dated requests and decisions after the rest date are rejected.
 - [ ] Request and decision audit rows commit atomically with their state changes.
-- [ ] Weekly-rest approval has no payroll effect until the payroll engine explicitly consumes approved requests.
+- [x] Approved weekly-rest requests are consumed once; an unused approved alternate day replaces the fixed rest day in that Monday–Sunday week, and duplicate approved rest dates fail closed.
 - [ ] Cancellation/replacement semantics are defined and tested before exposing cancellation.
 
 ## Financial foundation gates
-- [ ] Run all migrations 0001–0011 in order against a disposable local D1/SQLite database.
+- [x] Apply the complete migration chain through 0042 in order against disposable local D1/SQLite; the migration-chain integration test checks all migrations.
 - [ ] Reject deduction amount 0, negative, fractional-piastre, or non-integer values.
 - [x] A deduction reservation is counted while pending_supervisor, pending_ops, approved, or applied (SQLite behavior test).
 - [x] A one-piastre-over-cap insert is rejected; amount/source identity updates are immutable (SQLite behavior test).
