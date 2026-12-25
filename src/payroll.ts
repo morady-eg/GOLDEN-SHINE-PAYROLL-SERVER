@@ -4,6 +4,7 @@ import { loadPermissions } from "./authorization.ts";
 import { derivePayableDays, type AttendanceInput, type RestScheduleInput, type ShiftAssignmentInput, type WeeklyRestRequestInput } from "./payroll-days.ts";
 import { calculateBasePayPiasters } from "./payroll-math.ts";
 import { calculateMonthlyLatenessReservation, deriveChargeableLateMinutes, isLatenessEligibleAttendanceStatus } from "./payroll-lateness.ts";
+import { loadLatenessPolicy } from "./lateness-settings.ts";
 import { calculateMonthlyLatenessDeductionPiasters } from "./payroll-lateness-money.ts";
 import { calculateFinalPay, type FinalPayDeductionInput } from "./payroll-final-pay.ts";
 
@@ -225,6 +226,9 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
    paid_rest_dates:string[];absence_dates:string[];excluded_calendar_dates:string[];source_hash:string;source_snapshot_json:string;
    lateness_status:"ready"|"blocked";lateness_chargeable_minutes:number|null;lateness_amount_piasters:number|null;lateness_blocker_code:string|null;
   }>=[];
+  // The lateness switch: read once per calculation run, so every employee in the month is charged
+  // under the same policy.
+  const latenessPolicy=await loadLatenessPolicy(env);
   for(const snapshot of snapshots){
    if(!snapshot.hired_at||!/^\d{4}-\d{2}-\d{2}$/.test(snapshot.hired_at.slice(0,10)))
     {await release();return json({error:"EMPLOYEE_HIRE_DATE_REQUIRED",employee_id:snapshot.employee_id},409);}
@@ -259,7 +263,7 @@ export async function createPayrollDayCalculations(req:Request,env:Env,actor:Ses
    let basePay:number;
    try{basePay=calculateBasePayPiasters(snapshot.base_salary_piasters,derived.payable_days);}
    catch{await release();return json({error:"PAYROLL_BASE_PAY_INVALID",employee_id:snapshot.employee_id},409);}
-   const latenessReservation=calculateMonthlyLatenessReservation(snapshot.base_salary_piasters,attendanceRows.map(x=>({status:x.status,late_minutes:x.late_minutes,grace_minutes_snapshot:x.grace_minutes_snapshot})));
+   const latenessReservation=calculateMonthlyLatenessReservation(snapshot.base_salary_piasters,attendanceRows.map(x=>({status:x.status,late_minutes:x.late_minutes,grace_minutes_snapshot:x.grace_minutes_snapshot})),latenessPolicy);
    const latenessSource=latenessReservation.ready
     ? {status:"ready" as const,chargeable_late_minutes:Number(latenessReservation.chargeable_late_minutes),deduction_piasters:latenessReservation.deduction_piasters.toString()}
     : {status:"blocked" as const,blocker:latenessReservation.blocker};

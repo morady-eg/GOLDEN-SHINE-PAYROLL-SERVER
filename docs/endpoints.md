@@ -1,122 +1,155 @@
 # Endpoints
 
-Every route the server answers, who may call it, and what it refuses. Generated from
-`src/index.ts` and the first guard in each handler: run `node scripts/endpoints.mjs > docs/endpoints.md`
-after adding a route so it never drifts.
+Every route the server answers: who may call it, what it reads off the request, and what it
+refuses with. Generated from the route table in `src/index.ts` and the handlers in `src/`: run
+`node scripts/endpoints.mjs > docs/endpoints.md` after adding a route. `tests/endpoints-doc.test.mjs`
+fails when this file and the code disagree, so it cannot drift.
 
-`/health`, `/app/version`, `/auth/login`, `/auth/logout` and the password-reset pair are the only
-routes that answer without a session; everything else answers `401 UNAUTHORIZED` first.
+`Who` comes from the handler's first permission guard, and from where the route sits in the
+router: `password-change` means the route is reachable while a forced password change is still
+pending, `ops-tail` means the router already refused everyone but `ops_manager` before the
+handler ran. `Reads` lists the body or query fields the handler touches. `Refuses` lists the
+error codes the handler returns itself; `401 UNAUTHORIZED` (no session), `403 FORBIDDEN`
+(permission) and `500 INTERNAL_ERROR` (an unhandled failure, with a request id) are common to
+every route below the session check and are not repeated in each row.
 
-| Method | Path | Handler | Who may call it |
-| --- | --- | --- | --- |
-| GET | `/health` | `inline` | see handler |
-| GET | `/app/version` | `getAppVersion` | see handler |
-| POST | `/auth/login` | `login` | see handler |
-| POST | `/auth/logout` | `logout` | see handler |
-| POST | `/auth/password-reset/request` | `requestPasswordReset` | see handler |
-| POST | `/auth/password-reset/complete` | `completePasswordReset` | see handler |
-| GET | `/auth/me` | `inline` | see handler |
-| POST | `/auth/change-password` | `changePassword` | see handler |
-| POST | `/app/version/report` | `reportAppUpdate` | see handler |
-| GET | `/app/releases` | `listAppReleases` | see handler |
-| POST | `/app/releases` | `createAppRelease` | see handler |
-| PATCH | `/app/releases/{id}` | `updateAppRelease` | see handler |
-| GET | `/employees/{id}/salary-history` | `getEmployeeSalaryHistory` (organization.ts) | !["ops_manager","gm","deputy_accounts","employee"].includes(actor.role) |
-| GET | `/employees/{id}` | `getEmployee` (organization.ts) | `employees.read` |
-| GET | `/reports/attendance.pdf` | `attendanceReportPdf` (report-pdf.ts) | any signed-in session |
-| GET | `/reports/attendance` | `attendanceReport` (reports.ts) | `attendance.read` |
-| GET | `/reports/payroll/{month}` | `payrollMonthReport` (reports.ts) | `payroll.read` |
-| GET | `/reports/employee/{id}` | `employeeReport` (reports.ts) | any signed-in session |
-| GET | `/admin/locks` | `listPayrollLocks` (admin-locks.ts) | !(await canSee(env,actor)) |
-| POST | `/admin/locks/unlock` | `releasePayrollLock` (admin-locks.ts) | role `ops_manager` + role `deputy_accounts` |
-| POST | `/push/register` | `registerPushToken` (push.ts) | any signed-in session |
-| POST | `/push/unregister` | `unregisterPushToken` (push.ts) | any signed-in session |
-| GET | `/me/payslip/{month}` | `myPayslip` (me.ts) | any signed-in session |
-| GET | `/me/money` | `myMoney` (me.ts) | any signed-in session |
-| POST | `/admin/employees/{id}/photo` | `adminPhoto` (photos.ts) | role `ops_manager` |
-| GET | `/notifications` | `listNotifications` (notifications.ts) | any signed-in session |
-| POST | `/notifications/read-all` | `markAllNotificationsRead` (notifications.ts) | any signed-in session |
-| POST | `/notifications/{id}/read` | `markNotificationRead` (notifications.ts) | any signed-in session |
-| GET | `/admin/dashboard` | `getDashboard` (dashboard.ts) | !["ops_manager","gm","deputy_accounts"].includes(actor.role) |
-| GET | `/auth/permissions` | `inline` | see handler |
-| GET | `/employees` | `listEmployees` | see handler |
-| GET | `/sites` | `listSites` (organization.ts) | `sites.read` |
-| GET | `/jobs` | `listJobs` (organization.ts) | `employees.read` |
-| GET | `/shifts` | `listShifts` (attendance.ts) | `shifts.manage` + `attendance.read` |
-| POST | `/admin/shifts` | `createShift` (attendance.ts) | `shifts.manage` |
-| POST | `/admin/shifts/update` | `createShift` (attendance.ts) | `shifts.manage` |
-| POST | `/admin/shift-assignments` | `assignShift` (attendance.ts) | `shifts.manage` |
-| POST | `/admin/sites/geofence` | `setSiteGeofence` (attendance.ts) | `sites.manage` |
-| GET | `/admin/attendance/grace` | `getAttendanceGrace` (attendance.ts) | role `ops_manager` + `attendance.edit` |
-| POST | `/admin/attendance/grace` | `setAttendanceGrace` (attendance.ts) | role `ops_manager` + `attendance.edit` |
-| POST | `/attendance/punch` | `punch` (attendance.ts) | `attendance.punch` |
-| POST | `/attendance/manual` | `manualAttendance` (attendance.ts) | role `ops_manager` + `attendance.edit` |
-| POST | `/attendance/{id}/edit` | `editAttendance` (attendance.ts) | `attendance.edit` |
-| GET | `/attendance/me` | `myAttendance` (attendance.ts) | `self.attendance.read` |
-| GET | `/attendance/team` | `teamAttendance` (attendance.ts) | `attendance.read` |
-| POST | `/attendance/review` | `reviewAttendance` (attendance.ts) | `attendance.review` |
-| POST | `/leave/weekly-rest` | `requestWeeklyRest` (weekly-rest.ts) | `requests.add` |
-| GET | `/leave/mine` | `listWeeklyRest` (weekly-rest.ts) | `leave.read` |
-| POST | `/leave/weekly-rest/review` | `decideWeeklyRest` (weekly-rest.ts) | role `ops_manager` + `leave.decide` |
-| GET | `/admin/employee-weekly-rest` | `listEmployeeWeeklyRest` (weekly-rest-schedule.ts) | role `ops_manager` |
-| POST | `/admin/employee-weekly-rest` | `setEmployeeWeeklyRest` (weekly-rest-schedule.ts) | role `ops_manager` |
-| POST | `/admin/employee-weekly-rest/delete` | `deleteEmployeeWeeklyRest` (weekly-rest-schedule.ts) | role `ops_manager` |
-| POST | `/rest-days/{id}/cancel` | `cancelWeeklyRestDay` (rest-days.ts) | role `ops_manager` |
-| POST | `/rest-days/{id}/restore` | `restoreWeeklyRestDay` (rest-days.ts) | role `ops_manager` |
-| POST | `/admin/employee-salaries` | `createSalaryHistory` | see handler |
-| GET | `/admin/payroll-periods` | `listPayrollPeriods` | see handler |
-| POST | `/admin/payroll-periods` | `createPayrollPeriod` | see handler |
-| POST | `/admin/payroll-periods/roster` | `freezePayrollRoster` | see handler |
-| GET | `/admin/payroll-periods/roster` | `listPayrollRoster` | see handler |
-| POST | `/admin/payroll-periods/snapshots` | `createPayrollSnapshots` | see handler |
-| POST | `/admin/payroll-periods/calculate` | `createPayrollDayCalculations` | see handler |
-| GET | `/admin/payroll-periods/final-pay` | `listPayrollFinalPaySnapshots` | see handler |
-| POST | `/admin/payroll-periods/final-pay` | `createPayrollFinalPaySnapshots` | see handler |
-| POST | `/admin/payroll-periods/approve` | `approvePayrollPeriod` | see handler |
-| POST | `/admin/payroll-periods/close` | `closePayrollPeriod` | see handler |
-| GET | `/admin/payroll-periods/calculations` | `listPayrollDayCalculations` | see handler |
-| GET | `/admin/payroll-periods/reconciliation` | `getPayrollReconciliation` | see handler |
-| GET | `/finance/deductions` | `listDeductions` | see handler |
-| POST | `/finance/extra-shifts` | `createExtraShiftRequest` | see handler |
-| POST | `/finance/extra-shifts/confirm` | `confirmExtraShiftRequest` | see handler |
-| POST | `/finance/extra-shifts/decision` | `decideExtraShiftRequest` | see handler |
-| GET | `/finance/extra-shifts` | `listExtraShiftRequests` | see handler |
-| GET | `/finance/extra-shifts/catalog` | `listExtraShiftCatalog` | see handler |
-| POST | `/admin/extra-shifts/catalog` | `createExtraShiftCatalog` | see handler |
-| POST | `/admin/extra-shifts/prices` | `addExtraShiftPrice` | see handler |
-| POST | `/admin/bonuses` | `createBonusAward` | see handler |
-| GET | `/finance/bonuses` | `listBonusAwards` | see handler |
-| POST | `/finance/expenses` | `createExpense` | see handler |
-| POST | `/admin/expenses` | `createAdminExpense` | see handler |
-| POST | `/finance/deductions/decision` | `decideDeduction` | see handler |
-| GET | `/finance/penalties` | `listPenalties` | see handler |
-| GET | `/finance/penalty-rules` | `listPenaltyRules` | see handler |
-| POST | `/admin/penalty-rules` | `createPenaltyRule` | see handler |
-| POST | `/finance/penalties` | `createPenalty` | see handler |
-| POST | `/finance/penalties/decision` | `decidePenalty` | see handler |
-| POST | `/admin/sites` | `saveSite` (organization.ts) | `sites.manage` |
-| POST | `/admin/sites/update` | `saveSite` (organization.ts) | `sites.manage` |
-| POST | `/admin/jobs` | `saveJob` (organization.ts) | `employees.manage` |
-| POST | `/admin/jobs/update` | `saveJob` (organization.ts) | `employees.manage` |
-| POST | `/admin/employees` | `saveEmployee` (organization.ts) | `employees.manage` |
-| POST | `/admin/employees/update` | `saveEmployee` (organization.ts) | `employees.manage` |
-| GET | `/finance/audit` | `listAuditEvents` | see handler |
-| GET | `/admin/permissions/catalog` | `listPermissionCatalog` | see handler |
-| GET | `/admin/users/permissions` | `listUserPermissions` | see handler |
-| POST | `/admin/permissions/override` | `setUserPermissionOverride` | see handler |
-| GET | `/admin/general-supervisor-assignments` | `listGeneralSupervisorAssignments` (supervisor-assignments.ts) | role `ops_manager` |
-| POST | `/admin/general-supervisor-assignments` | `mutateGeneralSupervisorAssignment` (supervisor-assignments.ts) | role `ops_manager` |
-| GET | `/admin/users` | `listUsers` (users.ts) | any signed-in session |
-| POST | `/admin/users` | `createUser` (users.ts) | any signed-in session |
-| POST | `/admin/users/update` | `updateUser` (users.ts) | any signed-in session |
-| GET | `/admin/devices` | `listDevices` | see handler |
-| POST | `/admin/devices/decision` | `decideDevice` | see handler |
+| Method | Path | Handler | Who | Reads | Refuses |
+| --- | --- | --- | --- | --- | --- |
+| GET | `/health` | `inline` | anyone, no session | — | — |
+| GET | `/app/version` | `getAppVersion` (app-releases.ts) | anyone, no session | `app` `version_code` | `APP_VERSION_UNAVAILABLE` `INVALID_APP_VERSION_QUERY` |
+| POST | `/auth/login` | `login` (identity.ts) | anyone, no session | — | `AUTH_UNAVAILABLE` `DEVICE_BLOCKED` `DEVICE_PENDING_APPROVAL` `INVALID_CREDENTIALS` `INVALID_REQUEST` `RATE_LIMITED` |
+| POST | `/auth/logout` | `logout` (identity.ts) | anyone, no session | — | `UNAUTHORIZED` |
+| POST | `/auth/password-reset/request` | `requestPasswordReset` (identity.ts) | anyone, no session | — | `INVALID_REQUEST` `RATE_LIMITED` `RESET_LIMIT_REACHED` `RESET_NOT_AVAILABLE` |
+| POST | `/auth/password-reset/complete` | `completePasswordReset` (identity.ts) | anyone, no session | — | `CONCURRENT_UPDATE` `INVALID_REQUEST` `PASSWORD_POLICY` `RESET_CODE_EXPIRED` `RESET_CODE_INVALID` `RESET_NOT_AVAILABLE` |
+| GET | `/auth/me` | `inline` | any signed-in session | — | — |
+| POST | `/auth/change-password` | `changePassword` (identity.ts) | any signed-in session + reachable mid password change | — | `AUTH_UNAVAILABLE` `CONCURRENT_UPDATE` `INVALID_CREDENTIALS` `INVALID_REQUEST` `PASSWORD_POLICY` `PASSWORD_REUSE` `UNAUTHORIZED` |
+| POST | `/app/version/report` | `reportAppUpdate` (app-releases.ts) | `employee` + reachable mid password change | `app` `device_id` `version_code` `version_name` | `APP_UPDATE_REPORT_FAILED` `FORBIDDEN` `INVALID_REQUEST` |
+| GET | `/app/releases` | `listAppReleases` (app-releases.ts) | `ops_manager` + reachable mid password change | `app` | `FORBIDDEN` `INVALID_APP_VERSION_QUERY` |
+| POST | `/app/releases` | `createAppRelease` (app-releases.ts) | `ops_manager` + reachable mid password change | `apk_url` `app` `mandatory_at` `notes` `required` `sha256` `version_code` `version_name` | `APP_RELEASE_CONFLICT` `APP_RELEASE_CREATE_FAILED` `FORBIDDEN` `INVALID_RELEASE` `INVALID_REQUEST` |
+| PATCH | `/app/releases/{id}` | `updateAppRelease` (app-releases.ts) | `ops_manager` + reachable mid password change | `mandatory_at` `notes` `required` | `APP_RELEASE_UPDATE_FAILED` `FORBIDDEN` `INVALID_RELEASE` `INVALID_REQUEST` `NOT_FOUND` |
+| GET | `/employees/{id}/salary-history` | `getEmployeeSalaryHistory` (organization.ts) | `ops_manager` or `gm` or `deputy_accounts` or `employee` + reachable mid password change | — | `FORBIDDEN` `INVALID_EMPLOYEE` |
+| GET | `/employees/{id}` | `getEmployee` (organization.ts) | his own record, or `employees.read` + reachable mid password change | — | `EMPLOYEE_NOT_FOUND` `FORBIDDEN` `INVALID_EMPLOYEE` |
+| GET | `/reports/attendance.pdf` | `attendanceReportPdf` (report-pdf.ts) | any signed-in session + reachable mid password change | — | `FORBIDDEN` `INVALID_DATE_RANGE` `INVALID_EMPLOYEE` |
+| GET | `/reports/attendance` | `attendanceReport` (reports.ts) | `attendance.read` or `gm`/`deputy_accounts` + reachable mid password change | `employee_id` `from` `to` | `FORBIDDEN` `INVALID_DATE_RANGE` `INVALID_EMPLOYEE` |
+| GET | `/reports/payroll/{month}` | `payrollMonthReport` (reports.ts) | `ops_manager`/`gm`/`deputy_accounts` with `payroll.read` + reachable mid password change | — | `FORBIDDEN` `INVALID_MONTH` `PAYROLL_PERIOD_NOT_FOUND` |
+| GET | `/reports/employee/{id}` | `employeeReport` (reports.ts) | his own record, or `ops_manager` or `gm` or `deputy_accounts` or `general_supervisor` + reachable mid password change | — | `EMPLOYEE_NOT_FOUND` `FORBIDDEN` `INVALID_EMPLOYEE` |
+| GET | `/admin/locks` | `listPayrollLocks` (admin-locks.ts) | `ops_manager` or `gm` or `deputy_accounts` with `payroll.read` (the `canSee` check) + reachable mid password change | `status` | `FORBIDDEN` `INVALID_STATUS` |
+| POST | `/admin/locks/unlock` | `releasePayrollLock` (admin-locks.ts) | `ops_manager` + `deputy_accounts` + reachable mid password change | — | `FORBIDDEN` `INVALID_BODY` `INVALID_LOCK` `LOCK_ACTIVE` `LOCK_ALREADY_RELEASED` `LOCK_COMPLETED` `LOCK_NOT_FOUND` `LOCK_NOT_RELEASED` |
+| POST | `/push/register` | `registerPushToken` (push.ts) | any signed-in session + reachable mid password change | `device_id` `platform` `token` | `DEVICE_NOT_FOUND` `FORBIDDEN` `INVALID_BODY` `INVALID_REGISTRATION` `REGISTRATION_CONFLICT` |
+| POST | `/push/unregister` | `unregisterPushToken` (push.ts) | any signed-in session + reachable mid password change | `device_id` | `INVALID_BODY` `INVALID_REGISTRATION` |
+| GET | `/me/payslip/{month}` | `myPayslip` (me.ts) | any signed-in session + reachable mid password change | `employee_id` | `FORBIDDEN` `INVALID_MONTH` `NOT_AN_EMPLOYEE` |
+| GET | `/me/money` | `myMoney` (me.ts) | any signed-in session + reachable mid password change | — | `NOT_AN_EMPLOYEE` |
+| GET | `/me/photo` | `myPhoto` (photos.ts) | any signed-in session + reachable mid password change | — | `NOT_AN_EMPLOYEE` `PHOTO_NOT_FOUND` `PHOTO_REQUIRED` `PHOTO_STORAGE_NOT_BOUND` `PHOTO_TOO_LARGE` `UNSUPPORTED_IMAGE_TYPE` |
+| POST | `/me/photo` | `myPhoto` (photos.ts) | any signed-in session + reachable mid password change | — | `NOT_AN_EMPLOYEE` `PHOTO_NOT_FOUND` `PHOTO_REQUIRED` `PHOTO_STORAGE_NOT_BOUND` `PHOTO_TOO_LARGE` `UNSUPPORTED_IMAGE_TYPE` |
+| DELETE | `/me/photo` | `myPhoto` (photos.ts) | any signed-in session + reachable mid password change | — | `NOT_AN_EMPLOYEE` `PHOTO_NOT_FOUND` `PHOTO_REQUIRED` `PHOTO_STORAGE_NOT_BOUND` `PHOTO_TOO_LARGE` `UNSUPPORTED_IMAGE_TYPE` |
+| POST | `/admin/employees/{id}/photo` | `adminPhoto` (photos.ts) | `ops_manager` + reachable mid password change | — | `EMPLOYEE_NOT_FOUND` `FORBIDDEN` `PHOTO_REQUIRED` `PHOTO_STORAGE_NOT_BOUND` `PHOTO_TOO_LARGE` `UNSUPPORTED_IMAGE_TYPE` |
+| GET | `/notifications` | `listNotifications` (notifications.ts) | any signed-in session + reachable mid password change | `limit` `unread` | `INVALID_FILTER` |
+| POST | `/notifications/read-all` | `markAllNotificationsRead` (notifications.ts) | any signed-in session + reachable mid password change | — | — |
+| POST | `/notifications/{id}/read` | `markNotificationRead` (notifications.ts) | any signed-in session + reachable mid password change | — | `INVALID_NOTIFICATION` `NOT_FOUND` |
+| GET | `/admin/dashboard` | `getDashboard` (dashboard.ts) | `ops_manager` or `gm` or `deputy_accounts` + reachable mid password change | — | `FORBIDDEN` |
+| GET | `/auth/permissions` | `inline` | any signed-in session + reachable mid password change | — | — |
+| GET | `/employees` | `listEmployees` (employees.ts) | any signed-in session + reachable mid password change | `limit` `offset` `q` `site_id` | — |
+| GET | `/sites` | `listSites` (organization.ts) | `sites.read` + reachable mid password change | — | `FORBIDDEN` |
+| GET | `/jobs` | `listJobs` (organization.ts) | `employees.read` + reachable mid password change | — | `FORBIDDEN` |
+| GET | `/shifts` | `listShifts` (attendance.ts) | `shifts.manage` + `attendance.read` + reachable mid password change | — | `FORBIDDEN` |
+| POST | `/admin/shifts` | `createShift` (attendance.ts) | `shifts.manage` + reachable mid password change | `code` `end_time` `grace_minutes` `is_active` `name` `shift_id` `start_time` | `CONCURRENT_UPDATE` `FORBIDDEN` `INVALID_REQUEST` `NOT_FOUND` `SHIFT_CONFLICT` |
+| POST | `/admin/shifts/update` | `createShift` (attendance.ts) | `shifts.manage` + reachable mid password change | `code` `end_time` `grace_minutes` `is_active` `name` `shift_id` `start_time` | `CONCURRENT_UPDATE` `FORBIDDEN` `INVALID_REQUEST` `NOT_FOUND` `SHIFT_CONFLICT` |
+| POST | `/admin/shift-assignments` | `assignShift` (attendance.ts) | `shifts.manage` + reachable mid password change | `effective_from` `effective_to` `employee_id` `shift_id` | `FORBIDDEN` `INVALID_EMPLOYEE_OR_SHIFT` `INVALID_REQUEST` `SHIFT_ASSIGNMENT_CONFLICT` |
+| POST | `/admin/sites/geofence` | `setSiteGeofence` (attendance.ts) | `sites.manage` + reachable mid password change | `geofence_radius_m` `latitude` `longitude` `site_id` `timezone` | `CONCURRENT_UPDATE` `FORBIDDEN` `INVALID_REQUEST` `INVALID_TIMEZONE` `NOT_FOUND` |
+| GET | `/admin/attendance/grace` | `getAttendanceGrace` (attendance.ts) | `ops_manager` + `attendance.edit` + reachable mid password change | `as_of` | `FORBIDDEN` `INVALID_DATE` |
+| POST | `/admin/attendance/grace` | `setAttendanceGrace` (attendance.ts) | `ops_manager` + `attendance.edit` + reachable mid password change | `effective_from` `grace_minutes` `scope` `site_id` | `FORBIDDEN` `GRACE_SETTING_FAILED` `INVALID_REQUEST` |
+| GET | `/admin/attendance/lateness` | `getLatenessSettings` (lateness-settings.ts) | `attendance.read` + reachable mid password change | — | `FORBIDDEN` `LATENESS_SETTINGS_MISSING` |
+| POST | `/admin/attendance/lateness` | `saveLatenessSettings` (lateness-settings.ts) | `ops_manager` + `attendance.edit` + reachable mid password change | — | `CONCURRENT_SETTINGS_UPDATE` `FORBIDDEN` `INVALID_BANDS` `INVALID_BODY` `INVALID_ENABLED` `INVALID_GRACE` `INVALID_VALUE` `LATENESS_SETTINGS_MISSING` `LATENESS_SETTINGS_WRITE_FAILED` `REASON_REQUIRED` |
+| POST | `/attendance/punch` | `punch` (attendance.ts) | `attendance.punch` + reachable mid password change | `accuracy_m` `latitude` `longitude` | `ALREADY_CLOCKED_OUT` `ATTENDANCE_REJECTED_CONTACT_SUPERVISOR` `CONCURRENT_PUNCH` `DUPLICATE_OR_INVALID_PUNCH` `DUPLICATE_PUNCH` `EMPLOYEE_INACTIVE` `EMPLOYEE_LINK_REQUIRED` `FORBIDDEN` `INVALID_LOCATION` `INVALID_PUNCH_ORDER` `INVALID_REQUEST` `NO_SHIFT_AVAILABLE` `OUTSIDE_COMPANY_SITES` `SHIFT_NOT_ASSIGNED_FOR_WORK_DATE` `SITE_TIMEZONE_INVALID` |
+| POST | `/attendance/manual` | `manualAttendance` (attendance.ts) | `ops_manager` + `attendance.edit` + reachable mid password change | `employee_ids` `from_date` `note` `to_date` | `FORBIDDEN` `INVALID_REQUEST` `MANUAL_ATTENDANCE_CONFLICT` `RANGE_TOO_LARGE` |
+| POST | `/attendance/{id}/edit` | `editAttendance` (attendance.ts) | `attendance.edit` + reachable mid password change | `clock_in_at` `clock_out_at` `reason` `status` | `ALREADY_CALCULATED` `CLOCK_IN_REQUIRED` `CLOCK_OUT_REQUIRED` `CONCURRENT_EDIT` `FORBIDDEN` `INVALID_PUNCH_ORDER` `INVALID_REQUEST` `INVALID_STATUS` `INVALID_TIMESTAMP` `NOT_FOUND` `NO_CHANGE` `PERIOD_NOT_OPEN` `REASON_REQUIRED` `REVIEWED_ROW_OPS_ONLY` `SELF_APPROVAL_FORBIDDEN` `SITE_TIMEZONE_INVALID` |
+| GET | `/attendance/me` | `myAttendance` (attendance.ts) | his own record, or `self.attendance.read` + reachable mid password change | — | `FORBIDDEN` |
+| GET | `/attendance/team` | `teamAttendance` (attendance.ts) | `attendance.read` + reachable mid password change | `from` `to` | `FORBIDDEN` `INVALID_DATE_RANGE` |
+| POST | `/attendance/review` | `reviewAttendance` (attendance.ts) | `attendance.review` + reachable mid password change | `attendance_id` `decision` `reason` | `CLOCK_IN_REQUIRED` `CONCURRENT_REVIEW` `FORBIDDEN` `INVALID_REQUEST` `INVALID_STATE` `NOT_FOUND` `REASON_REQUIRED` `SELF_APPROVAL_FORBIDDEN` `SUPERVISOR_IDENTITY_REQUIRED` |
+| POST | `/leave/weekly-rest` | `requestWeeklyRest` (weekly-rest.ts) | `requests.add` + reachable mid password change | `employee_id` `rest_date` | `EMPLOYEE_INACTIVE` `EMPLOYEE_LINK_REQUIRED` `FORBIDDEN` `INVALID_EMPLOYEE` `INVALID_REQUEST` `INVALID_REST_DATE` `REST_REQUEST_CONFLICT` `SELF_APPROVAL_FORBIDDEN` `SUPERVISOR_IDENTITY_REQUIRED` |
+| GET | `/leave/mine` | `listWeeklyRest` (weekly-rest.ts) | `leave.read` + reachable mid password change | `from` `to` | `FORBIDDEN` `INVALID_DATE_RANGE` |
+| GET | `/leave/team` | `listWeeklyRest` (weekly-rest.ts) | `leave.read` + reachable mid password change | `from` `to` | `FORBIDDEN` `INVALID_DATE_RANGE` |
+| POST | `/leave/weekly-rest/review` | `decideWeeklyRest` (weekly-rest.ts) | `ops_manager` + `leave.decide` + reachable mid password change | `decision` `reason` `request_id` | `CONCURRENT_DECISION` `FORBIDDEN` `INVALID_REQUEST` `INVALID_STATE` `NOT_FOUND` `REST_DATE_PASSED` `SELF_APPROVAL_FORBIDDEN` `WEEKLY_REST_ALREADY_APPROVED` `WEEKLY_REST_DECISION_CONFLICT` |
+| GET | `/admin/employee-weekly-rest` | `listEmployeeWeeklyRest` (weekly-rest-schedule.ts) | `ops_manager` + reachable mid password change | `employee_id` | `EMPLOYEE_NOT_FOUND` `FORBIDDEN` `INVALID_EMPLOYEE` |
+| POST | `/admin/employee-weekly-rest` | `setEmployeeWeeklyRest` (weekly-rest-schedule.ts) | `ops_manager` + reachable mid password change | `day_of_week` `effective_from` `employee_id` `idempotency_key` | `ACTIVE_EMPLOYEE_WITH_HIRE_DATE_REQUIRED` `EFFECTIVE_DATE_BEFORE_HIRE` `EMPLOYEE_NOT_FOUND` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `PAST_SCHEDULE_CHANGE_FORBIDDEN` `REQUEST_IN_PROGRESS` `SAME_WEEKLY_REST_DAY` `SCHEDULE_MUST_BE_CHRONOLOGICAL` `SCHEDULE_WOULD_REWRITE_ATTENDANCE_OR_REST` `SCHEDULE_WOULD_REWRITE_PAYROLL_SNAPSHOT` `WEEKLY_REST_SCHEDULE_CONFLICT` |
+| POST | `/admin/employee-weekly-rest/delete` | `deleteEmployeeWeeklyRest` (weekly-rest-schedule.ts) | `ops_manager` + reachable mid password change | `idempotency_key` `schedule_id` | `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `REQUEST_IN_PROGRESS` `WEEKLY_REST_SCHEDULE_CONFLICT` `WEEKLY_REST_SCHEDULE_HAS_RECORDED_REST_DAY` `WEEKLY_REST_SCHEDULE_NOT_FIRST_OR_FUTURE` `WEEKLY_REST_SCHEDULE_NOT_FOUND` `WEEKLY_REST_SCHEDULE_REFERENCED_BY_PAYROLL_SNAPSHOT` |
+| POST | `/rest-days/{id}/cancel` | `cancelWeeklyRestDay` (rest-days.ts) | `ops_manager` + reachable mid password change | `reason` | `ALREADY_CANCELLED` `CONCURRENT_CANCELLATION` `FORBIDDEN` `INVALID_BODY` `INVALID_SCHEDULE` `MONTH_CALCULATED_OR_CLOSED` `REASON_REQUIRED` `SCHEDULE_NOT_FOUND` |
+| POST | `/rest-days/{id}/restore` | `restoreWeeklyRestDay` (rest-days.ts) | `ops_manager` + reachable mid password change | `reason` | `CONCURRENT_RESTORE` `FORBIDDEN` `INVALID_BODY` `INVALID_SCHEDULE` `MONTH_CALCULATED_OR_CLOSED` `NOT_CANCELLED` `REASON_REQUIRED` `SCHEDULE_NOT_FOUND` |
+| POST | `/admin/employee-salaries` | `createSalaryHistory` (salary-history.ts) | `ops_manager` + reachable mid password change | `effective_from` `employee_id` `idempotency_key` `monthly_salary_piasters` | `ACTIVE_EMPLOYEE_NOT_FOUND` `EMPLOYEE_HIRE_DATE_REQUIRED` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `REQUEST_IN_PROGRESS` `SALARY_EFFECTIVE_BEFORE_HIRE_DATE` `SALARY_EFFECTIVE_DATE_IN_PAST` `SALARY_EFFECTIVE_DATE_NOT_MONOTONIC` `SALARY_HISTORY_CREATE_CONFLICT` |
+| GET | `/admin/payroll-periods` | `listPayrollPeriods` (payroll.ts) | `ops_manager`/`gm`/`deputy_accounts` with `payroll.read` + reachable mid password change | `limit` `month` `status` | `FORBIDDEN` `INVALID_FILTER` |
+| POST | `/admin/payroll-periods` | `createPayrollPeriod` (payroll.ts) | `ops_manager` + `payroll.calculate` + reachable mid password change | `idempotency_key` `month_key` | `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `PAYROLL_PERIOD_CREATE_CONFLICT` `REQUEST_IN_PROGRESS` |
+| POST | `/admin/payroll-periods/roster` | `freezePayrollRoster` (payroll-roster.ts) | `ops_manager` + `payroll.calculate` + reachable mid password change | `idempotency_key` `period_id` | `EMPLOYEE_SERVICE_DATES_REQUIRED` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `PAYROLL_PERIOD_CLOSED` `PAYROLL_PERIOD_NOT_FOUND` `PAYROLL_ROSTER_ALREADY_FROZEN` `PAYROLL_ROSTER_FREEZE_CONFLICT` `REQUEST_IN_PROGRESS` |
+| GET | `/admin/payroll-periods/roster` | `listPayrollRoster` (payroll-roster.ts) | `ops_manager`/`gm`/`deputy_accounts` with `payroll.read` + reachable mid password change | `after_employee_id` `limit` `period_id` | `FORBIDDEN` `INVALID_FILTER` `PAYROLL_PERIOD_NOT_FOUND` |
+| POST | `/admin/payroll-periods/snapshots` | `createPayrollSnapshots` (payroll.ts) | `ops_manager` + `payroll.calculate` + reachable mid password change | `employee_ids` `idempotency_key` `period_id` | `EMPLOYEE_HIRE_DATE_REQUIRED` `EMPLOYEE_NOT_ELIGIBLE_FOR_PERIOD` `EMPLOYEE_NOT_FOUND` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `PAYROLL_EMPLOYEE_NOT_IN_FROZEN_ROSTER` `PAYROLL_PERIOD_CLOSED` `PAYROLL_PERIOD_NOT_FOUND` `PAYROLL_ROSTER_REQUIRED` `PAYROLL_SALARY_PRORATION_RULE_REQUIRED` `PAYROLL_SNAPSHOT_ALREADY_EXISTS` `PAYROLL_SNAPSHOT_CREATE_CONFLICT` `PAYROLL_WEEKLY_REST_SCHEDULE_REQUIRED` `REQUEST_IN_PROGRESS` `SALARY_HISTORY_NOT_FOUND` |
+| POST | `/admin/payroll-periods/calculate` | `createPayrollDayCalculations` (payroll.ts) | `ops_manager` + `payroll.calculate` + reachable mid password change | `employee_ids` `idempotency_key` `period_id` | `EMPLOYEE_HIRE_DATE_REQUIRED` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `PAYROLL_BASE_PAY_INVALID` `PAYROLL_CALCULATION_COMMIT_CONFLICT` `PAYROLL_CALCULATION_LOCK_CONFLICT` `PAYROLL_EMPLOYEE_NOT_IN_FROZEN_ROSTER` `PAYROLL_PERIOD_CLOSED` `PAYROLL_PERIOD_NOT_FOUND` `PAYROLL_ROSTER_REQUIRED` `PAYROLL_SALARY_SNAPSHOT_INVALID` `PAYROLL_SHIFT_SNAPSHOT_PROVENANCE_REQUIRED` `PAYROLL_SNAPSHOT_REQUIRED` `PAYROLL_TIMEZONE_CHANGE_UNSUPPORTED` `PAYROLL_TIMEZONE_SNAPSHOT_REQUIRED` `REQUEST_IN_PROGRESS` |
+| GET | `/admin/payroll-periods/final-pay` | `listPayrollFinalPaySnapshots` (payroll-approval.ts) | `ops_manager`/`gm`/`deputy_accounts` with `payroll.read` + reachable mid password change | `after_employee_id` `limit` `period_id` | `FORBIDDEN` `INVALID_FILTER` `PAYROLL_FINAL_PAY_SOURCE_INVALID` `PAYROLL_PERIOD_NOT_FOUND` |
+| POST | `/admin/payroll-periods/final-pay` | `createPayrollFinalPaySnapshots` (payroll.ts) | `ops_manager` + `payroll.calculate` + reachable mid password change | `employee_ids` `idempotency_key` `period_id` | `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `PAYROLL_CALCULATION_SOURCE_SNAPSHOT_INVALID` `PAYROLL_DAY_CALCULATIONS_INCOMPLETE` `PAYROLL_DEDUCTIONS_NOT_FINAL` `PAYROLL_EMPLOYEE_NOT_IN_FROZEN_ROSTER` `PAYROLL_FINAL_PAY_ALREADY_EXISTS` `PAYROLL_FINAL_PAY_COMMIT_CONFLICT` `PAYROLL_FINAL_PAY_MONEY_RANGE` `PAYROLL_FINAL_PAY_SOURCE_INVALID` `PAYROLL_LATENESS_RESERVATIONS_INCOMPLETE` `PAYROLL_LATENESS_RESERVATION_INVALID` `PAYROLL_PERIOD_CLOSED` `PAYROLL_PERIOD_NOT_FOUND` `PAYROLL_ROSTER_REQUIRED` `REQUEST_IN_PROGRESS` `SELF_APPROVAL_FORBIDDEN` |
+| POST | `/admin/payroll-periods/approve` | `approvePayrollPeriod` (payroll-approval.ts) | `deputy_accounts`/`ops_manager` with `payroll.approve` + reachable mid password change | `idempotency_key` `period_id` | `DEPUTY_APPROVAL_REQUIRED` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_FILTER` `INVALID_REQUEST` `PAYROLL_APPROVAL_BLOCKED` `PAYROLL_APPROVAL_COMMIT_CONFLICT` `PAYROLL_CALCULATION_SOURCE_SNAPSHOT_INVALID` `PAYROLL_FINAL_PAY_SNAPSHOTS_INCOMPLETE` `PAYROLL_FINAL_PAY_SOURCE_INVALID` `PAYROLL_LATENESS_AMOUNT_INVALID` `PAYROLL_NOT_READY_FOR_APPROVAL` `PAYROLL_PERIOD_ALREADY_APPROVED` `PAYROLL_PERIOD_CLOSED` `PAYROLL_PERIOD_NOT_FOUND` `PAYROLL_RECONCILIATION_UNAVAILABLE` `PAYROLL_SELF_APPROVAL_FORBIDDEN` `REQUEST_IN_PROGRESS` |
+| POST | `/admin/payroll-periods/close` | `closePayrollPeriod` (payroll-close.ts) | `ops_manager` + `payroll.close` + reachable mid password change | `idempotency_key` `period_id` | `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `PAYROLL_DEPUTY_APPROVAL_REQUIRED` `PAYROLL_PERIOD_ALREADY_CLOSED` `PAYROLL_PERIOD_CLOSE_BLOCKED` `PAYROLL_PERIOD_CLOSE_CONFLICT` `PAYROLL_PERIOD_NOT_FOUND` `REQUEST_IN_PROGRESS` |
+| GET | `/admin/payroll-periods/calculations` | `listPayrollDayCalculations` (payroll.ts) | `ops_manager`/`gm`/`deputy_accounts` with `payroll.read` + reachable mid password change | `after_employee_id` `limit` `period_id` | `FORBIDDEN` `INVALID_FILTER` `PAYROLL_PERIOD_NOT_FOUND` |
+| GET | `/admin/payroll-periods/reconciliation` | `getPayrollReconciliation` (payroll.ts) | `ops_manager`/`gm`/`deputy_accounts` with `payroll.read` + reachable mid password change | `period_id` | `FORBIDDEN` `INVALID_FILTER` `PAYROLL_CALCULATION_SOURCE_SNAPSHOT_INVALID` `PAYROLL_LATENESS_AMOUNT_INVALID` `PAYROLL_PERIOD_NOT_FOUND` |
+| GET | `/finance/deductions` | `listDeductions` (expenses.ts) | `employee` with `self.payroll.read` or `general_supervisor` with `expenses.review` or `general_supervisor` with `penalties.create` or `ops_manager`/`gm`/`deputy_accounts` with `expenses.read` or `ops_manager`/`gm`/`deputy_accounts` with `penalties.read` (the handler's own check) + reachable mid password change | `category` `limit` `month` `status` | `FORBIDDEN` `INVALID_FILTER` |
+| POST | `/finance/extra-shifts` | `createExtraShiftRequest` (extra-shifts.ts) | `employee` or `general_supervisor` + `extra_shifts.confirm` + reachable mid password change | `application_date` `catalog_id` `employee_id` `idempotency_key` | `EXTRA_SHIFT_EMPLOYEE_OR_PERIOD_NOT_ELIGIBLE` `EXTRA_SHIFT_REQUEST_CONFLICT` `EXTRA_SHIFT_REQUEST_CONFLICT_OR_DUPLICATE` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `REQUEST_IN_PROGRESS` |
+| POST | `/finance/extra-shifts/confirm` | `confirmExtraShiftRequest` (extra-shifts.ts) | `general_supervisor` + `extra_shifts.confirm` + reachable mid password change | `decision` `reason` `request_id` | `EXTRA_SHIFT_CONFIRMATION_REJECTED` `EXTRA_SHIFT_NOT_FOUND_OR_NOT_IN_SCOPE_OR_ALREADY_DECIDED` `FORBIDDEN` `INVALID_REQUEST` |
+| POST | `/finance/extra-shifts/decision` | `decideExtraShiftRequest` (extra-shifts.ts) | `ops_manager` + `extra_shifts.manage` + reachable mid password change | `decision` `reason` `request_id` | `CONCURRENT_DECISION_OR_SELF_APPROVAL` `EXTRA_SHIFT_DECISION_REJECTED` `EXTRA_SHIFT_PRICE_NOT_CONFIGURED` `FORBIDDEN` `INVALID_REQUEST` `INVALID_STATE` `NOT_FOUND` `SELF_APPROVAL_FORBIDDEN` |
+| GET | `/finance/extra-shifts` | `listExtraShiftRequests` (extra-shifts.ts) | `extra_shifts.read` + reachable mid password change | `limit` `month` `status` | `FORBIDDEN` `INVALID_FILTER` |
+| GET | `/finance/extra-shifts/catalog` | `listExtraShiftCatalog` (extra-shifts.ts) | `extra_shifts.read` + reachable mid password change | `on_date` | `FORBIDDEN` `INVALID_DATE` |
+| POST | `/admin/extra-shifts/catalog` | `createExtraShiftCatalog` (extra-shifts.ts) | `ops_manager` + `extra_shifts.manage` + reachable mid password change | `code` `effective_from` `idempotency_key` `label` `price_piasters` | `EXTRA_SHIFT_CATALOG_CONFLICT` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `REQUEST_IN_PROGRESS` |
+| POST | `/admin/extra-shifts/prices` | `addExtraShiftPrice` (extra-shifts.ts) | `ops_manager` + `extra_shifts.manage` + reachable mid password change | `catalog_id` `effective_from` `idempotency_key` `price_piasters` | `EXTRA_SHIFT_PRICE_CONFLICT` `EXTRA_SHIFT_PRICE_CONFLICT_OR_CHRONOLOGY_INVALID` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `REQUEST_IN_PROGRESS` |
+| POST | `/admin/bonuses` | `createBonusAward` (extra-shifts.ts) | `ops_manager` + `bonuses.manage` + reachable mid password change | `amount_piasters` `employee_id` `idempotency_key` `month_key` `reason` | `BONUS_AWARD_CONFLICT` `BONUS_EMPLOYEE_OR_OPEN_PAYROLL_SNAPSHOT_REQUIRED` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `REQUEST_IN_PROGRESS` `SELF_APPROVAL_FORBIDDEN` |
+| GET | `/finance/bonuses` | `listBonusAwards` (extra-shifts.ts) | `bonuses.read` + reachable mid password change | `limit` `month` | `FORBIDDEN` `INVALID_FILTER` |
+| POST | `/finance/expenses` | `createExpense` (expenses.ts) | `employee` + `requests.add` + reachable mid password change | `amount_piasters` `description` `idempotency_key` | `EXPENSE_CREATE_CONFLICT` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `OPEN_PAYROLL_SNAPSHOT_NOT_FOUND` `REQUEST_IN_PROGRESS` |
+| POST | `/admin/expenses` | `createAdminExpense` (expenses.ts) | `ops_manager` + `expenses.admin` + reachable mid password change | `amount_piasters` `description` `employee_id` `idempotency_key` | `ADMIN_EXPENSE_CREATE_CONFLICT` `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `OPEN_PAYROLL_SNAPSHOT_NOT_FOUND` `REQUEST_IN_PROGRESS` `SELF_APPROVAL_FORBIDDEN` |
+| POST | `/finance/deductions/decision` | `decideDeduction` (expenses.ts) | `expenses.review` + reachable mid password change | `decision` `deduction_id` `reason` | `CONCURRENT_DECISION` `DECISION_REJECTED` `FORBIDDEN` `INVALID_REQUEST` `INVALID_STATE` `NOT_FOUND` `SELF_APPROVAL_FORBIDDEN` `SUPERVISOR_IDENTITY_REQUIRED` `SUPERVISOR_REVIEW_REQUIRED` |
+| GET | `/finance/penalties` | `listPenalties` (penalties.ts) | `general_supervisor` with `penalties.create` or `ops_manager`/`gm`/`deputy_accounts` with `penalties.read` (the handler's own check) + reachable mid password change | `limit` `month` `status` | `FORBIDDEN` `INVALID_FILTER` |
+| GET | `/finance/penalty-rules` | `listPenaltyRules` (penalties.ts) | `general_supervisor` with `penalties.create` or `ops_manager`/`gm`/`deputy_accounts` with `penalties.read` (the handler's own check) + reachable mid password change | `on_date` | `FORBIDDEN` `INVALID_DATE` |
+| POST | `/admin/penalty-rules` | `createPenaltyRule` (penalties.ts) | `ops_manager` + `penalties.manage` + reachable mid password change | `amount_piasters` `effective_from` `effective_to` `idempotency_key` `label` `rule_code` | `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `PENALTY_RULE_CREATE_CONFLICT` `REQUEST_IN_PROGRESS` |
+| POST | `/finance/penalties` | `createPenalty` (penalties.ts) | `general_supervisor` + `penalties.create` + reachable mid password change | `employee_id` `idempotency_key` `incident_date` `reason` `rule_id` | `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `PENALTY_CREATE_CONFLICT` `PENALTY_NOT_ELIGIBLE_OR_PAYROLL_SNAPSHOT_MISSING` `REQUEST_IN_PROGRESS` `SELF_APPROVAL_FORBIDDEN` `SUPERVISOR_IDENTITY_REQUIRED` |
+| POST | `/finance/penalties/decision` | `decidePenalty` (penalties.ts) | `ops_manager` + `penalties.decide` + reachable mid password change | `decision` `deduction_id` `reason` | `CONCURRENT_DECISION` `DECISION_REJECTED` `FORBIDDEN` `INVALID_REQUEST` `INVALID_STATE` `NOT_FOUND` `SELF_APPROVAL_FORBIDDEN` |
+| POST | `/admin/sites` | `saveSite` (organization.ts) | `sites.manage` + reachable mid password change | `code` `contract_duration_months` `contract_start_date` `is_active` `name` `site_id` | `FORBIDDEN` `INVALID_CONTRACT` `INVALID_REQUEST` `NOT_FOUND` `SITE_CONFLICT` |
+| POST | `/admin/sites/update` | `saveSite` (organization.ts) | `sites.manage` + reachable mid password change | `code` `contract_duration_months` `contract_start_date` `is_active` `name` `site_id` | `FORBIDDEN` `INVALID_CONTRACT` `INVALID_REQUEST` `NOT_FOUND` `SITE_CONFLICT` |
+| POST | `/admin/jobs` | `saveJob` (organization.ts) | `employees.manage` + reachable mid password change | `code` `is_active` `job_id` `title` | `FORBIDDEN` `INVALID_REQUEST` `JOB_CONFLICT` `NOT_FOUND` |
+| POST | `/admin/jobs/update` | `saveJob` (organization.ts) | `employees.manage` + reachable mid password change | `code` `is_active` `job_id` `title` | `FORBIDDEN` `INVALID_REQUEST` `JOB_CONFLICT` `NOT_FOUND` |
+| POST | `/admin/employees` | `saveEmployee` (organization.ts) | `employees.manage` + reachable mid password change | `employee_code` `employee_id` `employment_status` `full_name` `hired_at` `id` `job_id` `mobile` `national_id` `site_id` `supervisor_employee_id` `terminated_at` | `EMPLOYEE_CONFLICT_OR_REFERENCE` `EMPLOYEE_HIRE_DATE_IMMUTABLE` `EMPLOYEE_TERMINATION_DATE_IMMUTABLE_AFTER_PAYROLL_SNAPSHOT` `EMPLOYEE_TERMINATION_DATE_REQUIRED_OR_INVALID` `FORBIDDEN` `INACTIVE_OR_MISSING_REFERENCE` `INVALID_REQUEST` `NOT_FOUND` `SUPERVISOR_CYCLE` `USE_GENERAL_SUPERVISOR_ASSIGNMENT_ENDPOINT` |
+| POST | `/admin/employees/update` | `saveEmployee` (organization.ts) | `employees.manage` + reachable mid password change | `employee_code` `employee_id` `employment_status` `full_name` `hired_at` `id` `job_id` `mobile` `national_id` `site_id` `supervisor_employee_id` `terminated_at` | `EMPLOYEE_CONFLICT_OR_REFERENCE` `EMPLOYEE_HIRE_DATE_IMMUTABLE` `EMPLOYEE_TERMINATION_DATE_IMMUTABLE_AFTER_PAYROLL_SNAPSHOT` `EMPLOYEE_TERMINATION_DATE_REQUIRED_OR_INVALID` `FORBIDDEN` `INACTIVE_OR_MISSING_REFERENCE` `INVALID_REQUEST` `NOT_FOUND` `SUPERVISOR_CYCLE` `USE_GENERAL_SUPERVISOR_ASSIGNMENT_ENDPOINT` |
+| GET | `/finance/audit` | `listAuditEvents` (audit.ts) | any signed-in session + reachable mid password change | `action` `before_created_at` `before_id` `from` `limit` `target_id` `target_type` `to` | `FORBIDDEN` `INVALID_FILTER` |
+| GET | `/admin/permissions/catalog` | `listPermissionCatalog` (permissions.ts) | `ops_manager` only (router gate before the handler) | — | `FORBIDDEN` |
+| GET | `/admin/users/permissions` | `listUserPermissions` (permissions.ts) | `ops_manager` only (router gate before the handler) | `user_id` | `FORBIDDEN` `INVALID_USER_ID` `USER_NOT_FOUND` |
+| POST | `/admin/permissions/override` | `setUserPermissionOverride` (permissions.ts) | `ops_manager` only (router gate before the handler) | — | `FORBIDDEN` `IDEMPOTENCY_KEY_REUSED` `IDEMPOTENCY_RESULT_INVALID` `INVALID_REQUEST` `NO_REVOCATION_TO_RESTORE` `PERMISSION_OUTSIDE_ROLE_CEILING` `PERMISSION_OVERRIDE_CONFLICT` `REQUEST_IN_PROGRESS` `USER_INACTIVE` `USER_NOT_FOUND` |
+| GET | `/admin/general-supervisor-assignments` | `listGeneralSupervisorAssignments` (supervisor-assignments.ts) | `ops_manager` only (router gate before the handler) | — | `FORBIDDEN` |
+| POST | `/admin/general-supervisor-assignments` | `mutateGeneralSupervisorAssignment` (supervisor-assignments.ts) | `ops_manager` only (router gate before the handler) | `action` `employee_id` `supervisor_user_id` | `ACTIVE_ASSIGNMENT_NOT_FOUND` `ASSIGNMENT_ALREADY_ACTIVE` `ASSIGNMENT_ALREADY_RECORDED` `ASSIGNMENT_FAILED` `ASSIGNMENT_PRESERVE_CONFLICT` `ASSIGNMENT_PRESERVE_FAILED` `ASSIGNMENT_RESTORE_FAILED` `CONCURRENT_ASSIGNMENT_CHANGE` `EMPLOYEE_MUST_BE_ACTIVE_TO_RESTORE` `EMPLOYEE_NOT_SUSPENDED` `FORBIDDEN` `IDENTITY_MAPPING_FAILED` `INVALID_REQUEST` `INVALID_SUPERVISOR_OR_EMPLOYEE` `INVALID_SUPERVISOR_OR_IDENTITY_EMPLOYEE` `SELF_ASSIGNMENT_FORBIDDEN` `SUPERVISOR_IDENTITY_REQUIRED` |
+| GET | `/admin/users` | `listUsers` (users.ts) | `ops_manager` only (router gate before the handler) | — | `FORBIDDEN` |
+| POST | `/admin/users` | `createUser` (users.ts) | `ops_manager` only (router gate before the handler) | — | `CREATE_FAILED` `FORBIDDEN` `INVALID_REQUEST` `USER_CONFLICT` |
+| POST | `/admin/users/update` | `updateUser` (users.ts) | `ops_manager` only (router gate before the handler) | — | `CONCURRENT_UPDATE` `FORBIDDEN` `GENERAL_SUPERVISOR_MUST_NOT_HAVE_EMPLOYEE_LINK` `GS_HAS_ACTIVE_ASSIGNMENTS` `INVALID_REQUEST` `NOT_FOUND` |
+| GET | `/admin/devices` | `listDevices` (identity.ts) | `ops_manager` only (router gate before the handler) | — | `FORBIDDEN` |
+| POST | `/admin/devices/decision` | `decideDevice` (identity.ts) | `ops_manager` only (router gate before the handler) | — | `CONCURRENT_UPDATE` `FORBIDDEN` `INVALID_REQUEST` `INVALID_STATE` `NOT_FOUND` `SELF_APPROVAL_FORBIDDEN` |
 
-## Errors the Group A-D slices add
+## Notes
 
-These are the codes each route actually returns, checked against the handlers. The database can
-refuse a write after the handler has decided to allow it; when it does, the route answers
-`500 INTERNAL_ERROR` with a request id and the reason is in the Worker log, not in the response.
+The table above is generated from the code. This page is the part a table cannot carry: what a code
+means when two routes use the same word for different things, and which refusals are a database
+guard rather than a handler decision.
+
+### The `Refuses` column is a superset
+
+It lists every code the handler and the helpers it calls can answer, so a route can show a code its
+own path never produces. It never omits one: if a code is missing from a row, that route cannot
+return it.
+
+### The two gates the router applies before any handler
+
+- `src/index.ts:82`: once a session exists and the password change is still pending, every route
+  below that line answers `403 PASSWORD_CHANGE_REQUIRED`. The rows marked "reachable mid password
+  change" sit above it, which is why changing the password and reading `/auth/me` work while the
+  rest of the server is closed.
+- `src/index.ts:145`: every route below that line answers `403 FORBIDDEN` to anyone who is not
+  `ops_manager`, before the handler's own guard is even reached.
+
+### What each route refuses, in prose
+
+The database can refuse a write after the handler has decided to allow it; when it does, the route
+answers `500 INTERNAL_ERROR` with a request id and the reason is in the Worker log, not in the
+response.
 
 - `403 FORBIDDEN` when the role or the permission does not cover the route.
 - `POST /admin/locks/unlock`: `404 LOCK_NOT_FOUND`, `409 LOCK_ACTIVE` (lease still running),
@@ -131,8 +164,11 @@ refuse a write after the handler has decided to allow it; when it does, the rout
   `409 ALREADY_CANCELLED`, `409 NOT_CANCELLED`, `409 CONCURRENT_CANCELLATION`,
   `409 CONCURRENT_RESTORE`, `409 MONTH_CALCULATED_OR_CLOSED`, `400 REASON_REQUIRED`,
   `400 INVALID_SCHEDULE`, `400 INVALID_BODY`.
-- `GET /me/payslip/{month}` and `GET /me/money`: `403 NOT_AN_EMPLOYEE` for a user with no employee
-  record, `403 FORBIDDEN` when the request names another employee, `400 INVALID_MONTH`.
+- `GET /me/payslip/{month}`: `403 NOT_AN_EMPLOYEE` for a user with no employee record,
+  `403 FORBIDDEN` when the request names another employee, `400 INVALID_MONTH` for a month that is
+  not `YYYY-MM`.
+- `GET /me/money`: `403 NOT_AN_EMPLOYEE` only. It takes no parameters and always reports the
+  current Cairo month, so there is no month to get wrong and no employee to name.
 - `POST /push/register` and `/unregister`: `400 INVALID_BODY`, `400 INVALID_REGISTRATION`,
   `404 DEVICE_NOT_FOUND`, `403 FORBIDDEN` for another user's device, `409 REGISTRATION_CONFLICT`.
 - `/me/photo` and `POST /admin/employees/{id}/photo`: `415 UNSUPPORTED_IMAGE_TYPE` (the bytes are
