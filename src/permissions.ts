@@ -56,7 +56,7 @@ export async function setUserPermissionOverride(req:Request,env:Env,actor:Sessio
  const current=await env.DB.prepare("SELECT permission_key,effect,reason,changed_by,created_at FROM user_permission_overrides WHERE user_id=?").bind(userId).all<OverrideRow>();
  const requestHash=await sha256(JSON.stringify({user_id:userId,permission_key:permissionKey,effect,reason}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
- const nextOverrides=(current.results||[]).filter(x=>x.permission_key!==permissionKey).concat([{permission_key:permissionKey,effect:effect as string,reason,changed_by:actor.userId,created_at:now()}]);
+ const nextOverrides=(current.results||[]).filter(x=>x.permission_key!==permissionKey).concat([{permission_key:permissionKey,effect:effect as string,reason,changed_by:actor.userId,created_at:now(),request_id:null}]);
  const requestId=uuid(),at=now();
  const response={ok:true,user_id:userId,role:target.role,permission_key:permissionKey,effect,request_id:requestId,
   effective:effectivePermissions(target.role,nextOverrides).includes(permissionKey),
