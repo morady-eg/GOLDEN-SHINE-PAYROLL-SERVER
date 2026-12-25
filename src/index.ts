@@ -1,4 +1,5 @@
 import { login, logout, requireSession, changePassword, listDevices, decideDevice, type Env } from "./identity";
+import { withCors, preflightResponse } from "./cors";
 import { loadPermissions, PERMISSIONS } from "./authorization";
 import { listUsers, createUser, updateUser } from "./users";
 import { listEmployees } from "./employees";
@@ -15,6 +16,10 @@ import { freezePayrollRoster, listPayrollRoster } from "./payroll-roster";
 import { createExtraShiftRequest, confirmExtraShiftRequest, decideExtraShiftRequest, createExtraShiftCatalog, addExtraShiftPrice, createBonusAward, listExtraShiftRequests, listBonusAwards, listExtraShiftCatalog } from "./extra-shifts";
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 export default {async fetch(request:Request,env:Env):Promise<Response>{
+ const requestId=crypto.randomUUID();
+ const preflight=preflightResponse(request,env);
+ if(preflight)return preflight;
+ const response=await (async()=>{
  const url=new URL(request.url);
  try{
   if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"golden-shine-payroll"});
@@ -90,5 +95,11 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="GET"&&url.pathname==="/admin/devices")return await listDevices(env);
   if(request.method==="POST"&&url.pathname==="/admin/devices/decision")return await decideDevice(request,env,session);
   return json({error:"NOT_FOUND"},404);
- }catch{return json({error:"INTERNAL_ERROR"},500);}
+ }catch(error){
+  const detail=error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error);
+  console.error(JSON.stringify({event:"worker.unhandled_exception",request_id:requestId,method:request.method,path:new URL(request.url).pathname,cf_ray:request.headers.get("CF-Ray"),error:detail}));
+  return json({error:"INTERNAL_ERROR",request_id:requestId},500);
+ }
+ })();
+ return withCors(response,request,env);
 }};
