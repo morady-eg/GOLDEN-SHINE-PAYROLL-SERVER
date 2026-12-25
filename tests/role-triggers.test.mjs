@@ -13,3 +13,10 @@ test("docs/role-triggers.md matches the migrations", async () => {
   const doc = await readFile(new URL("../docs/role-triggers.md", import.meta.url), "utf8");
   assert.equal(doc, stdout, "the file is stale: run `node scripts/role-triggers.mjs > docs/role-triggers.md`");
 });
+
+test("every role trigger in the list is classified", async () => {
+  const { stdout } = await run("node", ["scripts/role-triggers.mjs"], { cwd: new URL("..", import.meta.url).pathname });
+  const unclassified = stdout.match(/مش مصنّف: \*\*(\d+)\*\*(.*)/);
+  assert.ok(unclassified, "the map prints the unclassified count");
+  assert.equal(Number(unclassified[1]), 0, "a trigger with no verdict is a decision nobody made:" + (unclassified[2] || ""));
+});

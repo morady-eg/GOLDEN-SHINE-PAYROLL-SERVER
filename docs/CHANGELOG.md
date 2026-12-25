@@ -360,3 +360,16 @@ the catalog that a trigger refuses is exactly the false promise this review keep
   An account whose username is itself a mobile number (the live ops account, `01027455149`) used to be
   sent down the mobile lookup only, so its password was checked against a different employee row and
   never matched. Either route alone now signs in, and the refusal stays the same single answer.
+
+## Part five — the extra-shift bypass, and what the transition guard actually refuses (migration `0081`)
+
+The suspicion that `trg_extra_shift_request_transition_guard` (0041) refused the ordinary
+`pending_gs -> pending_ops` hand-off was wrong, and the proof is in the new test: that transition works.
+The failures came from my own fixture — a missing weekly-rest schedule row first, then a reset that
+tried to move a decided request back to `pending_gs`, which the guards refuse on purpose (a decided
+request is neither revertible nor deletable).
+
+With that settled, migration `0081` adds one transition and nothing else: with `final.extra_shifts` and
+the extra_shifts switch open, the supervisor's confirm goes straight to `approved` with the current
+catalogue price attached, the decider recorded as the supervisor himself, and the same assignment scope.
+Every existing branch is copied unchanged.

@@ -21,7 +21,7 @@ async function perms(env:Env,actor:Session){return loadPermissions(env,actor);}
 
 // The final-approval rule, in one place: a key alone is not enough, the switch for that kind has to
 // be on as well, so ops can close the bypass again without editing anybody's permissions.
-export const FINAL_KINDS=["worktime","site_move","leave","attendance"] as const;
+export const FINAL_KINDS=["worktime","site_move","leave","attendance","extra_shifts"] as const;
 export type FinalKind=typeof FINAL_KINDS[number];
 async function hasFinalKey(env:Env,actor:Session,kind:FinalKind){
  // Written out per kind, not built from the kind name: the key that guards a decision has to be
@@ -31,6 +31,7 @@ async function hasFinalKey(env:Env,actor:Session,kind:FinalKind){
  if(kind==="site_move")return held.includes("final.site_move");
  if(kind==="leave")return held.includes("final.leave");
  if(kind==="attendance")return held.includes("final.attendance");
+ if(kind==="extra_shifts")return held.includes("final.extra_shifts");
  return false;
 }
 export async function finalApprovalAllowed(env:Env,actor:Session,kind:FinalKind){
