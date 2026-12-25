@@ -136,7 +136,8 @@ INSERT INTO payroll_period_employees(
 ) VALUES('pe1','p1','emp',10000,'{\"month_key\":\"2026-01\",\"salary_history_id\":\"salary-1\",\"monthly_salary_piasters\":10000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-1','ops','snapshot-pe1-0001');
 INSERT INTO payroll_periods(id,month_key,created_by_user_id,request_id) VALUES('p-cap','2026-04','ops','period-create-cap-0001');
 INSERT INTO payroll_period_employees(id,payroll_period_id,employee_id,base_salary_piasters,salary_snapshot_json,salary_source_version,created_by_user_id,request_id) VALUES('pe-cap','p-cap','cap_emp',10000,'{\"month_key\":\"2026-04\",\"salary_history_id\":\"salary-cap\",\"monthly_salary_piasters\":10000,\"calculation_version\":\"salary-snapshot-v1\",\"proration\":\"none\"}','salary-cap','ops','snapshot-cap-0001');
-"# Permission overrides remain within role ceilings, cannot self-edit, and are audited by D1.
+"
+# Permission overrides remain within role ceilings, cannot self-edit, and are audited by D1.
 sql "INSERT INTO user_permission_overrides(user_id,permission_key,effect,changed_by,reason,request_id) VALUES('deputy_user','employees.read','revoke','ops','Temporary restriction','permission-override-create-0001');"
 expect_fail "PERMISSION_OVERRIDE_ACTOR_OR_TARGET_INVALID" "INSERT INTO user_permission_overrides(user_id,permission_key,effect,changed_by,reason,request_id) VALUES('ops','payroll.approve','revoke','ops','Self restriction','permission-override-self-0001');"
 expect_fail "PERMISSION_OVERRIDE_ACTOR_OR_TARGET_INVALID" "INSERT INTO user_permission_overrides(user_id,permission_key,effect,changed_by,reason,request_id) VALUES('deputy_user','employees.read','revoke','deputy_user','Non Ops actor','permission-override-nonops-0001');"
