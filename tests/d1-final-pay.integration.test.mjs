@@ -87,13 +87,16 @@ before(async()=>{
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc2,period,pe2,employee2,hash2,calcJson2).run();
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',2000,?,2880,NULL)").bind(late,period,pe,employee,calc,hash).run();
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?,0,NULL)").bind(late2,period,pe2,employee2,calc2,hash2).run();
- await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,3000,'applied',?,'2026-12-20T10:00:00.000Z')")
+ // Disable the request-time aggregate cap only in this isolated fixture to exercise the independent final-pay allocation ceiling.
+ await db.prepare("DROP TRIGGER trg_deduction_cap_insert").run();
+ await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,4000,'applied',?,'2026-12-20T10:00:00.000Z')")
   .bind("penalty-final-0001",period,pe,employee,"penalty","penalty","penalty-source-1",ops.userId).run();
- await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,3000,'applied',?,'2026-12-20T11:00:00.000Z')")
+ await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,7000,'applied',?,'2026-12-20T11:00:00.000Z')")
   .bind("expense-final-0001",period,pe,employee,"expense","expense","expense-source-1",ops.userId).run();
  await db.prepare("INSERT INTO payroll_earnings VALUES(?,?,?,?,?,?,500)")
   .bind("bonus-final-0001",period,pe,employee,"bonus","bonus-source-1").run();
  await applyMigration("migrations/0043_payroll_deputy_approval.sql");
+ await applyMigration("migrations/0044_base_salary_deduction_cap.sql");
 });
 after(async()=>{await mf.dispose();});
 
@@ -115,12 +118,12 @@ test("actual final-pay endpoint reconciles and persists the complete snapshot on
  const winnerIndex=attempts.findIndex(x=>x.status===201);
  const first=attempts[winnerIndex],winnerKey=winnerIndex===0?"final-pay-d1-key-0001":"final-pay-d1-key-0002";
  const s=first.body.snapshots[0];
- assert.deepEqual([s.gross_entitlement_piasters,s.deductions_withheld_piasters,s.deductions_uncollected_piasters,s.net_pay_piasters],[10500,8000,0,2500]);
+ assert.deepEqual([s.gross_entitlement_piasters,s.deductions_withheld_piasters,s.deductions_uncollected_piasters,s.net_pay_piasters],[10500,10000,3000,500]);
  const row=await db.prepare("SELECT * FROM payroll_final_pay_snapshots WHERE id=?").bind(s.id).first();
- assert.deepEqual([row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters],[10000,500,10500,8000,8000,0,2500]);
+ assert.deepEqual([row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters],[10000,500,10500,13000,10000,3000,500]);
  assert.match(row.source_hash,/^[0-9a-f]{64}$/);
  const calc=JSON.parse(row.calculation_json);
- assert.deepEqual(calc.source_snapshot.deductions.map(x=>[x.category,x.deducted_piasters,x.uncollected_piasters]),[["penalty","3000","0"],["lateness","2000","0"],["expense","3000","0"]]);
+ assert.deepEqual(calc.source_snapshot.deductions.map(x=>[x.category,x.deducted_piasters,x.uncollected_piasters]),[["penalty","4000","0"],["lateness","2000","0"],["expense","4000","3000"]]);
  const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.final_pay.created' AND target_id=?").bind(s.id).first();
  assert.equal(audit.n,1);
  const replay=await result(await createPayrollFinalPaySnapshots(req(winnerKey),env,ops));
@@ -146,7 +149,7 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  await assert.rejects(()=>db.prepare(`INSERT INTO payroll_period_approvals(
   id,payroll_period_id,approved_by_user_id,snapshot_hash,employee_count,gross_total_piasters,
   deductions_withheld_total_piasters,deductions_uncollected_total_piasters,net_total_piasters,reconciliation_json,request_id
- ) VALUES('ops-self-approval',? ,? ,?,2,'20500','8000','0','12500',?,'ops-self-approval-db-0001')`)
+ ) VALUES('ops-self-approval',? ,? ,?,2,'20500','10000','3000','10500',?,'ops-self-approval-db-0001')`)
   .bind(period,ops.userId,"a".repeat(64),JSON.stringify({final_net_pay_ready:true,final_net_pay_blockers:[]})).run(),
   /PAYROLL_DEPUTY_APPROVAL_PREREQUISITES_INVALID/);
  const approvalAttempts=await Promise.all([
@@ -159,9 +162,9 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  assert.equal(approval.body.approved,true);
  assert.equal(approval.body.employee_count,2);
  assert.equal(approval.body.gross_total_piasters,"20500");
- assert.equal(approval.body.deductions_withheld_total_piasters,"8000");
- assert.equal(approval.body.deductions_uncollected_total_piasters,"0");
- assert.equal(approval.body.net_total_piasters,"12500");
+ assert.equal(approval.body.deductions_withheld_total_piasters,"10000");
+ assert.equal(approval.body.deductions_uncollected_total_piasters,"3000");
+ assert.equal(approval.body.net_total_piasters,"10500");
  const approvalCount=await db.prepare("SELECT COUNT(*) AS n FROM payroll_period_approvals WHERE payroll_period_id=?").bind(period).first();
  assert.equal(approvalCount.n,1);
  const approvalAudit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.period.approved' AND target_type='payroll_period_approvals'").first();
