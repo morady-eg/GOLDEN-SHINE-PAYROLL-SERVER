@@ -153,6 +153,7 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  assert.equal(approval.body.net_total_piasters,"10000");
  const savedApproval=await db.prepare("SELECT id,snapshot_hash FROM payroll_period_approvals WHERE payroll_period_id=?").bind(period).first();
  assert.match(savedApproval.snapshot_hash,/^[0-9a-f]{64}$/);
+ await assert.rejects(()=>db.prepare("UPDATE payroll_periods SET month_key='2026-12' WHERE id=?").bind(period).run(),/PAYROLL_APPROVAL_FREEZES_PERIOD/);
  await assert.rejects(()=>db.prepare("UPDATE payroll_period_approvals SET snapshot_hash='tampered' WHERE id=?").bind(savedApproval.id).run(),/PAYROLL_APPROVAL_IMMUTABLE/);
  await assert.rejects(()=>db.prepare("DELETE FROM payroll_period_approvals WHERE id=?").bind(savedApproval.id).run(),/PAYROLL_APPROVAL_IMMUTABLE/);
  const closed=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-complete-final-pay"})}),env,ops));
