@@ -345,3 +345,18 @@ open. The supervisor is still scoped to his assigned employees, and a self-appro
 The other three kinds (`final.expenses`, `final.attendance`, `final.extra_shifts`) are not in the
 catalog yet on purpose: each of their flows has its own database trigger to audit first, and a key in
 the catalog that a trigger refuses is exactly the false promise this review keeps removing.
+
+## Part five — the attendance bypass, and signing in with a mobile-shaped username (migration `0080`)
+
+- A punch under review is now reviewed by the supervisor and decided by ops: without `final.attendance`
+  his accept leaves the day `pending_review` with `review_stage='supervisor_reviewed'`, so payroll
+  counts it as nothing (not paid, not deducted, not absent) until ops decides. With the key and the
+  attendance switch open, his review is the decision. Migration `0080` adds the stage column and lets
+  the review metadata trigger accept a supervisor's review; the status vocabulary could not grow a new
+  value without rebuilding `attendance_days`, which would drop every trigger on it.
+- `docs/role-triggers.md` is generated from the migrations: every database trigger that still decides
+  by role (62 of them), so the worklist is visible instead of remembered.
+- Login tries both identifier routes in a fixed order — the username first, then the employee's mobile.
+  An account whose username is itself a mobile number (the live ops account, `01027455149`) used to be
+  sent down the mobile lookup only, so its password was checked against a different employee row and
+  never matched. Either route alone now signs in, and the refusal stays the same single answer.

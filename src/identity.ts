@@ -54,9 +54,15 @@ export async function login(request:Request,env:Env):Promise<Response>{
  const delayMs=priorFailures<=3?0:Math.min(2**(priorFailures-3),4)*1000;
  const userColumns="SELECT u.id,u.username,u.password_hash,u.password_salt,u.role,u.employee_id,u.is_active,u.token_version,u.must_change_password FROM users u";
  const usernameWhere=" WHERE u.username=? AND (u.employee_id IS NULL OR EXISTS (SELECT 1 FROM employees e WHERE e.id=u.employee_id AND e.employment_status='active'))";
- const user=byMobile
-  ? await env.DB.prepare(userColumns+" JOIN employees e ON e.id=u.employee_id WHERE e.mobile=? AND e.employment_status='active'").bind(identifier).first<User>()
-  : await env.DB.prepare(userColumns+usernameWhere).bind(username).first<User>();
+ // One account can be found two ways, and both are tried in a fixed order: the username first,
+ // then the employee's mobile. An account whose username is itself a mobile number — the live ops
+ // account is one — used to be routed to the mobile lookup only, so its password was checked
+ // against a different employee row and never matched. Either route alone is enough to sign in.
+ let user:User|null=null;
+ if(/^[a-z0-9._@-]{3,100}$/.test(identifier))
+  user=await env.DB.prepare(userColumns+usernameWhere).bind(username).first<User>();
+ if(!user&&byMobile)
+  user=await env.DB.prepare(userColumns+" JOIN employees e ON e.id=u.employee_id WHERE e.mobile=? AND e.employment_status='active'").bind(identifier).first<User>();
  if(!user){await derive(password,"MDAwMDAwMDAwMDAwMDAwMA==",100000);await delay(delayMs);await recordAttempt(env,{identifier,userId:null,deviceId:null,ip,result:"no_user"});return reply({error:"INVALID_CREDENTIALS"},401)}
  const parts=user.password_hash.split("$");if(parts.length!==3||parts[0]!=="pbkdf2-sha256")return reply({error:"AUTH_UNAVAILABLE"},503);
  const iterations=Number(parts[1]);if(!Number.isInteger(iterations)||iterations<100000||iterations>600000)return reply({error:"AUTH_UNAVAILABLE"},503);
