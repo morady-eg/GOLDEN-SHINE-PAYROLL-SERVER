@@ -109,12 +109,27 @@ routes that answer without a session; everything else answers `401 UNAUTHORIZED`
 
 ## Errors the Group A-D slices add
 
+These are the codes each route actually returns, checked against the handlers. The database can
+refuse a write after the handler has decided to allow it; when it does, the route answers
+`500 INTERNAL_ERROR` with a request id and the reason is in the Worker log, not in the response.
+
 - `403 FORBIDDEN` when the role or the permission does not cover the route.
 - `POST /admin/locks/unlock`: `404 LOCK_NOT_FOUND`, `409 LOCK_ACTIVE` (lease still running),
-  `409 LOCK_COMPLETED`, `409 LOCK_ALREADY_RELEASED`, `409 LOCK_NOT_RELEASED`.
-- `POST /attendance/{id}/edit`: `409 ATTENDANCE_REVIEWED_LOCKED` (0054 freezes a reviewed day),
+  `409 LOCK_COMPLETED`, `409 LOCK_ALREADY_RELEASED`, `409 LOCK_NOT_RELEASED`, `400 INVALID_LOCK`,
+  `400 INVALID_BODY`.
+- `POST /attendance/{id}/edit`: `404 NOT_FOUND`, `403 FORBIDDEN`, `403 SELF_APPROVAL_FORBIDDEN`,
+  `403 REVIEWED_ROW_OPS_ONLY` (a supervisor on a day that has already been reviewed),
   `409 PERIOD_NOT_OPEN`, `409 ALREADY_CALCULATED`, `409 CONCURRENT_EDIT`, `409 CLOCK_IN_REQUIRED`,
-  `400 REASON_REQUIRED`, `400 NO_CHANGE`, `400 INVALID_STATUS`, `400 INVALID_TIMESTAMP`.
+  `400 REASON_REQUIRED`, `400 NO_CHANGE`, `400 INVALID_STATUS`, `400 INVALID_TIMESTAMP`,
+  `400 INVALID_PUNCH_ORDER`.
+- `POST /rest-days/{id}/cancel` and `/restore`: `403 FORBIDDEN`, `404 SCHEDULE_NOT_FOUND`,
+  `409 ALREADY_CANCELLED`, `409 NOT_CANCELLED`, `409 CONCURRENT_CANCELLATION`,
+  `409 CONCURRENT_RESTORE`, `409 MONTH_CALCULATED_OR_CLOSED`, `400 REASON_REQUIRED`,
+  `400 INVALID_SCHEDULE`, `400 INVALID_BODY`.
 - `GET /admin/locks`: `400 INVALID_STATUS`.
 - `GET /admin/attendance/grace`: `400 INVALID_DATE`.
 - `GET /reports/attendance.pdf`: same data and the same errors as `GET /reports/attendance`.
+
+Note the two different names, because they are two different routes: the attendance edit answers
+`PERIOD_NOT_OPEN` and `ALREADY_CALCULATED`, while the rest-day routes answer
+`MONTH_CALCULATED_OR_CLOSED`. Neither is a rename of the other.
