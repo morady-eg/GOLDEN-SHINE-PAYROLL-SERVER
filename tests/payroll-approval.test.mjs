@@ -1,0 +1,90 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { approvePayrollPeriod } from "../src/payroll-approval.ts";
+
+const periodId="123e4567-e89b-42d3-a456-426614174000";
+const employeeId="223e4567-e89b-42d3-a456-426614174000";
+const hash=value=>createHash("sha256").update(value).digest("hex");
+const calculation=JSON.stringify({employee_id:employeeId,monthly_salary_piasters:10000,base_pay_piasters:10000,attendance:[]});
+const calculationHash=hash(calculation);
+const finalPay=JSON.stringify({
+ base_pay_piasters:"10000",earnings_total_piasters:"0",gross_entitlement_piasters:"10000",
+ deductions_requested_piasters:"0",deductions_withheld_piasters:"0",deductions_uncollected_piasters:"0",
+ net_pay_piasters:"10000",allocation_policy:"penalty_then_lateness_then_expense",
+ uncollected_policy:"informational_only_no_debt_no_carry_forward",
+ source_snapshot:{calculation_id:"calc-1",calculation_source_hash:calculationHash,
+  lateness_reservation_id:"late-1",lateness_source_hash:calculationHash,earnings:[],deductions:[]}
+});
+const finalPayHash=hash(finalPay);
+function makeEnv({ready=true}={}){
+ const calls=[];
+ const DB={
+  prepare(sql){return {sql,params:[],bind(...params){this.params=params;return this;},
+   async first(){
+    if(sql.startsWith("SELECT permission_key,effect FROM user_permission_overrides"))return null;
+    if(sql.startsWith("SELECT request_hash,status,response_json FROM idempotency_keys"))return null;
+    if(sql.startsWith("SELECT id,month_key,status FROM payroll_periods"))return {id:periodId,month_key:"2026-11",status:"open"};
+    if(sql.startsWith("SELECT p.id,p.month_key,p.status,m.roster_frozen_at"))return {
+     id:periodId,month_key:"2026-11",status:"open",roster_frozen_at:"2026-11-01T00:00:00Z",
+     roster_employee_count:1,roster_count:1,snapshot_count:1,calculation_count:1,
+     missing_snapshots:0,missing_calculations:0,extra_snapshots:0,missing_lateness_reservations:0,
+     final_pay_snapshot_count:ready?1:0
+    };
+    return null;
+   },
+   async all(){
+    if(sql.startsWith("SELECT permission_key,effect FROM user_permission_overrides"))return {results:[]};
+    if(sql.includes("CAST(base_salary_piasters AS TEXT)"))return {results:[{amount_piasters:"10000"}]};
+    if(sql.startsWith("SELECT source_snapshot_json,source_hash FROM payroll_day_calculations"))return {results:[{source_snapshot_json:calculation,source_hash:calculationHash}]};
+    if(sql.startsWith("SELECT status,category,CAST(amount_piasters AS TEXT) FROM deduction_ledger"))return {results:[]};
+    if(sql.startsWith("SELECT employee_id,payroll_period_employee_id,status,chargeable_late_minutes"))return {results:[{
+     employee_id:employeeId,payroll_period_employee_id:"pe-1",status:"ready",
+     chargeable_late_minutes:0,amount_piasters:0,blocker_code:null,source_hash:calculationHash
+    }]};
+    if(sql.startsWith("SELECT id,employee_id,base_pay_piasters,earnings_total_piasters"))return {results:ready?[{
+     id:"final-1",employee_id:employeeId,base_pay_piasters:10000,earnings_total_piasters:0,
+     gross_entitlement_piasters:10000,deductions_requested_piasters:0,deductions_withheld_piasters:0,
+     deductions_uncollected_piasters:0,net_pay_piasters:10000,source_hash:finalPayHash,calculation_json:finalPay
+    }]:[]};
+    return {results:[]};
+   }
+  };},
+  async batch(statements){calls.push(statements);return statements.map(()=>({meta:{changes:1}}));}
+ };
+ return {env:{DB},calls};
+}
+const actor={userId:"deputy-user",role:"deputy_accounts",employeeId:null,mustChangePassword:false};
+const request=()=>new Request("https://example.test/admin/payroll-periods/approve",{
+ method:"POST",headers:{"content-type":"application/json"},
+ body:JSON.stringify({period_id:periodId,idempotency_key:"approve-november-2026-01"})
+});
+
+test("deputy approves only a fully reconciled immutable final-pay roster",async()=>{
+ const {env,calls}=makeEnv();
+ const response=await approvePayrollPeriod(request(),env,actor);
+ const data=await response.json();
+ assert.equal(response.status,201);
+ assert.equal(data.approved,true);
+ assert.equal(data.employee_count,1);
+ assert.equal(data.net_total_piasters,"10000");
+ assert.match(data.snapshot_hash,/^[0-9a-f]{64}$/);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].length,3);
+ assert.match(calls[0][1].sql,/INSERT INTO payroll_period_approvals/);
+});
+
+test("approval is blocked while final-pay coverage is incomplete",async()=>{
+ const {env,calls}=makeEnv({ready:false});
+ const response=await approvePayrollPeriod(request(),env,actor);
+ assert.equal(response.status,409);
+ assert.equal((await response.json()).error,"PAYROLL_NOT_READY_FOR_APPROVAL");
+ assert.equal(calls.length,0);
+});
+
+test("Ops cannot use the deputy approval route",async()=>{
+ const {env,calls}=makeEnv();
+ const response=await approvePayrollPeriod(request(),env,{...actor,role:"ops_manager"});
+ assert.equal(response.status,403);
+ assert.equal(calls.length,0);
+});
