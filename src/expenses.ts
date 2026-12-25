@@ -44,7 +44,7 @@ export async function createExpense(req:Request,env:Env,actor:Session):Promise<R
    env.DB.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id,updated_at) VALUES(?,?,?,?,'expense','expense',?,?,'pending_supervisor',?,?,?)").bind(deductionId,target.period_id,target.period_employee_id,target.employee_id,sourceId,amount,actor.userId,requestId,at),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
-  if(result.some(x=>x.meta.changes!==1))return json({error:"EXPENSE_CREATE_CONFLICT"},409);
+  if(result.some(x=>x.meta.changes<1))return json({error:"EXPENSE_CREATE_CONFLICT"},409);
   return json(response,201);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
@@ -150,7 +150,7 @@ export async function createAdminExpense(req:Request,env:Env,actor:Session):Prom
    env.DB.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id,updated_at,admin_created) VALUES(?,?,?,?,'expense','expense',?,?,'pending_ops',?,?,?,1)").bind(deductionId,target.period_id,target.period_employee_id,target.employee_id,sourceId,amount,actor.userId,requestId,at),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
-  if(result.some(x=>x.meta.changes!==1)){
+  if(result.some(x=>x.meta.changes<1)){
    console.error(JSON.stringify({event:"admin_expense_batch_conflict",request_id:requestId,changes:result.map(x=>x.meta.changes)}));
    return json({error:"ADMIN_EXPENSE_CREATE_CONFLICT",request_id:requestId},409);
   }
