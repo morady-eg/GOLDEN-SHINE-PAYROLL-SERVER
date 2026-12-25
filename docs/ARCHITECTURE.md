@@ -32,6 +32,7 @@ Migration: keep old backend authoritative; run both engines in parallel on contr
 - Records are deactivated/terminated rather than hard-deleted, preserving historical references.
 - Employee creation/update validates active site/job references. The legacy `supervisor_employee_id` field is rejected for new writes; use the explicit assignment endpoints.
 - `GET /admin/general-supervisor-assignments` and `POST /admin/general-supervisor-assignments` are Ops-only. Assign/remove operations are audited with actor, before/after and request ID.
+- Ops-only user administration additionally checks `users.read` for listing and `users.manage` for create/update; device listing and decisions require `devices.manage`; GS assignment listing/mutations require `users.read`/`users.manage`. These checks use effective permissions after per-user revocations, not only the role gate.
 - Mutations write audit records in the same D1 batch as the data change. Request bodies are bounded by actual streamed bytes, not only Content-Length.
 
 ## Database-enforced organization invariants (migrations 0005 and 0041)
