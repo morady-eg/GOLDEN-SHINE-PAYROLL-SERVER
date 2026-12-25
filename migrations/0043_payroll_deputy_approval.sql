@@ -35,6 +35,8 @@ WHEN NOT EXISTS(SELECT 1 FROM payroll_periods p WHERE p.id=NEW.payroll_period_id
    AND m.roster_employee_count=(SELECT COUNT(*) FROM payroll_period_roster r WHERE r.payroll_period_id=NEW.payroll_period_id)
    AND m.roster_employee_count=NEW.employee_count
  )
+ OR (SELECT COUNT(*) FROM payroll_period_employees pe WHERE pe.payroll_period_id=NEW.payroll_period_id)<>NEW.employee_count
+ OR EXISTS(SELECT 1 FROM payroll_period_employees pe LEFT JOIN payroll_period_roster r ON r.payroll_period_id=pe.payroll_period_id AND r.employee_id=pe.employee_id WHERE pe.payroll_period_id=NEW.payroll_period_id AND r.employee_id IS NULL)
  OR (SELECT COUNT(*) FROM payroll_final_pay_snapshots f WHERE f.payroll_period_id=NEW.payroll_period_id)<>NEW.employee_count
  OR EXISTS(
   SELECT 1 FROM payroll_period_roster r
