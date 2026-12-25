@@ -111,7 +111,7 @@ test("payroll review exposes line-item earnings and deductions without approver 
    if(sql.startsWith("SELECT permission_key,effect FROM user_permission_overrides"))return {results:[]};
    return {results:[{employee_id:employeeId,base_pay_piasters:10000,earnings_total_piasters:500,
     gross_entitlement_piasters:10500,deductions_requested_piasters:200,deductions_withheld_piasters:200,
-    deductions_uncollected_piasters:0,net_pay_piasters:10300,source_hash:"a".repeat(64),calculation_json:reviewCalculation}]};
+    deductions_uncollected_piasters:0,net_pay_piasters:10300,source_hash:hash(reviewCalculation),calculation_json:reviewCalculation}]};
   }
  };}};
  const response=await listPayrollFinalPaySnapshots(new URL("https://example.test/admin/payroll-periods/final-pay?period_id="+periodId),{DB},actor);
