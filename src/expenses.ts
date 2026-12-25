@@ -38,11 +38,11 @@ export async function createExpense(req:Request,env:Env,actor:Session):Promise<R
  const target=await env.DB.prepare("SELECT p.id AS period_id,pe.id AS period_employee_id,pe.employee_id FROM payroll_periods p JOIN payroll_period_employees pe ON pe.payroll_period_id=p.id JOIN employees e ON e.id=pe.employee_id JOIN users u ON u.id=? AND u.is_active=1 AND u.role='employee' AND u.employee_id=e.id WHERE p.month_key=? AND p.status='open' AND pe.employee_id=? AND e.employment_status='active' LIMIT 1").bind(actor.userId,cairoMonth(),actor.employeeId).first<{period_id:string;period_employee_id:string;employee_id:string}>();
  if(!target)return json({error:"OPEN_PAYROLL_SNAPSHOT_NOT_FOUND"},409);
  const sourceId=uuid(),deductionId=uuid(),requestId=uuid(),at=now();
- const response={ok:true,request_id:requestId,expense_request_id:sourceId,deduction_id:deductionId,status:"pending_supervisor",amount_piasters:amount};
+ const response={ok:true,request_id:requestId,expense_request_id:sourceId,deduction_id:deductionId,status:"pending_supervisor",amount_piasters:amount,amount_egp:egp(Number(amount)),editable_until:await editableUntil(env,at)};
  try{
   const result=await env.DB.batch([
    env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
-   env.DB.prepare("INSERT INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id) VALUES(?,?,?,?,?,?,?)").bind(sourceId,target.period_employee_id,target.employee_id,amount,description,actor.userId,requestId),
+   env.DB.prepare("INSERT INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id,editable_until) VALUES(?,?,?,?,?,?,?,?)").bind(sourceId,target.period_employee_id,target.employee_id,amount,description,actor.userId,requestId,await editableUntil(env,at)),
    env.DB.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id,updated_at) VALUES(?,?,?,?,'expense','expense',?,?,'pending_supervisor',?,?,?)").bind(deductionId,target.period_id,target.period_employee_id,target.employee_id,sourceId,amount,actor.userId,requestId,at),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
@@ -100,6 +100,118 @@ export async function listDeductions(url:URL,env:Env,actor:Session):Promise<Resp
  const rows=await env.DB.prepare(query).bind(...binds).all();
  const statuses=await monthStatusMap(env);
  return json({deductions:withMoneyView((rows.results||[]) as Array<Record<string,unknown>>,statuses,row=>String(row.month_key??""))});
+}
+
+
+// The edit window is a setting: expenses.edit_window_hours, defaulting to 24 hours only when the row
+// has never been written. The deadline is snapshotted on the request, so a later policy change does
+// not move a deadline the employee already saw.
+const EDIT_WINDOW_KEY="expenses.edit_window_hours";
+async function editWindowHours(env:Env):Promise<number>{
+ const row=await env.DB.prepare("SELECT value_json FROM settings WHERE key=?").bind(EDIT_WINDOW_KEY).first<{value_json:string}>();
+ if(!row)return 24;
+ try{const value=Number(JSON.parse(row.value_json));return Number.isFinite(value)&&value>=0&&value<=720?value:24;}catch{return 24;}
+}
+async function editableUntil(env:Env,from:string):Promise<string>{
+ const hours=await editWindowHours(env);
+ return new Date(new Date(from).getTime()+hours*3600000).toISOString();
+}
+type ExpenseRow={id:string;employee_id:string;amount_piasters:number;description:string;created_at:string;editable_until:string|null;payroll_period_id:string;payroll_period_employee_id:string;deduction_id:string;deduction_status:string;month_key:string};
+async function loadOwnExpense(env:Env,actor:Session,expenseId:string){
+ const row=await env.DB.prepare(`SELECT x.id,x.employee_id,x.amount_piasters,x.description,x.created_at,x.editable_until,
+  d.id AS deduction_id,d.status AS deduction_status,d.payroll_period_id,d.payroll_period_employee_id,pp.month_key
+  FROM expense_requests x
+  JOIN deduction_ledger d ON d.source_id=x.id AND d.category='expense'
+  JOIN payroll_periods pp ON pp.id=d.payroll_period_id
+  WHERE x.id=?`).bind(expenseId).first<ExpenseRow>();
+ return row??null;
+}
+// The refusal explains itself: the window, the decision, or the month. Never a bare 409.
+async function expenseEditable(env:Env,row:ExpenseRow,nowIso:string):Promise<{ok:true}|{ok:false;error:string;status:number;body:Record<string,unknown>}>{
+ if(row.deduction_status!=="pending_supervisor")return {ok:false,error:"EXPENSE_ALREADY_DECIDED",status:409,body:{error:"EXPENSE_ALREADY_DECIDED",deduction_status:row.deduction_status}};
+ const period=await env.DB.prepare("SELECT status FROM payroll_periods WHERE id=?").bind(row.payroll_period_id).first<{status:string}>();
+ if(period&&period.status!=="open")return {ok:false,error:"MONTH_CLOSED",status:409,body:{error:"MONTH_CLOSED",month:row.month_key}};
+ // The deadline is the earlier of what the request was created with and what the policy allows now:
+ // tightening the policy closes old windows too, and loosening it never extends a deadline the
+ // employee has already been shown.
+ const policyUntil=await editableUntil(env,row.created_at);
+ const until=row.editable_until&&row.editable_until<policyUntil?row.editable_until:policyUntil;
+ if(nowIso>until)return {ok:false,error:"EDIT_WINDOW_CLOSED",status:409,body:{error:"EDIT_WINDOW_CLOSED",editable_until:until}};
+ return {ok:true};
+}
+
+export async function editExpense(req:Request,env:Env,actor:Session,expenseId:string){
+ // The real gate is ownership below: nobody edits a request that is not his, whatever his role.
+ if(!actor.employeeId||!(await permitted(env,actor,"requests.add")))return json({error:"FORBIDDEN"},403);
+ if(!idOk(expenseId))return json({error:"NOT_FOUND"},404);
+ let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const amount=d.amount_piasters,description=typeof d.description==="string"?d.description.trim():"";
+ const key=typeof d.idempotency_key==="string"?d.idempotency_key.trim():"";
+ if(!Number.isSafeInteger(amount)||Number(amount)<1||Number(amount)>9000000000000000||description.length<3||description.length>500||!/^[A-Za-z0-9._:-]{8,128}$/.test(key))return json({error:"INVALID_REQUEST"},400);
+ const row=await loadOwnExpense(env,actor,expenseId);
+ if(!row||row.employee_id!==actor.employeeId)return json({error:"NOT_FOUND"},404);
+ const at=now();
+ const gate=await expenseEditable(env,row,at);
+ if(!gate.ok)return json(gate.body,gate.status);
+ const requestHash=await sha256(JSON.stringify({expense_id:expenseId,amount_piasters:amount,description}));
+ const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
+ const sourceId=uuid(),deductionId=uuid(),requestId=uuid(),until=await editableUntil(env,at);
+ const response={ok:true,request_id:requestId,expense_request_id:sourceId,supersedes:expenseId,deduction_id:deductionId,status:"pending_supervisor",amount_piasters:amount,amount_egp:egp(Number(amount)),editable_until:until};
+ try{
+  const result=await env.DB.batch([
+   env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
+   // The old request is cancelled, not rewritten: the ledger guard forbids an amount change, and a
+   // cancelled row keeps the history of what was asked for first.
+   env.DB.prepare("UPDATE deduction_ledger SET status='cancelled',last_actor_user_id=?,last_request_id=?,decision_reason='EDITED_BY_EMPLOYEE',updated_at=? WHERE id=? AND status='pending_supervisor'").bind(actor.userId,requestId,at,row.deduction_id),
+   env.DB.prepare("INSERT INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id,editable_until,supersedes_expense_request_id) VALUES(?,?,?,?,?,?,?,?,?)").bind(sourceId,row.payroll_period_employee_id,row.employee_id,amount,description,actor.userId,requestId,until,expenseId),
+   env.DB.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id,updated_at) VALUES(?,?,?,?,'expense','expense',?,?,'pending_supervisor',?,?,?)").bind(deductionId,row.payroll_period_id,row.payroll_period_employee_id,row.employee_id,sourceId,amount,actor.userId,requestId,at),
+   env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
+  ]);
+  if(result.some(x=>x.meta.changes<1))return json({error:"EXPENSE_EDIT_CONFLICT"},409);
+  return json(response,200);
+ }catch(error){
+  console.error(JSON.stringify({event:"expense_edit_rejected",expense_id:expenseId,error:error instanceof Error?error.message:String(error)}));
+  const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
+  return json({error:"EXPENSE_EDIT_CONFLICT"},409);
+ }
+}
+
+export async function cancelExpense(req:Request,env:Env,actor:Session,expenseId:string){
+ if(!actor.employeeId||!(await permitted(env,actor,"requests.add")))return json({error:"FORBIDDEN"},403);
+ if(!idOk(expenseId))return json({error:"NOT_FOUND"},404);
+ let d:Record<string,unknown>;try{d=await body(req)}catch{d={}}
+ const reason=typeof d.reason==="string"?d.reason.trim():"";
+ if(reason.length>500||(reason!==""&&reason.length<3))return json({error:"INVALID_REQUEST"},400);
+ const row=await loadOwnExpense(env,actor,expenseId);
+ if(!row||row.employee_id!==actor.employeeId)return json({error:"NOT_FOUND"},404);
+ const at=now();
+ const gate=await expenseEditable(env,row,at);
+ if(!gate.ok)return json(gate.body,gate.status);
+ const requestId=uuid();
+ const r=await env.DB.prepare("UPDATE deduction_ledger SET status='cancelled',last_actor_user_id=?,last_request_id=?,decision_reason=?,updated_at=? WHERE id=? AND status='pending_supervisor'").bind(actor.userId,requestId,reason||"CANCELLED_BY_EMPLOYEE",at,row.deduction_id).run();
+ if(!r.meta.changes)return json({error:"CONCURRENT_DECISION"},409);
+ return json({ok:true,expense_request_id:expenseId,deduction_id:row.deduction_id,status:"cancelled",request_id:requestId});
+}
+
+// GET /me/movements?month=: every money movement of the month in one list, so the month screen does
+// not stitch four routes together. Every amount carries its ready EGP string.
+export async function myMovements(url:URL,env:Env,actor:Session){
+ if(!(await permitted(env,actor,"self.payroll.read")))return json({error:"FORBIDDEN"},403);
+ if(!actor.employeeId)return json({error:"NOT_AN_EMPLOYEE"},403);
+ const month=url.searchParams.get("month")||cairoMonth();
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return json({error:"INVALID_MONTH"},400);
+ const period=await env.DB.prepare("SELECT id,status FROM payroll_periods WHERE month_key=?").bind(month).first<{id:string;status:string}>();
+ const base={month,month_status:period?period.status:"open",currency:"EGP",unit:"piaster",movements:[] as Array<Record<string,unknown>>};
+ if(!period)return json(base);
+ const pe=await env.DB.prepare("SELECT id FROM payroll_period_employees WHERE payroll_period_id=? AND employee_id=?").bind(period.id,actor.employeeId).first<{id:string}>();
+ if(!pe)return json(base);
+ const deductions=await env.DB.prepare("SELECT d.id,d.category,d.amount_piasters,d.status,d.created_at,d.source_id,x.description FROM deduction_ledger d LEFT JOIN expense_requests x ON x.id=d.source_id AND d.category='expense' WHERE d.payroll_period_employee_id=? AND d.status NOT IN ('cancelled') ORDER BY d.created_at DESC").bind(pe.id).all<{id:string;category:string;amount_piasters:number;status:string;created_at:string;source_id:string;description:string|null}>();
+ const earnings=await env.DB.prepare("SELECT id,earning_type,amount_piasters,description,created_at FROM payroll_earnings WHERE payroll_period_employee_id=? ORDER BY created_at DESC").bind(pe.id).all<{id:string;earning_type:string;amount_piasters:number;description:string;created_at:string}>();
+ const movements=[
+  ...(deductions.results||[]).map(row=>({id:row.id,type:row.category,date:row.created_at,amount_piasters:row.amount_piasters,amount_egp:egp(row.amount_piasters),status:row.status,description:row.description??null,source_id:row.source_id})),
+  ...(earnings.results||[]).map(row=>({id:row.id,type:row.earning_type,date:row.created_at,amount_piasters:row.amount_piasters,amount_egp:egp(row.amount_piasters),status:"approved",description:row.description,source_id:null}))
+ ].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+ return json({...base,movements});
 }
 
 type ExpenseCap={cap_piasters:number;used_piasters:number;remaining_piasters:number;amount_piasters:number};

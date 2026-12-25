@@ -55,7 +55,7 @@ before(async()=>{
 });
 after(async()=>{await mf.dispose();});
 
-test("the first device signs in directly; the second stays pending; self-approval is denied; another Ops Manager can approve",async()=>{
+test("the first device signs in directly; the second stays pending; ops may approve his own device and another Ops Manager can approve",async()=>{
  // Spec (new-server.md, Passwords and devices): the first device logs in directly, any
  // other device needs Ops approval.
  const firstDevice=await read(await login(loginRequest("CorrectHorse9Battery"),env));
@@ -65,14 +65,22 @@ test("the first device signs in directly; the second stays pending; self-approva
  assert.equal(pending.status,409);assert.equal(pending.body.error,"DEVICE_PENDING_APPROVAL");
  const device=await db.prepare("SELECT id FROM devices WHERE user_id=? AND status='pending'").bind(uid(1)).first();
  assert.ok(device);deviceId=device.id;
+ // The one self-approval that must exist: the account that runs the company would otherwise lock
+ // itself out the day the phone changes. It is limited to approving a device, and it is audited.
  const self=await read(await decideDevice(request("/admin/devices/decision",{device_id:deviceId,decision:"approve"}),env,{
   userId:uid(1),role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1
  }));
- assert.equal(self.status,403);assert.equal(self.body.error,"SELF_APPROVAL_FORBIDDEN");
- const approved=await read(await decideDevice(request("/admin/devices/decision",{device_id:deviceId,decision:"approve"}),env,{
+ assert.equal(self.status,200,JSON.stringify(self.body));assert.equal(self.body.status,"approved");
+ const selfAudit=await db.prepare("SELECT action FROM audit_events WHERE target_id=? AND target_type='device' ORDER BY rowid DESC LIMIT 1").bind(deviceId).first();
+ assert.equal(selfAudit.action,"self_device_approved");
+ // And the ordinary path stays: another Ops Manager approves somebody else's device.
+ await login(loginRequest("CorrectHorse9Battery","golden-shine-device-fingerprint-003"),env);
+ const otherDevice=await db.prepare("SELECT id FROM devices WHERE user_id=? AND status='pending'").bind(uid(1)).first();
+ assert.ok(otherDevice);
+ const approved=await read(await decideDevice(request("/admin/devices/decision",{device_id:otherDevice.id,decision:"approve"}),env,{
   userId:uid(2),role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1
  }));
- assert.equal(approved.status,200);assert.equal(approved.body.status,"approved");
+ assert.equal(approved.status,200,JSON.stringify(approved.body));assert.equal(approved.body.status,"approved");
 });
 
 test("login returns a usable token; password change rotates token version and revokes old session",async()=>{

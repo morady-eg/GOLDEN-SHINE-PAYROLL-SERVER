@@ -154,7 +154,14 @@ export async function decideDevice(request:Request,env:Env,actor:Session,backgro
  const deviceId=typeof data.device_id==="string"?data.device_id:"";const decision=data.decision;
  if(!/^[0-9a-f-]{36}$/i.test(deviceId)||!["approve","block","unblock"].includes(String(decision)))return reply({error:"INVALID_REQUEST"},400);
  const device=await env.DB.prepare("SELECT d.id,d.user_id,d.status,u.employee_id FROM devices d JOIN users u ON u.id=d.user_id WHERE d.id=?").bind(deviceId).first<{id:string;user_id:string;status:string;employee_id:string|null}>();
- if(!device)return reply({error:"NOT_FOUND"},404);if(device.user_id===actor.userId||(actor.employeeId!==null&&device.employee_id===actor.employeeId))return reply({error:"SELF_APPROVAL_FORBIDDEN"},403);
+ if(!device)return reply({error:"NOT_FOUND"},404);
+ // The one self-approval that must exist: ops approving his own new device. Without it the most
+ // important account in the company locks itself out the day the phone changes, and no other account
+ // can open it. It is limited to approving a device: blocking his own device stays refused, and every
+ // other self-approval in the server (money, requests, permissions) is untouched. The decision is
+ // written to the audit trail as `self_device_approved`, so it is never a quiet exception.
+ const selfDevice=device.user_id===actor.userId||(actor.employeeId!==null&&device.employee_id===actor.employeeId);
+ if(selfDevice&&!(actor.role==="ops_manager"&&decision==="approve"))return reply({error:"SELF_APPROVAL_FORBIDDEN"},403);
  if(decision==="approve"&&device.status!=="pending")return reply({error:"INVALID_STATE"},409);
  if(decision==="unblock"&&device.status!=="blocked")return reply({error:"INVALID_STATE"},409);
  if(decision==="block"&&device.status==="blocked")return reply({error:"INVALID_STATE"},409);
@@ -164,7 +171,7 @@ export async function decideDevice(request:Request,env:Env,actor:Session,backgro
  :env.DB.prepare("UPDATE devices SET status='approved',approved_by=?,approved_at=?,blocked_by=NULL,blocked_at=NULL WHERE id=? AND status=?").bind(actor.userId,at,deviceId,decision==="approve"?"pending":"blocked");
  const proofColumn=decision==="block"?"blocked_at":"approved_at";
  const results=await env.DB.batch([update,
- env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(auditId,actor.userId,actor.role,"device."+decision,"device",deviceId,JSON.stringify({status:device.status}),JSON.stringify({status}),requestId),
+ env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(auditId,actor.userId,actor.role,selfDevice?"self_device_approved":"device."+decision,"device",deviceId,JSON.stringify({status:device.status}),JSON.stringify(selfDevice?{status,reason:"ops approved his own device"}:{status}),requestId),
  env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM devices WHERE id=? AND status=? AND "+proofColumn+"=? AND "+(decision==="block"?"blocked_by":"approved_by")+"=?)").bind(at,deviceId,deviceId,status,at,actor.userId)]);
  if(!results[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
  // The owner hears about the decision on the phone bar; a failed push never fails the decision.
