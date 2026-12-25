@@ -82,6 +82,15 @@ INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('gm_user','gm','x','x','gm',1);
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
 VALUES('deputy_user','deputy','x','x','deputy_accounts',1);
+# Permission overrides remain within role ceilings, cannot self-edit, and are audited by D1.
+sql "INSERT INTO user_permission_overrides(user_id,permission_key,effect,changed_by,reason,request_id)
+VALUES('deputy_user','employees.read','revoke','ops','Temporary restriction','permission-override-create-0001');"
+expect_fail "PERMISSION_OVERRIDE_ACTOR_OR_TARGET_INVALID" "INSERT INTO user_permission_overrides(user_id,permission_key,effect,changed_by,reason,request_id) VALUES('ops','payroll.approve','revoke','ops','Self restriction','permission-override-self-0001');"
+expect_fail "PERMISSION_OVERRIDE_ACTOR_OR_TARGET_INVALID" "INSERT INTO user_permission_overrides(user_id,permission_key,effect,changed_by,reason,request_id) VALUES('deputy_user','employees.read','revoke','deputy_user','Non Ops actor','permission-override-nonops-0001');"
+expect_fail "PERMISSION_OVERRIDE_DELETE_FORBIDDEN" "DELETE FROM user_permission_overrides WHERE user_id='deputy_user' AND permission_key='employees.read';"
+sql "UPDATE user_permission_overrides SET effect='grant',changed_by='ops',reason='Restore role default',request_id='permission-override-restore-0001' WHERE user_id='deputy_user' AND permission_key='employees.read';"
+[ "$(sql "SELECT COUNT(*) FROM audit_events WHERE action IN ('user_permission_override.created','user_permission_override.updated') AND target_id='deputy_user:employees.read';")" = "2" ] || fail "permission override changes were not audited"
+
 INSERT INTO employees(id,employee_code,full_name,job_id,site_id,hired_at)
 VALUES('hire_test_emp','E-HIRE','Hire Date Test','job','site','2025-12-01');
 INSERT INTO users(id,username,password_hash,password_salt,role,is_active)
