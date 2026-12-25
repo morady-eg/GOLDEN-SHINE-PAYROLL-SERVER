@@ -110,7 +110,7 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
  await assert.rejects(
   db.prepare("INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status) VALUES(?,?,?,?,?,'general_supervisor','pending_ops')")
    .bind(uid(51),uid(32),"2099-01-08","2099-01-05",uid(2)).run(),
-  /INVALID_WEEKLY_REST_REQUESTER/
+  /GS_WEEKLY_REST_SELF_OR_IDENTITY_INVALID/
  );
  const rows=await db.prepare("SELECT employee_id FROM general_supervisor_assignments WHERE supervisor_user_id=? AND is_active=1 ORDER BY employee_id").bind(uid(2)).all();
  assert.deepEqual(rows.results.map(x=>x.employee_id),[uid(30),uid(31)].sort());
