@@ -2,6 +2,19 @@
 -- This is not employee self-approval: the beneficiary is checked against the actor's employee identity.
 ALTER TABLE deduction_ledger ADD COLUMN admin_created INTEGER NOT NULL DEFAULT 0 CHECK(admin_created IN (0,1));
 
+-- Recover historical Ops-originated expense rows from the immutable source audit.
+-- Rows with no creator-role audit remain employee-originated (conservative default).
+UPDATE deduction_ledger
+SET admin_created=1
+WHERE category='expense'
+ AND EXISTS(
+  SELECT 1 FROM audit_events a
+  WHERE a.target_type='expense_requests'
+   AND a.target_id=deduction_ledger.source_id
+   AND a.action='expense_request.created'
+   AND a.actor_role='ops_manager'
+ );
+
 CREATE TRIGGER trg_deduction_admin_origin_insert_guard
 BEFORE INSERT ON deduction_ledger
 WHEN NEW.admin_created=1 AND (
