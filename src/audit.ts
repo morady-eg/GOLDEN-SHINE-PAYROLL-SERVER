@@ -18,7 +18,7 @@ export async function listAuditEvents(url:URL,env:Env,actor:Session):Promise<Res
   (beforeAt!==""&&!dateOk(beforeAt))||(beforeId!==""&&!idOk(beforeId))||
   ((beforeAt==="")!==(beforeId===""))||!Number.isInteger(limit)||limit<1||limit>100)
   return reply({error:"INVALID_FILTER"},400);
- const clauses=["1=1"],binds:unknown[]=[];
+ const clauses=["1=1"],binds:(string|number)[]=[];
  if(action){clauses.push("a.action=?");binds.push(action);}
  if(targetType){clauses.push("a.target_type=?");binds.push(targetType);}
  if(targetId){clauses.push("a.target_id=?");binds.push(targetId);}
