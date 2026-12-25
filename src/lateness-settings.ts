@@ -1,3 +1,4 @@
+import { MAX_BODY_BYTES } from "./api.ts";
 import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
 import type { LatenessBand, LatenessPolicy } from "./payroll-lateness-money.ts";
@@ -10,10 +11,10 @@ const uuid=()=>crypto.randomUUID();
 const now=()=>new Date().toISOString();
 async function read(req:Request):Promise<Record<string,unknown>>{
  const declared=Number(req.headers.get("content-length")||0);
- if(declared>16384)throw new Error("SIZE");
+ if(declared> MAX_BODY_BYTES)throw new Error("SIZE");
  if(!req.body)throw new Error("BODY");
  const reader=req.body.getReader();const chunks:Uint8Array[]=[];let size=0;
- while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>16384){await reader.cancel();throw new Error("SIZE");}chunks.push(value);}
+ while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size> MAX_BODY_BYTES){await reader.cancel();throw new Error("SIZE");}chunks.push(value);}
  const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.byteLength;}
  const parsed=JSON.parse(new TextDecoder().decode(bytes));
  if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw new Error("BODY");

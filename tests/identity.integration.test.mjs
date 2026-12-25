@@ -111,12 +111,14 @@ test("blocking an approved device revokes its active sessions and prevents login
  assert.equal(denied.status,403);assert.equal(denied.body.error,"DEVICE_BLOCKED");
 });
 
-test("login rate limit persists across requests and rejects the ninth failed attempt",async()=>{
+test("repeated failures never lock the account: they are refused, recorded, and the owner still gets in",async()=>{
  const ip="203.0.113.77";
- for(let i=0;i<8;i++){
-  const attempt=await read(await login(loginRequest("WrongPassword9", "rate-limit-device-00000001",ip),env));
-  assert.equal(attempt.status,401,`attempt ${i+1}`);
+ for(let i=0;i<9;i++){
+  const attempt=await read(await login(loginRequest("WrongPassword9", undefined, ip),env));
+  assert.equal(attempt.status,401,`attempt ${i+1} is a refusal, not a lock`);
  }
- const ninth=await read(await login(loginRequest("WrongPassword9", "rate-limit-device-00000001",ip),env));
- assert.equal(ninth.status,429);assert.equal(ninth.body.error,"RATE_LIMITED");
+ const right=await read(await login(loginRequest("NewCorrectHorse8Battery", undefined, ip),env));
+ assert.equal(right.status,200,"the owner is not shut out by someone else's failures: "+JSON.stringify(right.body));
+ const failures=await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='auth.login_failed'").first();
+ assert.ok(failures.n>=9,"every failure is in the audit trail");
 });

@@ -1,3 +1,4 @@
+import { MAX_BODY_BYTES } from "./api.ts";
 import type { Env, Session } from "./identity";
 import { loadPermissions } from "./authorization.ts";
 
@@ -5,9 +6,9 @@ const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,
 const uuid=()=>crypto.randomUUID();
 const idOk=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f-]{36}$/i.test(v);
 async function read(req:Request):Promise<Record<string,unknown>>{
- const len=Number(req.headers.get("content-length")||0);if(len>8192||!req.body)throw new Error("BODY");
+ const len=Number(req.headers.get("content-length")||0);if(len> MAX_BODY_BYTES||!req.body)throw new Error("BODY");
  const reader=req.body.getReader(),chunks:Uint8Array[]=[];let n=0;
- while(true){const x=await reader.read();if(x.done)break;n+=x.value.byteLength;if(n>8192){await reader.cancel();throw new Error("SIZE");}chunks.push(x.value);}
+ while(true){const x=await reader.read();if(x.done)break;n+=x.value.byteLength;if(n> MAX_BODY_BYTES){await reader.cancel();throw new Error("SIZE");}chunks.push(x.value);}
  const bytes=new Uint8Array(n);let p=0;for(const c of chunks){bytes.set(c,p);p+=c.byteLength;}
  const value=JSON.parse(new TextDecoder().decode(bytes));if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("JSON");return value as Record<string,unknown>;
 }

@@ -15,7 +15,7 @@ import { attendanceReportPdf } from "./report-pdf.ts";
 import { getAppVersion, reportAppUpdate, createAppRelease, listAppReleases, updateAppRelease } from "./app-releases.ts";
 import { listPermissionCatalog, listUserPermissions, setUserPermissionOverride } from "./permissions";
 import { listAuditEvents } from "./audit";
-import { listUsers, createUser, updateUser } from "./users";
+import { listUsers, createUser, updateUser, adminResetPassword } from "./users";
 import { listGeneralSupervisorAssignments, mutateGeneralSupervisorAssignment } from "./supervisor-assignments";
 import { listEmployees } from "./employees";
 import { listSites, listJobs, saveSite, saveJob, saveEmployee, getEmployee, getEmployeeSalaryHistory } from "./organization";
@@ -55,7 +55,7 @@ export default {
   if(request.method==="GET"&&url.pathname==="/app/version")return await getAppVersion(url,env);
   if(request.method==="POST"&&url.pathname==="/auth/login")return await login(request,env);
   if(request.method==="POST"&&url.pathname==="/auth/logout")return await logout(request,env);
-  if(request.method==="POST"&&url.pathname==="/auth/password-reset/request")return await requestPasswordReset(request,env);
+  if(request.method==="POST"&&url.pathname==="/auth/password-reset/request")return await requestPasswordReset(request,env,ctx);
   if(request.method==="POST"&&url.pathname==="/auth/password-reset/complete")return await completePasswordReset(request,env);
   const session=await requireSession(request,env);
   if(url.pathname==="/auth/me"&&request.method==="GET"){
@@ -163,6 +163,7 @@ export default {
   if(request.method==="GET"&&url.pathname==="/admin/users")return opsOnly(session,()=>listUsers(env,session));
   if(request.method==="POST"&&url.pathname==="/admin/users")return opsOnly(session,()=>createUser(request,env,session));
   if(request.method==="POST"&&url.pathname==="/admin/users/update")return opsOnly(session,()=>updateUser(request,env,session));
+  if(request.method==="POST"&&url.pathname==="/admin/users/password-reset")return opsOnly(session,()=>adminResetPassword(request,env,session));
   if(request.method==="GET"&&url.pathname==="/admin/devices")return opsOnly(session,()=>listDevices(env,session));
   if(request.method==="POST"&&url.pathname==="/admin/devices/decision")return opsOnly(session,()=>decideDevice(request,env,session,ctx));
   return fail(404,"NOT_FOUND",requestId);

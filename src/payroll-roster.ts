@@ -1,3 +1,4 @@
+import { MAX_BODY_BYTES } from "./api.ts";
 import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
 
@@ -6,9 +7,9 @@ const idOk=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f-]{36}$/i.test
 const keyOk=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z0-9._:-]{8,128}$/.test(v);
 const monthEnd=(month:string)=>{const [y,m]=month.split("-").map(Number);return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10);};
 async function readBody(req:Request){
- const size=Number(req.headers.get("content-length")||0);if(size>8192||!req.body)throw new Error("BODY");
+ const size=Number(req.headers.get("content-length")||0);if(size> MAX_BODY_BYTES||!req.body)throw new Error("BODY");
  const reader=req.body.getReader(),chunks:Uint8Array[]=[];let total=0;
- while(true){const x=await reader.read();if(x.done)break;total+=x.value.byteLength;if(total>8192){await reader.cancel();throw new Error("SIZE");}chunks.push(x.value);}
+ while(true){const x=await reader.read();if(x.done)break;total+=x.value.byteLength;if(total> MAX_BODY_BYTES){await reader.cancel();throw new Error("SIZE");}chunks.push(x.value);}
  const bytes=new Uint8Array(total);let off=0;for(const x of chunks){bytes.set(x,off);off+=x.byteLength;}
  const v=JSON.parse(new TextDecoder().decode(bytes));if(!v||typeof v!=="object"||Array.isArray(v))throw new Error("JSON");return v as Record<string,unknown>;
 }
