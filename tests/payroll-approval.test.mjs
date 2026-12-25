@@ -72,7 +72,7 @@ test("deputy approves only a fully reconciled immutable final-pay roster",async(
  assert.equal(calls.length,1);
  assert.equal(calls[0].length,3);
  assert.match(calls[0][1].sql,/INSERT INTO payroll_period_approvals/);
- assert.match(calls[0][2].sql,/EXISTS\\(SELECT 1 FROM payroll_period_approvals WHERE id=\\? AND payroll_period_id=\\?\\)/);
+ assert.ok(calls[0][2].sql.includes("EXISTS(SELECT 1 FROM payroll_period_approvals WHERE id=? AND payroll_period_id=?)"));
 });
 
 test("idempotency cannot report approval success when the D1 approval insert changes no row",async()=>{
