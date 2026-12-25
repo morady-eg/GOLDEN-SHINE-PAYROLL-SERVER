@@ -125,7 +125,7 @@ export async function approvePayrollPeriod(req:Request,env:Env,actor:Session):Pr
     .bind(JSON.stringify(response),approvedAt,actor.userId,key,requestHash)
   ];
   const writes=await env.DB.batch(statements);
-  if(writes.some(x=>x.meta.changes!==1))return json({error:"PAYROLL_APPROVAL_COMMIT_CONFLICT"},409);
+  if(writes.some(x=>x.meta.changes<1))return json({error:"PAYROLL_APPROVAL_COMMIT_CONFLICT"},409);
   return json(response,201);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
