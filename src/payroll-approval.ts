@@ -7,6 +7,8 @@ const uuid=()=>crypto.randomUUID();
 const now=()=>new Date().toISOString();
 const idOk=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f-]{36}$/i.test(v);
 const keyOk=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z0-9._:-]{8,128}$/.test(v);
+const textOk=(v:unknown):v is string=>typeof v==="string"&&v.length>0&&v.length<=256;
+const moneyOk=(v:unknown)=>typeof v==="number"?Number.isSafeInteger(v)&&v>=0:typeof v==="string"&&/^\\d+$/.test(v);
 async function permitted(env:Env,actor:Session,key:string){return (await loadPermissions(env,actor)).includes(key);}
 async function sha256(value:string){const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");}
 async function body(req:Request):Promise<Record<string,unknown>>{
@@ -56,15 +58,21 @@ export async function listPayrollFinalPaySnapshots(url:URL,env:Env,actor:Session
   let parsed:{source_snapshot?:{earnings?:unknown;deductions?:unknown}};
   try{parsed=JSON.parse(row.calculation_json) as typeof parsed;}catch{return json({error:"PAYROLL_FINAL_PAY_SOURCE_INVALID"},409);}
   const source=parsed.source_snapshot;
-  if(!source||!Array.isArray(source.earnings)||!Array.isArray(source.deductions))return json({error:"PAYROLL_FINAL_PAY_SOURCE_INVALID"},409);
+  if(!idOk(row.employee_id)||!/^([0-9a-f]{64})$/.test(row.source_hash)||await sha256(row.calculation_json)!==row.source_hash||
+   ![row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,
+    row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters].every(x=>Number.isSafeInteger(x)&&x>=0)||
+   !source||!Array.isArray(source.earnings)||!Array.isArray(source.deductions))return json({error:"PAYROLL_FINAL_PAY_SOURCE_INVALID"},409);
   const earnings=source.earnings.map(value=>{
    if(!value||typeof value!=="object")return null;
    const item=value as Record<string,unknown>;
+   if(!textOk(item.id)||!textOk(item.earning_type)||!textOk(item.source_id)||!moneyOk(item.amount_piasters))return null;
    return {id:item.id,earning_type:item.earning_type,source_id:item.source_id,amount_piasters:item.amount_piasters};
   });
   const deductions=source.deductions.map(value=>{
    if(!value||typeof value!=="object")return null;
    const item=value as Record<string,unknown>;
+   if(!textOk(item.id)||!textOk(item.category)||!textOk(item.source_type)||!textOk(item.source_id)||
+    !moneyOk(item.requested_piasters)||!moneyOk(item.deducted_piasters)||!moneyOk(item.uncollected_piasters))return null;
    return {id:item.id,category:item.category,source_type:item.source_type,source_id:item.source_id,
     requested_piasters:item.requested_piasters,deducted_piasters:item.deducted_piasters,
     uncollected_piasters:item.uncollected_piasters};
