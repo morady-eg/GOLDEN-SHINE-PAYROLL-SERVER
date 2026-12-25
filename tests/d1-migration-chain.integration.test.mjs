@@ -21,7 +21,7 @@ async function applyMigration(path) {
     if (!line.trim()) continue;
     statement += line + "\n";
     const isTrigger = /^\s*CREATE\s+TRIGGER\b/i.test(statement.trim());
-    if (isTrigger ? /^END;\\s*$/.test(line.trim()) : /;\s*$/.test(line.trim())) {
+    if (isTrigger ? /^END;\s*$/.test(line.trim()) : /;\s*$/.test(line.trim())) {
       await db.prepare(statement.trim()).run();
       statement = "";
     }
