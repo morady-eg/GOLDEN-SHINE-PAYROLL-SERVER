@@ -79,6 +79,7 @@ test("a raced idempotency-key reservation cannot close a different payroll perio
   await db.prepare("INSERT INTO payroll_periods(id,month_key,status,created_by_user_id,request_id) VALUES(?, '2027-01','open',?,?)")
     .bind(periodId,id(1),"create-period-race-fixture").run();
   await db.prepare("INSERT INTO payroll_period_approvals(id,payroll_period_id) VALUES(?,?)").bind(id(91),periodId).run();
+  await assert.rejects(()=>db.prepare("UPDATE payroll_periods SET status='closed',closed_by_user_id=?,closed_at=CURRENT_TIMESTAMP,close_request_id=NULL WHERE id=?").bind(id(1),periodId).run(),/PAYROLL_PERIOD_CLOSE_REQUEST_REQUIRED/);
 
   // Simulate another request winning the same actor/key reservation after this
   // request's replay check but before its D1 batch starts.
