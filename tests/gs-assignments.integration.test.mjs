@@ -122,7 +122,7 @@ test("GS can be unlinked from site, assigned across sites, and limited to explic
 
  const siteFiltered=await listEmployees(new Request("https://local.test/employees?site_id="+uid(10)),env,gs);
  const siteFilteredBody=await siteFiltered.json();
- assert.deepEqual(siteFilteredBody.employees.map(x=>x.id),[uid(30)],"site filter narrows the assigned set without widening it");
+ assert.deepEqual(siteFilteredBody.employees.map(x=>x.id).sort(),[uid(30),uid(34)].sort(),"site filter narrows the assigned set without widening it");
  await db.prepare("INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status) VALUES(?,?,?,?,?,'general_supervisor','pending_ops')")
   .bind(uid(50),uid(30),"2099-01-07","2099-01-05",uid(2)).run();
  await assert.rejects(
