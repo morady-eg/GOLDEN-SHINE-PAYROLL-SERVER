@@ -67,6 +67,11 @@ BEGIN
    'net_total_piasters',NEW.net_total_piasters),NEW.request_id
  FROM users u WHERE u.id=NEW.approved_by_user_id;
 END;
+CREATE TRIGGER trg_payroll_approval_period_identity_update
+BEFORE UPDATE OF month_key,created_by_user_id,request_id ON payroll_periods
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=OLD.id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+
 CREATE TRIGGER trg_payroll_approval_no_update
 BEFORE UPDATE ON payroll_period_approvals
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_IMMUTABLE'); END;
