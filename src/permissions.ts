@@ -63,8 +63,8 @@ export async function setUserPermissionOverride(req:Request,env:Env,actor:Sessio
   effective_permissions:effectivePermissions(target.role,nextOverrides)};
  try{
   const writes=await env.DB.batch([
-   env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')")
-    .bind(uuid(),actor.userId,key,requestHash),
+   env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) SELECT ?,?,?,?,'processing' WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND role=? AND is_active=1)")
+    .bind(uuid(),actor.userId,key,requestHash,userId,target.role),
    env.DB.prepare(`INSERT INTO user_permission_overrides(user_id,permission_key,effect,changed_by,reason,request_id)
     SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND role=? AND is_active=1)
     ON CONFLICT(user_id,permission_key) DO UPDATE SET effect=excluded.effect,changed_by=excluded.changed_by,
