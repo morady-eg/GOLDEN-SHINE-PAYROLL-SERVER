@@ -49,7 +49,7 @@ export async function freezePayrollRoster(req:Request,env:Env,actor:Session):Pro
    env.DB.prepare("INSERT INTO payroll_period_roster_manifests(payroll_period_id,roster_frozen_at,roster_employee_count,roster_request_id,created_by_user_id) SELECT ?,?,(SELECT COUNT(*) FROM payroll_period_roster WHERE payroll_period_id=?),?,?,? WHERE EXISTS(SELECT 1 FROM payroll_periods WHERE id=? AND status='open')").bind(periodId,at,periodId,requestId,actor.userId,periodId),
    env.DB.prepare(`UPDATE idempotency_keys SET status='completed',response_json=${responseSql},completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'`).bind(periodId,period.month_key,periodId,at,requestId,at,actor.userId,key,requestHash)
   ]);
-  if(results[0].meta.changes!==1||results[2].meta.changes!==1||results[3].meta.changes!==1)throw new Error("ROSTER_FREEZE_CONFLICT");
+  if(results[0].meta.changes<1||results[2].meta.changes<1||results[3].meta.changes<1)throw new Error("ROSTER_FREEZE_CONFLICT");
   const saved=await env.DB.prepare("SELECT roster_employee_count,roster_frozen_at FROM payroll_period_roster_manifests WHERE payroll_period_id=?").bind(periodId).first<{roster_employee_count:number;roster_frozen_at:string}>();
   return json({ok:true,period_id:periodId,month_key:period.month_key,roster_employee_count:saved?.roster_employee_count,roster_frozen_at:saved?.roster_frozen_at,request_id:requestId},201);
  }catch{
