@@ -3,6 +3,7 @@ import { withCors, preflightResponse } from "./cors";
 import { loadPermissions } from "./authorization.ts";
 import { listNotifications, markNotificationRead, markAllNotificationsRead } from "./notifications.ts";
 import { getDashboard } from "./dashboard.ts";
+import { listPayrollLocks, releasePayrollLock } from "./admin-locks.ts";
 import { attendanceReport, payrollMonthReport, employeeReport } from "./reports.ts";
 import { attendanceReportPdf } from "./report-pdf.ts";
 import { getAppVersion, reportAppUpdate, createAppRelease, listAppReleases, updateAppRelease } from "./app-releases.ts";
@@ -55,6 +56,8 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="GET"&&url.pathname==="/reports/attendance")return await attendanceReport(url,env,session);
   if(request.method==="GET"&&/^\/reports\/payroll\/\d{4}-(0[1-9]|1[0-2])$/.test(url.pathname))return await payrollMonthReport(url.pathname.split("/")[3],env,session);
   if(request.method==="GET"&&/^\/reports\/employee\/[0-9a-f-]{36}$/i.test(url.pathname))return await employeeReport(url.pathname.split("/")[3],env,session);
+  if(request.method==="GET"&&url.pathname==="/admin/locks")return await listPayrollLocks(url,env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/locks/unlock")return await releasePayrollLock(request,env,session);
   if(request.method==="GET"&&url.pathname==="/notifications")return await listNotifications(url,env,session);
   if(request.method==="POST"&&url.pathname==="/notifications/read-all")return await markAllNotificationsRead(env,session);
   if(request.method==="POST"&&/^\/notifications\/[0-9a-f-]{36}\/read$/i.test(url.pathname))return await markNotificationRead(request,env,session,url.pathname.split("/")[2]);
