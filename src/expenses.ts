@@ -1,9 +1,9 @@
 import type { Env, Session } from "./identity";
 import { loadPermissions } from "./authorization";
+import { validMonthFilter } from "./month-filter.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
-export const validMonthFilter=(month:string)=>/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month);
 const now=()=>new Date().toISOString();
 const idOk=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f-]{36}$/i.test(v);
 function cairoMonth(){const p=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${p.year}-${p.month}`;}
