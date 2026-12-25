@@ -33,6 +33,9 @@ export async function createPenalty(req:Request,env:Env,actor:Session):Promise<R
  const reason=typeof d.reason==="string"?d.reason.trim():"";
  const key=typeof d.idempotency_key==="string"?d.idempotency_key.trim():"";
  if(!idOk(employeeId)||!idOk(ruleId)||!dateOnly(incidentDate)||incidentDate>cairoToday()||reason.length<3||reason.length>500||!/^[A-Za-z0-9._:-]{8,128}$/.test(key))return json({error:"INVALID_REQUEST"},400);
+ const identity=await env.DB.prepare("SELECT employee_id FROM general_supervisor_identity WHERE supervisor_user_id=?").bind(actor.userId).first<{employee_id:string}>();
+ if(!identity)return json({error:"SUPERVISOR_IDENTITY_REQUIRED"},403);
+ if(identity.employee_id===employeeId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  const requestHash=await sha256(JSON.stringify({employee_id:employeeId,rule_id:ruleId,incident_date:incidentDate,reason}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
  const monthKey=incidentDate.slice(0,7);
