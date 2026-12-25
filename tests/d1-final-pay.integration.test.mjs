@@ -118,6 +118,8 @@ const adminDecision=await decideDeduction(new Request("https://local.test/financ
 const adminDecisionBody=await adminDecision.json();
 assert.equal(adminDecision.status,200,JSON.stringify(adminDecisionBody));
 assert.equal(adminDecisionBody.status,"approved");
+const approvedAdminExpense=await db.prepare("SELECT id,status,admin_created,created_by_user_id FROM deduction_ledger WHERE id=?").bind(adminCreateBody.deduction_id).first();
+assert.equal(approvedAdminExpense.status,"approved",JSON.stringify(approvedAdminExpense));
 const selfAttempt=await createAdminExpense(new Request("https://local.test/admin/expenses",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
  employee_id:employee2,amount_piasters:1000,description:"Self adjustment",idempotency_key:"admin-expense-self-0001"
 })}),env,selfOps);
