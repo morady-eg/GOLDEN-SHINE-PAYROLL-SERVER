@@ -46,17 +46,30 @@ test("Ops receives the complete permission catalog",()=>{
  assert.deepEqual([...ops].sort(),[...PERMISSIONS].sort());
 });
 
-test("permission overrides are subtractive and cannot elevate a role",()=>{
+test("a grant lifts a user above the role ceiling, except the keys reserved to ops",()=>{
+ // The user's rule: the single-user override has to GIVE a permission, not only take one away.
+ // The exception is fixed: the money chain and the hand-out keys never leave ops.
  const gs=perms("general_supervisor",[
   {permission_key:"attendance.review",effect:"revoke"},
   {permission_key:"money.read",effect:"grant"},
   {permission_key:"attachments.read",effect:"grant"},
   {permission_key:"expenses.decide",effect:"grant"},
-  {permission_key:"payroll.close",effect:"grant"}
+  {permission_key:"leave.decide",effect:"grant"}
  ]);
- assert.equal(gs.has("attendance.review"),false,"a role-held permission can be revoked");
- for(const key of ["money.read","attachments.read","expenses.decide","payroll.close"])
-  assert.equal(gs.has(key),false,`grant override must not elevate GS: ${key}`);
+ assert.equal(gs.has("attendance.review"),false,"a role-held permission can still be revoked");
+ for(const key of ["money.read","attachments.read","expenses.decide","leave.decide"])
+  assert.equal(gs.has(key),true,`a grant above the ceiling must take effect: ${key}`);
+ const reserved=perms("general_supervisor",[
+  {permission_key:"payroll.close",effect:"grant"},
+  {permission_key:"payroll.approve",effect:"grant"},
+  {permission_key:"payroll.adjust",effect:"grant"},
+  {permission_key:"users.manage",effect:"grant"},
+  {permission_key:"permissions.manage",effect:"grant"},
+  {permission_key:"employees.manage",effect:"grant"},
+  {permission_key:"expenses.admin",effect:"grant"}
+ ]);
+ for(const key of ["payroll.close","payroll.approve","payroll.adjust","users.manage","permissions.manage","employees.manage","expenses.admin"])
+  assert.equal(reserved.has(key),false,`reserved key must stay with ops: ${key}`);
 });
 
 test("unknown roles default to no permissions",()=>{
