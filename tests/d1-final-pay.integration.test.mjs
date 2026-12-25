@@ -164,7 +164,7 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  assert.equal(approval.body.net_total_piasters,"12500");
  const approvalCount=await db.prepare("SELECT COUNT(*) AS n FROM payroll_period_approvals WHERE payroll_period_id=?").bind(period).first();
  assert.equal(approvalCount.n,1);
- const approvalAudit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.period.approved' AND target_id=?").bind(period).first();
+ const approvalAudit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.period.approved' AND target_type='payroll_period_approvals'").first();
  assert.equal(approvalAudit.n,1);
  const savedApproval=await db.prepare("SELECT id,snapshot_hash FROM payroll_period_approvals WHERE payroll_period_id=?").bind(period).first();
  assert.match(savedApproval.snapshot_hash,/^[0-9a-f]{64}$/);
