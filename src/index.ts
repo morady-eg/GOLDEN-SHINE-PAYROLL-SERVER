@@ -4,7 +4,7 @@ import { loadPermissions } from "./authorization.ts";
 import { listNotifications, markNotificationRead, markAllNotificationsRead } from "./notifications.ts";
 import { registerPushToken, unregisterPushToken } from "./push.ts";
 import { getLatenessSettings, saveLatenessSettings } from "./lateness-settings.ts";
-import { myPayslip, myMoney } from "./me.ts";
+import { myPayslip, myMoney, authMe } from "./me.ts";
 import { myPhoto, adminPhoto } from "./photos.ts";
 import { runScheduled } from "./scheduled.ts";
 import { getDashboard } from "./dashboard.ts";
@@ -20,11 +20,15 @@ import { listGeneralSupervisorAssignments, mutateGeneralSupervisorAssignment } f
 import { listEmployees } from "./employees";
 import { decideEmployeeChange, listEmployeeChanges, listFinalApprovalSettings, requestEmployeeChange, saveFinalApprovalSetting } from "./employee-changes";
 import { deleteEmployee, listSites, listJobs, saveSite, saveJob, saveEmployee, getEmployee, getEmployeeSalaryHistory } from "./organization";
-import { createShift, listShifts, assignShift, setSiteGeofence, punch, myAttendance, teamAttendance, reviewAttendance, setAttendanceGrace, getAttendanceGrace, manualAttendance, editAttendance } from "./attendance";
+import { createShift, listShifts, assignShift, setSiteGeofence, punch, myAttendance, teamAttendance, reviewAttendance, setAttendanceGrace, getAttendanceGrace, manualAttendance, editAttendance, punchPreview } from "./attendance";
 import { requestWeeklyRest, listWeeklyRest, decideWeeklyRest } from "./weekly-rest";
 import { deleteEmployeeWeeklyRest, listEmployeeWeeklyRest, setEmployeeWeeklyRest } from "./weekly-rest-schedule";
 import { createPenalty, listPenalties, decidePenalty, listPenaltyRules, createPenaltyRule } from "./penalties";
 import { createExpense, createAdminExpense, listDeductions, decideDeduction } from "./expenses";
+import { createObjection, listMyObjections, decideObjection, listObjections } from "./objections";
+import { getSettings, patchSetting } from "./settings";
+import { createAppLog, listAppLogs } from "./app-logs";
+import { listMyDevices, removeMyDevice } from "./devices";
 import { createPayrollPeriod, listPayrollPeriods, createPayrollSnapshots, createPayrollDayCalculations, listPayrollDayCalculations, getPayrollReconciliation, createPayrollFinalPaySnapshots } from "./payroll";
 import { closePayrollPeriod } from "./payroll-close";
 import { approvePayrollPeriod, listPayrollFinalPaySnapshots } from "./payroll-approval";
@@ -61,7 +65,7 @@ export default {
   const session=await requireSession(request,env);
   if(url.pathname==="/auth/me"&&request.method==="GET"){
    if(!session)return fail(401,"UNAUTHORIZED",requestId);
-   return json({user:{id:session.userId,role:session.role,employee_id:session.employeeId,must_change_password:session.mustChangePassword}});
+   return await authMe(env,session);
   }
   if(!session)return fail(401,"UNAUTHORIZED",requestId);
   if(request.method==="POST"&&url.pathname==="/auth/change-password")return await changePassword(request,env,session);
@@ -82,6 +86,10 @@ export default {
   if(request.method==="POST"&&url.pathname==="/push/unregister")return await unregisterPushToken(request,env,session);
   if(request.method==="GET"&&/^\/me\/payslip\/\d{4}-(0[1-9]|1[0-2])$/.test(url.pathname))return await myPayslip(env,session,url.pathname.split("/")[3],url.searchParams.get("employee_id"));
   if(request.method==="GET"&&url.pathname==="/me/money")return await myMoney(env,session);
+  if(request.method==="GET"&&url.pathname==="/me/devices")return await listMyDevices(env,session);
+  if(request.method==="DELETE"&&/^\/me\/devices\/[0-9a-f-]{36}$/i.test(url.pathname))return await removeMyDevice(env,session,url.pathname.split("/")[3]);
+  if(request.method==="POST"&&url.pathname==="/app/log")return await createAppLog(request,env,session);
+  if(request.method==="GET"&&url.pathname==="/admin/app-logs")return await listAppLogs(url,env,session);
   if(url.pathname==="/me/photo"&&["GET","POST","DELETE"].includes(request.method))return await myPhoto(request,env,session,request.method as "GET"|"POST"|"DELETE");
   if(request.method==="POST"&&/^\/admin\/employees\/[0-9a-f-]{36}\/photo$/i.test(url.pathname))return await adminPhoto(request,env,session,url.pathname.split("/")[3]);
   if(request.method==="GET"&&url.pathname==="/notifications")return await listNotifications(url,env,session);
@@ -107,10 +115,17 @@ export default {
   if(request.method==="POST"&&url.pathname==="/admin/attendance/grace")return await setAttendanceGrace(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/attendance/lateness")return await getLatenessSettings(env,session);
   if(request.method==="POST"&&url.pathname==="/admin/attendance/lateness")return await saveLatenessSettings(request,env,session);
+  if(request.method==="GET"&&url.pathname==="/attendance/preview")return await punchPreview(url,env,session);
   if(request.method==="POST"&&url.pathname==="/attendance/punch")return await punch(request,env,session);
   if(request.method==="POST"&&url.pathname==="/attendance/manual")return await manualAttendance(request,env,session);
   if(request.method==="POST"&&/^\/attendance\/[0-9a-f-]{36}\/edit$/i.test(url.pathname))return await editAttendance(request,env,session,url.pathname.split("/")[2]);
   if(request.method==="GET"&&url.pathname==="/attendance/me")return await myAttendance(url,env,session);
+  if(request.method==="POST"&&/^\/attendance\/[0-9a-f-]{36}\/objection$/i.test(url.pathname))return await createObjection(request,env,session,url.pathname.split("/")[2]);
+  if(request.method==="GET"&&url.pathname==="/me/objections")return await listMyObjections(env,session);
+  if(request.method==="POST"&&url.pathname==="/attendance/objections/decision")return await decideObjection(request,env,session);
+  if(request.method==="GET"&&url.pathname==="/admin/objections")return await listObjections(url,env,session);
+  if(request.method==="GET"&&url.pathname==="/settings")return await getSettings(env,session);
+  if(request.method==="PATCH"&&url.pathname==="/settings")return await patchSetting(request,env,session);
   if(request.method==="GET"&&url.pathname==="/attendance/team")return await teamAttendance(url,env,session);
   if(request.method==="POST"&&url.pathname==="/attendance/review")return await reviewAttendance(request,env,session);
   if(request.method==="POST"&&url.pathname==="/leave/weekly-rest")return await requestWeeklyRest(request,env,session);

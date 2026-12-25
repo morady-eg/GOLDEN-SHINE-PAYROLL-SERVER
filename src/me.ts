@@ -12,11 +12,33 @@ const monthOkPattern=/^\d{4}-(0[1-9]|1[0-2])$/;
 
 export const CURRENCY="EGP";
 
-export type Money={piasters:number;amount:string;currency:string;unit:"piaster"};
+export type Money={piasters:number;amount:string;egp:string;currency:string;unit:"piaster"};
+
+// GET /auth/me: the home screen draws from this one call — who he is, where he works, whether his
+// device is approved, and the state of the month. Extracted from the router so a test can call it.
+export async function authMe(env:Env,session:Session){
+ const employee=session.employeeId
+  ?await env.DB.prepare(`SELECT e.id,e.employee_code,e.full_name,s.id AS site_id,s.name AS site_name,j.id AS job_id,j.title AS job_title
+    FROM employees e LEFT JOIN sites s ON s.id=e.site_id LEFT JOIN jobs j ON j.id=e.job_id WHERE e.id=?`).bind(session.employeeId).first<{id:string;employee_code:string;full_name:string;site_id:string|null;site_name:string|null;job_id:string|null;job_title:string|null}>()
+  :null;
+ // The removal is its own record (device_removals), so this join is the only correct way to read it.
+ const device=session.deviceId
+  ?await env.DB.prepare("SELECT d.id,d.status,r.removed_at FROM devices d LEFT JOIN device_removals r ON r.device_id=d.id WHERE d.id=?").bind(session.deviceId).first<{id:string;status:string;removed_at:string|null}>()
+  :null;
+ const month=await env.DB.prepare("SELECT month_key,status FROM payroll_periods ORDER BY month_key DESC LIMIT 1").first<{month_key:string;status:string}>();
+ return json({
+  user:{id:session.userId,role:session.role,employee_id:session.employeeId,must_change_password:session.mustChangePassword},
+  employee:employee?{id:employee.id,employee_code:employee.employee_code,full_name:employee.full_name,site:employee.site_id?{id:employee.site_id,name:employee.site_name}:null,job:employee.job_id?{id:employee.job_id,title:employee.job_title}:null}:null,
+  device:device?{id:device.id,status:device.removed_at?"removed":device.status}:null,
+  month:month?{month:month.month_key,month_status:month.status}:null
+ });
+}
 
 export function money(piasters:number|null|undefined):Money{
  const value=Math.trunc(Number(piasters??0));
- return {piasters:value,amount:formatPiasters(value),currency:CURRENCY,unit:"piaster"};
+ // `egp` is the string the app shows as-is: no division anywhere in the client, and the piasters
+ // stay for exactness.
+ return {piasters:value,amount:formatPiasters(value),egp:formatPiasters(value),currency:CURRENCY,unit:"piaster"};
 }
 
 function cairoToday():string{
@@ -42,7 +64,7 @@ export async function myPayslip(env:Env,actor:Session,month:string,requestedEmpl
  if(!monthOk(month))return json({error:"INVALID_MONTH"},400);
  const employee=await env.DB.prepare("SELECT id,employee_code,full_name FROM employees WHERE id=?").bind(actor.employeeId).first<{id:string;employee_code:string;full_name:string}>();
  const period=await periodFor(env,month);
- const empty={month,employee,currency:CURRENCY,unit:"piaster",state:"not_calculated",approved:false,approved_at:null,gross_entitlement:null,net_pay:null,base_pay:money(0),earnings:{total:money(0),items:[]},deductions:{requested:money(0),withheld:money(0),uncollected:money(0),items:[]},lateness:null,message:"لم يتم حساب مرتب هذا الشهر بعد"};
+ const empty={month,month_status:period?period.status:"open",employee,currency:CURRENCY,unit:"piaster",state:"not_calculated",approved:false,approved_at:null,gross_entitlement:null,net_pay:null,base_pay:money(0),earnings:{total:money(0),items:[]},deductions:{requested:money(0),withheld:money(0),uncollected:money(0),items:[]},lateness:null,message:"لم يتم حساب مرتب هذا الشهر بعد"};
  if(!period)return json(empty);
  const pe=await env.DB.prepare("SELECT id,base_salary_piasters,salary_snapshot_json,salary_source_version FROM payroll_period_employees WHERE payroll_period_id=? AND employee_id=?").bind(period.id,actor.employeeId).first<{id:string;base_salary_piasters:number;salary_snapshot_json:string;salary_source_version:string}>();
  if(!pe)return json({...empty,state:"not_in_roster",message:"لم يتم إدراجك في قائمة هذا الشهر"});
@@ -64,6 +86,8 @@ export async function myPayslip(env:Env,actor:Session,month:string,requestedEmpl
   approved:!!approval,
   approved_at:approval?.created_at??null,
   period_status:period.status,
+  // The chip on the screen: a closed month is paid, an open one is not.
+  month_status:period.status,
   base_salary:money(pe.base_salary_piasters),
   days:{payable:calculation.payable_days,absence:calculation.absence_days},
   base_pay:money(final?final.base_pay_piasters:calculation.base_pay_piasters),
@@ -95,6 +119,7 @@ export async function myMoney(env:Env,actor:Session){
  const days=Object.fromEntries((attendance.results||[]).map(row=>[row.status,row.n]));
  const base={
   month,
+  month_status:period?period.status:"open",
   currency:CURRENCY,
   unit:"piaster",
   days:{accepted:days.accepted??0,pending_review:days.pending_review??0,rejected:days.rejected??0,in_progress:days.in_progress??0},

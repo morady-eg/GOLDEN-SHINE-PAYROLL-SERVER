@@ -4,7 +4,7 @@ import { notify } from "./notifications.ts";
 
 export interface Env { DB: D1Database; CORS_ALLOWED_ORIGINS?: string }
 type User = {id:string;username:string;password_hash:string;password_salt:string;role:string;employee_id:string|null;is_active:number;token_version:number;must_change_password:number};
-export type Session = {userId:string;role:string;employeeId:string|null;mustChangePassword:boolean;tokenVersion:number};
+export type Session = {userId:string;role:string;employeeId:string|null;mustChangePassword:boolean;tokenVersion:number;deviceId?:string|null};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
 const b64=(b:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
@@ -68,7 +68,10 @@ export async function login(request:Request,env:Env):Promise<Response>{
  const iterations=Number(parts[1]);if(!Number.isInteger(iterations)||iterations<100000||iterations>600000)return reply({error:"AUTH_UNAVAILABLE"},503);
  const candidate=await derive(password,user.password_salt,iterations);
  if(!safeEqual(candidate,parts[2])||user.is_active!==1){await delay(delayMs);await recordAttempt(env,{identifier,userId:user.id,deviceId:null,ip,result:"bad_password"});return reply({error:"INVALID_CREDENTIALS"},401);}
- const fpHash=await sha(fingerprint);let device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();
+ const fpHash=await sha(fingerprint);let device=await env.DB.prepare("SELECT d.id,d.status,r.removed_at FROM devices d LEFT JOIN device_removals r ON r.device_id=d.id WHERE d.user_id=? AND d.device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string;removed_at:string|null}>();
+ // A removed device is finished: the guard does not allow approved -> pending, and a block is an ops
+ // decision. The reinstalled app registers a new fingerprint, which waits for approval normally.
+ if(device&&device.removed_at){await recordAttempt(env,{identifier,userId:user.id,deviceId:device.id,ip,result:"device_removed"});return reply({error:"DEVICE_REMOVED"},409);}
  if(!device){
   // Spec: the first device logs in directly; any other device needs Ops approval.
   const existing=await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE user_id=?").bind(user.id).first<{n:number}>();
@@ -76,7 +79,7 @@ export async function login(request:Request,env:Env):Promise<Response>{
   const id=uuid();
   if(firstDevice)await env.DB.prepare("INSERT OR IGNORE INTO devices(id,user_id,device_fingerprint_hash,status,approved_at) VALUES(?,?,?,'approved',?)").bind(id,user.id,fpHash,now()).run();
   else await env.DB.prepare("INSERT OR IGNORE INTO devices(id,user_id,device_fingerprint_hash,status) VALUES(?,?,?,'pending')").bind(id,user.id,fpHash).run();
-  device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();
+  device=await env.DB.prepare("SELECT d.id,d.status,r.removed_at FROM devices d LEFT JOIN device_removals r ON r.device_id=d.id WHERE d.user_id=? AND d.device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string;removed_at:string|null}>();
  }
  if(!device)return reply({error:"AUTH_UNAVAILABLE"},503);if(device.status==="blocked")return reply({error:"DEVICE_BLOCKED"},403);// A pending device is a state, not a permission: the credentials were right and the device is waiting
  // for a decision, so the answer is 409 (the same rule as every other state conflict).
@@ -95,18 +98,18 @@ export async function login(request:Request,env:Env):Promise<Response>{
 }
 export async function requireSession(request:Request,env:Env):Promise<Session|null>{
  const token=tokenFrom(request);if(!token)return null;const tokenHash=await sha(token);
- const row=await env.DB.prepare(`SELECT u.id AS user_id,u.role,u.employee_id,u.must_change_password,u.token_version
+ const row=await env.DB.prepare(`SELECT u.id AS user_id,u.role,u.employee_id,u.must_change_password,u.token_version,s.device_id AS device_id
  FROM sessions s JOIN users u ON u.id=s.user_id JOIN devices d ON d.id=s.device_id
  LEFT JOIN employees e ON e.id=u.employee_id
  WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND s.last_seen_at>? AND s.token_version=u.token_version AND u.is_active=1 AND d.status='approved' AND (u.employee_id IS NULL OR e.employment_status='active')`)
- .bind(tokenHash,now(),new Date(Date.now()-SESSION_IDLE_DAYS*86400000).toISOString()).first<{user_id:string;role:string;employee_id:string|null;must_change_password:number;token_version:number}>();
+ .bind(tokenHash,now(),new Date(Date.now()-SESSION_IDLE_DAYS*86400000).toISOString()).first<{user_id:string;role:string;employee_id:string|null;must_change_password:number;token_version:number;device_id:string}>();
  if(!row)return null;
  // Sliding, but not on every request: only once the stored timestamp is older than the refresh
  // window, which is one write per hour per session instead of one per call.
  const seenAt=await env.DB.prepare("SELECT last_seen_at FROM sessions WHERE token_hash=?").bind(tokenHash).first<{last_seen_at:string}>();
  const staleBefore=new Date(Date.now()-SESSION_REFRESH_MINUTES*60000).toISOString();
  if(!seenAt||seenAt.last_seen_at<staleBefore)await env.DB.prepare("UPDATE sessions SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now(),tokenHash).run();
- return {userId:row.user_id,role:row.role,employeeId:row.employee_id,mustChangePassword:row.must_change_password===1,tokenVersion:row.token_version};
+ return {userId:row.user_id,role:row.role,employeeId:row.employee_id,mustChangePassword:row.must_change_password===1,tokenVersion:row.token_version,deviceId:row.device_id};
 }
 export async function logout(request:Request,env:Env):Promise<Response>{
  const token=tokenFrom(request);if(!token)return reply({error:"UNAUTHORIZED"},401);const hash=await sha(token);

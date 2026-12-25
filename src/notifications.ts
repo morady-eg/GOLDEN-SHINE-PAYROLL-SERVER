@@ -14,7 +14,14 @@ export async function listNotifications(url:URL,env:Env,actor:Session){
  if(!Number.isInteger(limit)||limit<1||limit>200)return json({error:"INVALID_FILTER"},400);
  const rows=await env.DB.prepare("SELECT id,kind,title,body,payload_json,created_at,read_at FROM notifications WHERE user_id=? AND (?=0 OR read_at IS NULL) ORDER BY created_at DESC LIMIT ?").bind(actor.userId,unreadOnly?1:0,limit).all();
  const unread=await env.DB.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND read_at IS NULL").bind(actor.userId).first<{n:number}>();
- return json({notifications:rows.results||[],unread_count:unread?.n||0});
+ // payload_json is a stored string; the app should not have to parse it, so it goes out as an object.
+ const notifications=(rows.results||[]).map((n:Record<string,unknown>)=>{
+  const raw=n.payload_json as string|null|undefined;
+  let payload:unknown=null;
+  if(typeof raw==="string"){try{payload=JSON.parse(raw);}catch{payload=null;}}
+  return {...n,payload,payload_json:undefined};
+ });
+ return json({notifications,unread_count:unread?.n||0});
 }
 export async function markNotificationRead(request:Request,env:Env,actor:Session,notificationId:string){
  if(!idOk(notificationId))return json({error:"INVALID_NOTIFICATION"},400);

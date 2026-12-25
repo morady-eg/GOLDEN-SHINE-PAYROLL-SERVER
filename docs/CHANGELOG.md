@@ -405,3 +405,43 @@ was rejected before deployment and rebuilt from `sqlite_master` on a database bu
 chain. `tests/deduction-trigger-preservation.test.mjs` now fails if any of those blocks, or the
 trigger order that keeps `DEDUCTION_TRANSITION_NOT_ALLOWED` as the answer for a forbidden transition,
 goes missing.
+
+## Employee app surface (`0084`)
+
+The six routes the employee app needs, plus the ready EGP strings on every amount it reads.
+`GET /attendance/preview` answers the whole punch screen from the server (nearest site, distance,
+inside the fence, the shift, the window, what was punched today, the next action). `POST
+/attendance/{id}/objection` records an objection, moves the day to `pending_review` and refuses a
+closed month with `409 MONTH_CLOSED`; `GET /me/objections` and `POST /attendance/objections/decision`
+complete it. `GET /me/devices` and `DELETE /me/devices/{id}` give the device screen; a removal is its
+own record because the device guard accepts no self-decision, and the current device cannot be
+removed. `POST /app/log` stores an app error with its context scrubbed of anything that looks like a
+credential, and `GET /admin/app-logs` reads it behind `audit.read`. `month_status` rides on the
+payslip, the money summary and every listed row. `money()` now carries `egp` next to `piasters`, and
+the deduction, extra-shift and bonus lists carry `amount_egp` and `month_status` per row. `POST
+/attendance/punch` takes an optional `idempotency_key`: the same key and body returns the first answer
+with `replayed:true`, a different body is `409 IDEMPOTENCY_KEY_REUSED`.
+
+## Settings as rows, and the admin objection list (`0085`)
+
+`GET /settings` and `PATCH /settings` read and write the one `settings` table: a setting is a row, not
+a column in code and not a constant in a handler, so the grace work and the admin settings screen look
+at the same place. A write needs `permissions.manage`, a reason of at least five characters, and it
+lands an audit event with the before and after values. `GET /admin/objections` lists the objections
+with the employee, the punch they are about, the reason and the state, filtered by status and date,
+scoped to the supervisor's assigned employees like every other review route.
+
+## Fix: `/auth/me` read a column that does not exist
+
+`/auth/me` selected `removed_at` straight from `devices`, but a removal lives in `device_removals`
+(the devices row keeps the ops decision). On staging that made the route answer 500 for every user
+with a device. The query now joins `device_removals` like `listMyDevices` does, and the payload is
+extracted into `authMe()` in `src/me.ts` so a test calls it directly instead of trusting the router.
+
+## Fix: an objection against an accepted day
+
+An accepted day carries the reviewer who accepted it, and the review guard only allows a fresh
+un-review, so the objection was refused with `409 OBJECTION_REJECTED` on exactly the days an employee
+most wants to dispute. The objection now clears `reviewed_by`/`reviewed_at` and stamps `updated_at`,
+which is the un-review the guard accepts, and the day goes back to `pending_review` with
+`review_reason='OBJECTION'`.

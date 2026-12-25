@@ -2,6 +2,7 @@ import { MAX_BODY_BYTES } from "./api.ts";
 import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
 import { validMonthFilter } from "./month-filter.ts";
+import { withMoneyView, monthStatusMap } from "./money-view.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -97,7 +98,8 @@ export async function listDeductions(url:URL,env:Env,actor:Session):Promise<Resp
  query+=" ORDER BY d.created_at DESC,d.id DESC LIMIT ?";
  binds.push(limit);
  const rows=await env.DB.prepare(query).bind(...binds).all();
- return json({deductions:rows.results||[]});
+ const statuses=await monthStatusMap(env);
+ return json({deductions:withMoneyView((rows.results||[]) as Array<Record<string,unknown>>,statuses,row=>String(row.month_key??""))});
 }
 
 type ExpenseCap={cap_piasters:number;used_piasters:number;remaining_piasters:number;amount_piasters:number};
