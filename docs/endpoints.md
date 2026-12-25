@@ -19,7 +19,7 @@ every route below the session check and are not repeated in each row.
 | GET | `/app/version` | `getAppVersion` (app-releases.ts) | anyone, no session | `app` `version_code` | `APP_VERSION_UNAVAILABLE` `INVALID_APP_VERSION_QUERY` |
 | POST | `/auth/login` | `login` (identity.ts) | anyone, no session | — | `AUTH_UNAVAILABLE` `DEVICE_BLOCKED` `DEVICE_PENDING_APPROVAL` `INVALID_CREDENTIALS` `INVALID_REQUEST` `RATE_LIMITED` |
 | POST | `/auth/logout` | `logout` (identity.ts) | anyone, no session | — | `UNAUTHORIZED` |
-| POST | `/auth/password-reset/request` | `requestPasswordReset` (identity.ts) | anyone, no session | — | `INVALID_REQUEST` `RATE_LIMITED` `RESET_LIMIT_REACHED` `RESET_NOT_AVAILABLE` |
+| POST | `/auth/password-reset/request` | `requestPasswordReset` (identity.ts) | anyone, no session | — | `INVALID_REQUEST` `RATE_LIMITED` |
 | POST | `/auth/password-reset/complete` | `completePasswordReset` (identity.ts) | anyone, no session | — | `CONCURRENT_UPDATE` `INVALID_REQUEST` `PASSWORD_POLICY` `RESET_CODE_EXPIRED` `RESET_CODE_INVALID` `RESET_NOT_AVAILABLE` |
 | GET | `/auth/me` | `inline` | any signed-in session | — | — |
 | POST | `/auth/change-password` | `changePassword` (identity.ts) | any signed-in session + reachable mid password change | — | `AUTH_UNAVAILABLE` `CONCURRENT_UPDATE` `INVALID_CREDENTIALS` `INVALID_REQUEST` `PASSWORD_POLICY` `PASSWORD_REUSE` `UNAUTHORIZED` |
@@ -121,6 +121,7 @@ every route below the session check and are not repeated in each row.
 | GET | `/admin/users` | `listUsers` (users.ts) | `ops_manager` only (guard on the route line) | — | `FORBIDDEN` |
 | POST | `/admin/users` | `createUser` (users.ts) | `ops_manager` only (guard on the route line) | — | `CREATE_FAILED` `FORBIDDEN` `INVALID_REQUEST` `USER_CONFLICT` |
 | POST | `/admin/users/update` | `updateUser` (users.ts) | `ops_manager` only (guard on the route line) | — | `CONCURRENT_UPDATE` `FORBIDDEN` `GENERAL_SUPERVISOR_MUST_NOT_HAVE_EMPLOYEE_LINK` `GS_HAS_ACTIVE_ASSIGNMENTS` `INVALID_REQUEST` `NOT_FOUND` |
+| POST | `/admin/users/password-reset` | `adminResetPassword` (users.ts) | `ops_manager` only (guard on the route line) | — | `FORBIDDEN` `INVALID_REQUEST` `NOT_FOUND` `REASON_REQUIRED` |
 | GET | `/admin/devices` | `listDevices` (identity.ts) | `ops_manager` only (guard on the route line) | — | `FORBIDDEN` |
 | POST | `/admin/devices/decision` | `decideDevice` (identity.ts) | `ops_manager` only (guard on the route line) | — | `CONCURRENT_UPDATE` `FORBIDDEN` `INVALID_REQUEST` `INVALID_STATE` `NOT_FOUND` `SELF_APPROVAL_FORBIDDEN` |
 

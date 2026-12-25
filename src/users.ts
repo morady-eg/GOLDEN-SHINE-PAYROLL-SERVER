@@ -1,3 +1,4 @@
+import { MAX_BODY_BYTES } from "./api.ts";
 import { fromB64Url, type Env, type Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
 
@@ -11,10 +12,18 @@ async function makePasswordRecord(password:string){
  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:fromB64Url(salt),iterations:100000},key,256);
  return {salt,hash:"pbkdf2-sha256$100000$"+b64(bits)};
 }
+// A temporary password ops hands over: no ambiguous characters, always meets the policy.
+async function temporaryPassword(){
+ const alphabet="abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+ let value="";
+ while(value.length<12){const bytes=crypto.getRandomValues(new Uint8Array(1));const pick=alphabet[bytes[0]%alphabet.length];if(!value.includes(pick))value+=pick;}
+ const record=await makePasswordRecord(value);
+ return {value,hash:record.hash,salt:record.salt};
+}
 async function read(req:Request):Promise<Record<string,unknown>>{
- const declared=Number(req.headers.get("content-length")||0);if(declared>8192||!req.body)throw new Error("BODY");
+ const declared=Number(req.headers.get("content-length")||0);if(declared> MAX_BODY_BYTES||!req.body)throw new Error("BODY");
  const reader=req.body.getReader(),chunks:Uint8Array[]=[];let size=0;
- while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>8192){await reader.cancel();throw new Error("SIZE");}chunks.push(part.value);}
+ while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size> MAX_BODY_BYTES){await reader.cancel();throw new Error("SIZE");}chunks.push(part.value);}
  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
  const value=JSON.parse(new TextDecoder().decode(bytes));if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("BODY");return value as Record<string,unknown>;
 }
@@ -91,4 +100,29 @@ export async function updateUser(req:Request,env:Env,actor:Session){
  if(!result[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
  if(password!==undefined&&!result[3].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
  return reply({ok:true,user:{id:userId,role:nextRole,is_active:nextActive===1,employee_id:nextEmployeeId},sessions_revoked:true,password_reset:password!==undefined});
+}
+
+// A forgotten password with no national ID on file, or an employee who has used his five codes:
+// ops resets it from the file. The temporary password is returned once so ops can hand it over, it
+// is never stored in clear, and the account must change it at first login.
+export async function adminResetPassword(request:Request,env:Env,actor:Session):Promise<Response>{
+ if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("users.manage"))return reply({error:"FORBIDDEN"},403);
+ let body:Record<string,unknown>;try{body=await read(request)}catch{return reply({error:"INVALID_REQUEST"},400)}
+ const userId=typeof body.user_id==="string"?body.user_id:"";
+ const reason=typeof body.reason==="string"?body.reason.trim():"";
+ if(!idOk(userId))return reply({error:"INVALID_REQUEST"},400);
+ if(reason.length<1||reason.length>500)return reply({error:"REASON_REQUIRED"},400);
+ const target=await env.DB.prepare("SELECT id,role,is_active FROM users WHERE id=?").bind(userId).first<{id:string;role:string;is_active:number}>();
+ if(!target)return reply({error:"NOT_FOUND"},404);
+ if(target.role==="ops_manager"&&target.id!==actor.userId)return reply({error:"FORBIDDEN"},403);
+ const temporary=await temporaryPassword();
+ const at=now(),requestId=uuid();
+ const result=await env.DB.batch([
+  env.DB.prepare("UPDATE users SET password_hash=?,password_salt=?,must_change_password=1,token_version=token_version+1,updated_at=? WHERE id=?").bind(temporary.hash,temporary.salt,at,userId),
+  env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(at,userId),
+  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,reason,request_id) VALUES(?,?,?,?,?,?,?,?,?,?)")
+   .bind(requestId,actor.userId,actor.role,"auth.password_reset_by_ops","user",userId,JSON.stringify({must_change_password:false}),JSON.stringify({must_change_password:true,sessions_revoked:true}),reason,requestId),
+ ]);
+ if(!result[0].meta.changes)return reply({error:"NOT_FOUND"},404);
+ return reply({ok:true,user_id:userId,temporary_password:temporary.value,must_change_password:true,audit_event_id:requestId});
 }

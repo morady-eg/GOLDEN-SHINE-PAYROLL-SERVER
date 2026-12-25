@@ -102,12 +102,15 @@ test("Ops can set a password for a user from the admin side",async()=>{
 test("a forgotten password can be reset with mobile and national ID, once, inside two minutes",async()=>{
  const requested=await result(await requestPasswordReset(post("/auth/password-reset/request",{mobile,national_id:nationalId}),env));
  assert.equal(requested.status,200,JSON.stringify(requested.body));
- assert.match(requested.body.code,/^\d{6}$/);
- const expiresIn=Date.parse(requested.body.expires_at)-Date.now();
+ assert.equal(requested.body.code,undefined,"the code never comes back in the response");
+ const delivered=await db.prepare("SELECT body,payload_json FROM notifications WHERE user_id=? AND kind='auth.password_reset_code' ORDER BY created_at DESC LIMIT 1").bind(employeeUser).first();
+ assert.ok(delivered,"the code reaches the user's own notifications");
+ const code=/الكود (\d{6})/.exec(delivered.body)[1];
+ const expiresIn=Date.parse(JSON.parse(delivered.payload_json).expires_at)-Date.now();
  assert.ok(expiresIn>60000&&expiresIn<=120000,"code must live two minutes, got "+expiresIn+"ms");
- const completed=await result(await completePasswordReset(post("/auth/password-reset/complete",{mobile,national_id:nationalId,code:requested.body.code,new_password:"newpass1"}),env));
+ const completed=await result(await completePasswordReset(post("/auth/password-reset/complete",{mobile,national_id:nationalId,code,new_password:"newpass1"}),env));
  assert.equal(completed.status,200,JSON.stringify(completed.body));
- const reused=await result(await completePasswordReset(post("/auth/password-reset/complete",{mobile,national_id:nationalId,code:requested.body.code,new_password:"another1"}),env));
+ const reused=await result(await completePasswordReset(post("/auth/password-reset/complete",{mobile,national_id:nationalId,code,new_password:"another1"}),env));
  assert.equal(reused.status,400);
  assert.equal(reused.body.error,"RESET_CODE_INVALID");
  const login3=await result(await login(post("/auth/login",{username:"employee1",password:"newpass1",device_fingerprint:"first-device-fingerprint-0001"}),env));
@@ -116,16 +119,20 @@ test("a forgotten password can be reset with mobile and national ID, once, insid
 
 test("the reset refuses an unknown pair, an expired code, and more than five requests a day",async()=>{
  const unknown=await result(await requestPasswordReset(post("/auth/password-reset/request",{mobile:"01099999999",national_id:nationalId}),env));
- assert.equal(unknown.status,400);
- assert.equal(unknown.body.error,"RESET_NOT_AVAILABLE");
+ assert.equal(unknown.status,200,"an unknown pair gets the same answer as a real one");
+ assert.equal(unknown.body.code,undefined);
  const fresh=await result(await requestPasswordReset(post("/auth/password-reset/request",{mobile,national_id:nationalId}),env));
  assert.equal(fresh.status,200,JSON.stringify(fresh.body));
+ const delivered=await db.prepare("SELECT body FROM notifications WHERE user_id=? AND kind='auth.password_reset_code' ORDER BY created_at DESC LIMIT 1").bind(employeeUser).first();
+ const freshCode=/الكود (\d{6})/.exec(delivered.body)[1];
  await db.prepare("UPDATE password_reset_codes SET expires_at='2026-12-24T19:00:00.000Z' WHERE user_id=? AND consumed_at IS NULL").bind(employeeUser).run();
- const expired=await result(await completePasswordReset(post("/auth/password-reset/complete",{mobile,national_id:nationalId,code:fresh.body.code,new_password:"newpass2"}),env));
+ const expired=await result(await completePasswordReset(post("/auth/password-reset/complete",{mobile,national_id:nationalId,code:freshCode,new_password:"newpass2"}),env));
  assert.equal(expired.status,400);
  assert.equal(expired.body.error,"RESET_CODE_EXPIRED");
  let last;
  for(let i=0;i<5;i++)last=await result(await requestPasswordReset(post("/auth/password-reset/request",{mobile,national_id:nationalId}),env));
- assert.equal(last.status,429);
- assert.equal(last.body.error,"RESET_LIMIT_REACHED");
+ assert.equal(last.status,200,"the sixth request in a day answers like the first");
+ assert.equal(last.body.code,undefined);
+ const codes=await db.prepare("SELECT COUNT(*) AS n FROM password_reset_codes WHERE user_id=? AND created_at>datetime('now','-1 day')").bind(employeeUser).first();
+ assert.ok(codes.n<=6,"no more codes are minted once the daily five are used");
 });

@@ -241,3 +241,23 @@ with two statuses; two of them were split by introducing `EMPLOYEE_NOT_ACTIVE` (
 `INVALID_PUNCH_TIMES` (400) beside the shipped codes, and `SUPERVISOR_IDENTITY_REQUIRED` was corrected
 to 403. No shipped code was renamed. `tests/api-errors-table.test.mjs` fails when a code appears that
 is not in the table, or when one code returns two statuses.
+
+## Part two, closed: the code never leaves the server, ops can always reset, and no one can lock an account
+
+- `POST /auth/password-reset/request` no longer returns the code. The code goes to the user's own
+  notifications and devices (`notify`, kind `auth.password_reset_code`), and the response is the same
+  sentence for a real pair, an unknown pair, an inactive employee and an account that has used its
+  five codes — so it cannot be used to test who exists. The IP limit (30 per 15 minutes) stays.
+- `POST /admin/users/password-reset` is new: `ops_manager` + `users.manage`, a temporary 12-character
+  password returned once, `must_change_password=1`, every session revoked, and an `audit_events` row
+  that carries the reason and never the password.
+- Login no longer locks an account. The per-account cap (8 in 15 minutes, which let anyone shut an
+  employee out by failing on his name) is gone; a wrong password now waits 1, 2, 4 seconds and every
+  attempt is written to `audit_events` as `auth.login_failed` with a hashed identifier. The IP limit
+  stays as flood protection, and the request timeout is 25 s so the delay cannot outlive it.
+- `RESET_NOT_AVAILABLE` answers 403 instead of 400, because it is a permission-shaped refusal.
+- One body limit everywhere: the 18 files that each carried `8192` now read `MAX_BODY_BYTES` from
+  `src/api.ts`, so the gate and the parsers agree on 64 KB.
+- `docs/review/03-roles-and-permissions.md`: the five roles, the 45 keys, each role's ceiling, the
+  per-user override, and the finding that overrides only ever remove: a `grant` row is stored, shown
+  in the admin screen, and changes nothing.

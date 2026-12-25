@@ -1,3 +1,4 @@
+import { MAX_BODY_BYTES } from "./api.ts";
 import { loadPermissions } from "./authorization.ts";
 import { notify } from "./notifications.ts";
 
@@ -14,7 +15,7 @@ const ITERATIONS=100000;
 async function derive(password:string,salt:string,iterations=ITERATIONS){const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:fromB64Url(salt),iterations},key,256);return b64(bits);}
 async function passwordRecord(password:string){const salt=b64(crypto.getRandomValues(new Uint8Array(16)).buffer);return {salt,hash:`pbkdf2-sha256$${ITERATIONS}$${await derive(password,salt)}`};}
 function safeEqual(a:string,b:string){if(a.length!==b.length)return false;let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0;}
-async function body(request:Request){const declared=Number(request.headers.get("content-length")||0);if(declared>8192||!request.body)throw new Error("large");const reader=request.body.getReader();const chunks:Uint8Array[]=[];let size=0;while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>8192){await reader.cancel();throw new Error("large");}chunks.push(part.value);}const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}const x=JSON.parse(new TextDecoder().decode(bytes)) as Record<string,unknown>;if(!x||typeof x!=="object"||Array.isArray(x))throw new Error("body");return x;}
+async function body(request:Request){const declared=Number(request.headers.get("content-length")||0);if(declared> MAX_BODY_BYTES||!request.body)throw new Error("large");const reader=request.body.getReader();const chunks:Uint8Array[]=[];let size=0;while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size> MAX_BODY_BYTES){await reader.cancel();throw new Error("large");}chunks.push(part.value);}const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}const x=JSON.parse(new TextDecoder().decode(bytes)) as Record<string,unknown>;if(!x||typeof x!=="object"||Array.isArray(x))throw new Error("body");return x;}
 function clientIp(request:Request){return request.headers.get("CF-Connecting-IP")||"unknown";}
 // Session policy. A session lives 30 days from the moment it is created, and dies after 7 idle
 // days; `last_seen_at` is refreshed at most once an hour so a busy client does not write to D1 on
@@ -46,17 +47,21 @@ export async function login(request:Request,env:Env):Promise<Response>{
  updated_at=excluded.updated_at RETURNING attempt_count`;
  const rate=await env.DB.prepare(upsertRate).bind(rateKey,stamp,stamp).first<{attempt_count:number}>();
  const ipRate=await env.DB.prepare(upsertRate).bind(ipRateKey,stamp,stamp).first<{attempt_count:number}>();
- if(!rate||!ipRate||rate.attempt_count>8||ipRate.attempt_count>600)return reply({error:"RATE_LIMITED"},429);
+ // No per-account lock: anyone who knows a username could hold that account shut. The IP limit
+ // stays as flood protection, and a wrong password pays a growing delay instead.
+ if(!ipRate||ipRate.attempt_count>600)return reply({error:"RATE_LIMITED"},429);
+ const priorFailures=rate?Math.max(0,rate.attempt_count-1):0;
+ const delayMs=priorFailures<=3?0:Math.min(2**(priorFailures-3),4)*1000;
  const userColumns="SELECT u.id,u.username,u.password_hash,u.password_salt,u.role,u.employee_id,u.is_active,u.token_version,u.must_change_password FROM users u";
  const usernameWhere=" WHERE u.username=? AND (u.employee_id IS NULL OR EXISTS (SELECT 1 FROM employees e WHERE e.id=u.employee_id AND e.employment_status='active'))";
  const user=byMobile
   ? await env.DB.prepare(userColumns+" JOIN employees e ON e.id=u.employee_id WHERE e.mobile=? AND e.employment_status='active'").bind(identifier).first<User>()
   : await env.DB.prepare(userColumns+usernameWhere).bind(username).first<User>();
- if(!user){await derive(password,"MDAwMDAwMDAwMDAwMDAwMA==",100000);return reply({error:"INVALID_CREDENTIALS"},401)}
+ if(!user){await derive(password,"MDAwMDAwMDAwMDAwMDAwMA==",100000);await delay(delayMs);await recordAttempt(env,{identifier,userId:null,deviceId:null,ip,result:"no_user"});return reply({error:"INVALID_CREDENTIALS"},401)}
  const parts=user.password_hash.split("$");if(parts.length!==3||parts[0]!=="pbkdf2-sha256")return reply({error:"AUTH_UNAVAILABLE"},503);
  const iterations=Number(parts[1]);if(!Number.isInteger(iterations)||iterations<100000||iterations>600000)return reply({error:"AUTH_UNAVAILABLE"},503);
  const candidate=await derive(password,user.password_salt,iterations);
- if(!safeEqual(candidate,parts[2])||user.is_active!==1)return reply({error:"INVALID_CREDENTIALS"},401);
+ if(!safeEqual(candidate,parts[2])||user.is_active!==1){await delay(delayMs);await recordAttempt(env,{identifier,userId:user.id,deviceId:null,ip,result:"bad_password"});return reply({error:"INVALID_CREDENTIALS"},401);}
  const fpHash=await sha(fingerprint);let device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();
  if(!device){
   // Spec: the first device logs in directly; any other device needs Ops approval.
@@ -166,6 +171,18 @@ type ResetAccount={user_id:string;employment_status:string;is_active:number};
 async function resetAccount(env:Env,mobile:string,nationalId:string){
  return env.DB.prepare("SELECT u.id AS user_id,e.employment_status,u.is_active FROM employees e JOIN users u ON u.employee_id=e.id WHERE e.mobile=? AND e.national_id=?").bind(mobile,nationalId).first<ResetAccount>();
 }
+const delay=(ms:number)=>ms>0?new Promise<void>(resolve=>setTimeout(resolve,ms)):Promise.resolve();
+// Every failed sign-in is written to the audit trail. The identifier is hashed: the trail says
+// "someone tried this account" without turning the log into a list of phone numbers.
+async function recordAttempt(env:Env,input:{identifier:string;userId:string|null;deviceId:string|null;ip:string;result:string}){
+ try{
+  const requestId=uuid();
+  await env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,reason,request_id) VALUES(?,?,?,?,?,?,?,?,?)")
+   .bind(requestId,input.userId,"system","auth.login_failed","user",await sha(input.identifier),JSON.stringify({result:input.result,device_id:input.deviceId}),input.result,requestId).run();
+ }catch(error){
+  console.warn(JSON.stringify({event:"auth.attempt_log_failed",error:error instanceof Error?error.message:"unknown"}));
+ }
+}
 function resetCode():string{
  const bytes=crypto.getRandomValues(new Uint8Array(4));
  const n=((bytes[0]<<24)|(bytes[1]<<16)|(bytes[2]<<8)|bytes[3])>>>0;
@@ -176,7 +193,7 @@ function resetCode():string{
 // otherwise mobile + national ID answers with a code on screen: single use, 2 minutes,
 // 5 a day, then "contact your supervisor". There is no push infrastructure on this server
 // yet (gaps list item 36), so this endpoint is the path that exists today.
-export async function requestPasswordReset(request:Request,env:Env):Promise<Response>{
+export async function requestPasswordReset(request:Request,env:Env,background?:{waitUntil(promise:Promise<unknown>):void}|null):Promise<Response>{
  let data:Record<string,unknown>;try{data=await body(request)}catch{return reply({error:"INVALID_REQUEST"},400)}
  const mobile=typeof data.mobile==="string"?data.mobile.trim():"";
  const nationalId=typeof data.national_id==="string"?data.national_id.trim():"";
@@ -190,17 +207,29 @@ export async function requestPasswordReset(request:Request,env:Env):Promise<Resp
  updated_at=excluded.updated_at RETURNING attempt_count`;
  const ipRate=await env.DB.prepare(upsert).bind(ipKey,stamp,stamp).first<{attempt_count:number}>();
  if(!ipRate||ipRate.attempt_count>30)return reply({error:"RATE_LIMITED"},429);
+ // The same answer for a real account, an unknown pair, an inactive employee and an account that
+ // has used its five codes: the response must not say whether this person exists.
+ const uniform=()=>reply({ok:true,message:"لو بياناتك صحيحة، هيوصلك كود على تليفونك. لو مفيش كود، كلّم مدير التشغيل."});
  const account=await resetAccount(env,mobile,nationalId);
- if(!account||account.is_active!==1||account.employment_status!=="active")return reply({error:"RESET_NOT_AVAILABLE"},400);
+ if(!account||account.is_active!==1||account.employment_status!=="active")return uniform();
  const used=await env.DB.prepare("SELECT COUNT(*) AS n FROM password_reset_codes WHERE user_id=? AND created_at>datetime('now','-1 day')").bind(account.user_id).first<{n:number}>();
- if((used?.n||0)>=5)return reply({error:"RESET_LIMIT_REACHED",message:"Contact your supervisor."},429);
+ if((used?.n||0)>=5)return uniform();
  const code=resetCode();const codeHash=await sha(code);const id=uuid();const at=now();const expires=new Date(Date.now()+120000).toISOString();const requestId=uuid();
  await env.DB.batch([
   env.DB.prepare("UPDATE password_reset_codes SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL").bind(at,account.user_id),
   env.DB.prepare("INSERT INTO password_reset_codes(id,user_id,code_hash,expires_at,request_id,created_at) VALUES(?,?,?,?,?,?)").bind(id,account.user_id,codeHash,expires,requestId,at),
-  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) VALUES(?,?,?,?,?,?,?,?)").bind(uuid(),account.user_id,"system","auth.password_reset_requested","user",account.user_id,JSON.stringify({expires_at:expires}),requestId)
+  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) VALUES(?,?,?,?,?,?,?,?)").bind(uuid(),account.user_id,"system","auth.password_reset_requested","user",account.user_id,JSON.stringify({expires_at:expires,delivery:"device"}),requestId)
  ]);
- return reply({ok:true,code,expires_at:expires,attempts_left:5-((used?.n||0)+1)});
+ // The code goes to the user's own devices, never into the response. An account with no registered
+ // device gets the notification row and nothing else, which is why the message names ops.
+ await notify(env,background,{
+  userId:account.user_id,
+  kind:"auth.password_reset_code",
+  title:"كود استرجاع كلمة السر",
+  body:`الكود ${code} — صالح دقيقتين، واستخدام واحد.`,
+  payload:{expires_at:expires},
+ });
+ return uniform();
 }
 
 export async function completePasswordReset(request:Request,env:Env):Promise<Response>{
@@ -212,7 +241,7 @@ export async function completePasswordReset(request:Request,env:Env):Promise<Res
  if(!/^01\d{9}$/.test(mobile)||!/^\d{14}$/.test(nationalId)||!/^\d{6}$/.test(code))return reply({error:"INVALID_REQUEST"},400);
  if(!passwordPolicyOk(next))return reply({error:"PASSWORD_POLICY"},400);
  const account=await resetAccount(env,mobile,nationalId);
- if(!account||account.is_active!==1||account.employment_status!=="active")return reply({error:"RESET_NOT_AVAILABLE"},400);
+ if(!account||account.is_active!==1||account.employment_status!=="active")return reply({error:"RESET_NOT_AVAILABLE"},403);
  const row=await env.DB.prepare("SELECT id,code_hash,expires_at,consumed_at FROM password_reset_codes WHERE user_id=? AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1").bind(account.user_id).first<{id:string;code_hash:string;expires_at:string;consumed_at:string|null}>();
  if(!row)return reply({error:"RESET_CODE_INVALID"},400);
  if(row.expires_at<=now())return reply({error:"RESET_CODE_EXPIRED"},400);
