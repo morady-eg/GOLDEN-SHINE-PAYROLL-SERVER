@@ -48,7 +48,7 @@ export async function setUserPermissionOverride(req:Request,env:Env,actor:Sessio
  let data:Record<string,unknown>;try{data=await read(req)}catch{return reply({error:"INVALID_REQUEST"},400)}
  const userId=data.user_id,permissionKey=data.permission_key,effect=data.effect,reason=typeof data.reason==="string"?data.reason.trim():"",key=data.idempotency_key;
  if(!idOk(userId)||userId===actor.userId||typeof permissionKey!=="string"||!(PERMISSIONS as readonly string[]).includes(permissionKey)||
-  (effect!=="grant"&&effect!=="revoke")||!textOk(reason,5,500)||!keyOk(key))return reply({error:"INVALID_REQUEST"},400);
+  effect!=="revoke"||!textOk(reason,5,500)||!keyOk(key))return reply({error:"INVALID_REQUEST"},400);
  const target=await env.DB.prepare("SELECT id,role,is_active FROM users WHERE id=?").bind(userId).first<{id:string;role:string;is_active:number}>();
  if(!target)return reply({error:"USER_NOT_FOUND"},404);
  if(target.is_active!==1)return reply({error:"USER_INACTIVE"},409);
