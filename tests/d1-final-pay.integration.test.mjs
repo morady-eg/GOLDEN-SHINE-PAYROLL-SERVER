@@ -148,10 +148,14 @@ test("D1 serializes concurrent monthly deduction reservations at the salary cap"
  await db.prepare("INSERT INTO employees(id) VALUES(?)").bind(capEmployee).run();
  await db.prepare("INSERT INTO payroll_periods(id,month_key,status) VALUES(?,'2026-12','open')").bind(capPeriod).run();
  await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(capPe,capPeriod,capEmployee).run();
+ const initialCap=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
+ assert.equal(initialCap.reserved_amount_piasters,0);
  const calcJson=JSON.stringify({employee_id:capEmployee,monthly_salary_piasters:10000,base_pay_piasters:10000,attendance:[]});
  const calcHash=await sha(calcJson);
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(capCalc,capPeriod,capPe,capEmployee,calcHash,calcJson).run();
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?,2000,NULL)").bind(capLate,capPeriod,capPe,capEmployee,capCalc,calcHash).run();
+ const afterLateCap=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
+ assert.equal(afterLateCap.reserved_amount_piasters,2000);
  const insert=(suffix,amount)=>db.prepare(`INSERT INTO deduction_ledger(
   id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
   amount_piasters,status,created_by_user_id
