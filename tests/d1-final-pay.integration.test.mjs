@@ -230,6 +230,8 @@ test("D1 serializes concurrent monthly deduction reservations at the salary cap"
  const outcomes=await Promise.allSettled([insert("a",6000),insert("b",6000)]);
  assert.equal(outcomes.filter(x=>x.status==="fulfilled").length,1,JSON.stringify(outcomes));
  assert.equal(outcomes.filter(x=>x.status==="rejected").length,1,JSON.stringify(outcomes));
+ const rejected=outcomes.find(x=>x.status==="rejected");
+ assert.match(String(rejected.reason?.message||rejected.reason),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
  const afterRace=await db.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(amount_piasters),0) AS total FROM deduction_ledger WHERE payroll_period_employee_id=? AND status IN ('pending_supervisor','pending_ops','approved','applied')").bind(capPe).first();
  assert.deepEqual([afterRace.n,afterRace.total],[1,6000]);
  await insert("boundary",4000);
