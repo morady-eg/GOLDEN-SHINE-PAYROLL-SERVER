@@ -75,8 +75,10 @@ test("0052 approved-expense cap blocks spending past the base salary (shadowed b
 test("0053 attendance review metadata cannot be forged or mutated",async()=>{
  await db.prepare("INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,clock_in_at,clock_out_at,status,review_reason) VALUES(?,?,?,?,?,?,?,?,?,?, 'pending_review',NULL)").bind(uid(22),S.emp,"2026-12-02",S.shift,"09:00","17:00",15,S.site,"2026-12-02T10:00:00Z","2026-12-02T18:00:00Z").run();
  await db.prepare("UPDATE attendance_days SET status='accepted',reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=?").bind(S.ops,"2026-12-02T19:00:00Z","2026-12-02T19:00:00Z",uid(22)).run();
- await rejects("UPDATE attendance_days SET review_reason='tampered' WHERE id=?",[uid(22)],/ATTENDANCE_REVIEW_IMMUTABLE/);
- await rejects("DELETE FROM attendance_days WHERE id=?",[uid(22)],/ATTENDANCE_REVIEW_IMMUTABLE/);
+ // 0068 lets ops re-decide a reviewed day inside an open, uncalculated month, but a silent
+ // mutation of a reviewed row is still refused, whichever trigger refuses it.
+ await rejects("UPDATE attendance_days SET review_reason='tampered' WHERE id=?",[uid(22)],/ATTENDANCE_REVIEW_IMMUTABLE|ATTENDANCE_REVIEWED_LOCKED/);
+ await rejects("DELETE FROM attendance_days WHERE id=?",[uid(22)],/ATTENDANCE_REVIEW_IMMUTABLE|ATTENDANCE_REVIEWED_LOCKED/);
 });
 
 test("0054 attendance review decision writes an audit event",async()=>{

@@ -1,0 +1,51 @@
+# Changelog
+
+One entry per slice, newest last. Each entry names the branch head, what changed, why, and the
+migration it added (if any). Everything here was proven by running it: the full suite, the two
+invariant scripts, and a build from an empty database.
+
+## Group A — login and devices (`2ee885b`, `9102ffa`)
+
+The first device of a user logs in directly; any other device waits for an ops decision. Forgot
+password is a single-use code, valid two minutes, at most five a day. The password minimum is 8
+characters (the user's own words), no complexity rule, and reusing the current password is refused.
+No migration.
+
+## Group B — attendance (`5898fa6`, migration `0064`)
+
+Any employee can check in at any registered company site; GPS accuracy up to 100 m with 75 m of
+tolerance on the site radius. The punch window is 15 minutes before the shift start to 3 hours
+after. Grace is 15 minutes and ops alone edits it, for one site, a chosen group of sites, or all.
+
+## Group C — manual attendance (`d8aa624`, migration `0065`)
+
+Ops records attendance for several employees over a date range. Every row written is
+`source='manual'` with the ops user recorded and the whole run audited.
+
+## Group D — admin endpoints
+
+- `72ee4b7` (migration `0066`): app releases (`/app/version`, `/app/version/report`, `/app/releases`,
+  `PATCH /app/releases/{id}`), `GET /employees/{id}`, `GET /employees/{id}/salary-history`.
+- `c48c3f7` (migration `0067`): notifications and `GET /admin/dashboard`.
+- `42c4d8b`: the JSON reports (`/reports/attendance`, `/reports/payroll/{month}`,
+  `/reports/employee/{id}`). Reports are read-only projections of stored rows and never recalculate
+  money.
+- `dc7b2e9`: the right-to-left text reordering in one tested place (`src/pdf-text.ts`).
+- `77d69a6`: the report lines drawn one word at a time, right to left, after the library was proven
+  to drop spaces at run boundaries.
+- `8f0dbdd`: `GET /reports/attendance.pdf`, built from the same handler output as the JSON report.
+- `6063701`: `GET /admin/locks` and `POST /admin/locks/unlock`. Only a lock whose lease has run out
+  can be released.
+- `5399ad6`: `GET /admin/attendance/grace`, the read path for the rule in force.
+- `730f2d7`: `POST /attendance/{id}/edit`. A correction records who made it, when and the previous
+  row; a reviewed day is frozen by migration `0054` and cannot be edited.
+
+## Group D — correcting a reviewed day (`730f2d7`, migration `0068`)
+
+`POST /attendance/{id}/edit` also corrects a day that was already reviewed, and only for
+`ops_manager`: a supervisor may not re-decide a reviewed day, even his own. The month must still be
+open and the employee must have no calculation, which is the line that protects payroll. The audit
+records the previous reviewed state, who re-decided or un-reviewed the row, and whether the day was
+sent back to review. Migration `0068` narrows the 0054 freeze to that money boundary: the identity
+of the row never changes, and a month that is calculated or closed refuses the update exactly as
+before.
