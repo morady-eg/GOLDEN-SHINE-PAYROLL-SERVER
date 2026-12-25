@@ -13,7 +13,7 @@ Financial invariants:
 - Money is integer piastres; rounding is centralized.
 - Approved historical movements are corrected through reversal/adjustment events, not silent edits.
 
-Payroll lifecycle: collect approved source events -> validate -> calculate draft -> reconcile -> create immutable final-pay snapshots -> deputy_accounts (or a separate non-preparing Ops account) approves the exact snapshot digest -> Ops closes the month. The approver cannot be the period/snapshot preparer or a linked employee in the roster. D1 freezes the reviewed roster and payroll inputs after approval; close is rejected without that approval. Store source IDs/versions and calculation version for deterministic reproduction.
+Payroll lifecycle: collect approved source events -> validate -> calculate payable days/base pay -> reconcile source events -> create immutable final-pay snapshots -> deputy_accounts approves the exact snapshot digest -> Ops closes the month. Ops may approve only when no active deputy_accounts account exists; that fallback is explicitly recorded. The approver cannot be the period/snapshot preparer or a linked employee in the roster. D1 freezes the reviewed roster and payroll inputs after approval; close is rejected without that approval. Deductions are allocated in penalty, lateness, expense order and are capped at frozen base pay, preserving bonuses/extra-shift earnings. Uncollected deductions are informational only and never carry forward.
 
 Migration: keep old backend authoritative; run both engines in parallel on controlled fixtures; compare payroll results before switching clients.
 
@@ -46,7 +46,7 @@ Migration: keep old backend authoritative; run both engines in parallel on contr
 ## Supervisor scope across sites
 - A general supervisor has no home site. They may be assigned employees from any number of sites.
 - The employee directory, attendance review, expense handoff, weekly-rest requests, extra-shift review, and penalty creation are scoped by active assignment rows, not by `employees.supervisor_employee_id` or site equality.
-- Site listings are available as a catalog; a site filter on the employee directory only narrows the assigned employees.
+- A GS site list contains only sites that currently contain explicitly assigned employees; this does not create a home-site relationship or limit cross-site assignments.
 - Database triggers for weekly rest, expense handoff, penalties, deductions, and extra shifts enforce the same assignment scope as the API.
 
 ## Employee account lifecycle
@@ -59,7 +59,7 @@ Migration: keep old backend authoritative; run both engines in parallel on contr
 - Punch identity is derived only from the authenticated session's linked employee; no client employee/site/shift/work-date ID is accepted.
 - Work date is derived on the server in the site's timezone and anchored to shift start for overnight shifts. Shift start/end/grace and site ID are snapshotted on the attendance row.
 - Server records UTC timestamps, reported GPS coordinates/accuracy and calculated distance. Outside-fence, poor-accuracy or out-of-window punches enter pending_review and do not count as accepted attendance.
-- A general supervisor can review only employees explicitly assigned to that user, including across sites. Self-review is not available to GS accounts because they have no employee identity. Rejected attendance remains unpaid until an explicit reviewed correction workflow is designed.
+- A general supervisor can review only employees explicitly assigned to that user, including across sites. GS accounts remain unlinked through `users.employee_id`; a separate `general_supervisor_identity` mapping identifies the GS own employee record solely for self-action prevention. GS financial/attendance actions fail closed until this mapping exists. Rejected attendance remains unpaid until an explicit reviewed correction workflow is designed.
 - GPS coordinates are client-reported evidence, not device attestation; spoofing is not cryptographically prevented in this version.
 - Payroll must consume accepted attendance only. Pending-review and rejected rows must never be counted as payable days.
 
