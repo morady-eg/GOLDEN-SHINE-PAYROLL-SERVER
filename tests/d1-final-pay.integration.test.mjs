@@ -60,6 +60,7 @@ before(async()=>{
  CREATE TABLE user_permission_overrides(user_id TEXT NOT NULL,permission_key TEXT NOT NULL,effect TEXT NOT NULL);
  CREATE TABLE general_supervisor_assignments(id TEXT PRIMARY KEY,supervisor_user_id TEXT NOT NULL,employee_id TEXT NOT NULL,is_active INTEGER NOT NULL);
   CREATE TABLE general_supervisor_identity(supervisor_user_id TEXT PRIMARY KEY,employee_id TEXT NOT NULL);
+  CREATE TABLE general_supervisor_identity(supervisor_user_id TEXT PRIMARY KEY,employee_id TEXT NOT NULL);
  CREATE TABLE weekly_rest_requests(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,status TEXT NOT NULL,requested_by_user_id TEXT NOT NULL,decided_by_user_id TEXT,decided_at TEXT);
  `);
  await applyMigration("migrations/0034_final_pay_allocation_and_snapshots.sql");
@@ -81,6 +82,9 @@ before(async()=>{
   await applyMigration("migrations/0043_payroll_deputy_approval.sql");
   await applyMigration("migrations/0044_base_salary_deduction_cap.sql");
   await applyMigration("migrations/0045_atomic_deduction_cap_reservations.sql");
+  
+  
+  
  await db.prepare("INSERT INTO payroll_periods(id,month_key,status) VALUES(?,'2026-12','open')").bind(period).run();
  await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(pe,period,employee).run();
  await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(pe2,period,employee2).run();
@@ -93,12 +97,6 @@ before(async()=>{
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc2,period,pe2,employee2,hash2,calcJson2).run();
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',2000,?,2880,NULL)").bind(late,period,pe,employee,calc,hash).run();
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?,0,NULL)").bind(late2,period,pe2,employee2,calc2,hash2).run();
- // Disable the request-time aggregate cap only in this isolated fixture to exercise the independent final-pay allocation ceiling.
- await db.prepare("DROP TRIGGER trg_deduction_cap_insert").run();
- await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,4000,'applied',?,'2026-12-20T10:00:00.000Z')")
-  .bind("penalty-final-0001",period,pe,employee,"penalty","penalty","penalty-source-1",ops.userId).run();
- await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,7000,'applied',?,'2026-12-20T11:00:00.000Z')")
-  .bind("expense-final-0001",period,pe,employee,"expense","expense","expense-source-1",ops.userId).run();
  await db.prepare("INSERT INTO payroll_earnings VALUES(?,?,?,?,?,?,500)")
   .bind("bonus-final-0001",period,pe,employee,"bonus","bonus-source-1").run();
  await applyMigration("migrations/0043_payroll_deputy_approval.sql");
@@ -142,7 +140,56 @@ test("actual close endpoint rejects a roster employee with no final-pay snapshot
  assert.equal(state.status,"open");
 });
 
+test("D1 serializes concurrent monthly deduction reservations at the salary cap",async()=>{
+ const capPeriod="10000000-0000-4000-8000-000000000102";
+ const capEmployee="20000000-0000-4000-8000-000000000103";
+ const capPe="30000000-0000-4000-8000-000000000103";
+ const capCalc="40000000-0000-4000-8000-000000000103";
+ const capLate="50000000-0000-4000-8000-000000000103";
+ await db.prepare("INSERT INTO employees(id) VALUES(?)").bind(capEmployee).run();
+ await db.prepare("INSERT INTO payroll_periods(id,month_key,status) VALUES(?,'2026-12','open')").bind(capPeriod).run();
+ await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(capPe,capPeriod,capEmployee).run();
+ const calcJson=JSON.stringify({employee_id:capEmployee,monthly_salary_piasters:10000,base_pay_piasters:10000,attendance:[]});
+ const calcHash=await sha(calcJson);
+ await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(capCalc,capPeriod,capPe,capEmployee,calcHash,calcJson).run();
+ await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?,2000,NULL)").bind(capLate,capPeriod,capPe,capEmployee,capCalc,calcHash).run();
+ const insert=(suffix,amount)=>db.prepare(`INSERT INTO deduction_ledger(
+  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
+  amount_piasters,status,created_by_user_id
+ ) VALUES(?,?,?,?,?,?,?,?,'pending_ops',?)`).bind(
+  "cap-concurrent-"+suffix,capPeriod,capPe,capEmployee,"expense","expense","cap-source-"+suffix,amount,ops.userId
+ ).run();
+ const outcomes=await Promise.allSettled([insert("a",5000),insert("b",5000)]);
+ assert.equal(outcomes.filter(x=>x.status==="fulfilled").length,1,JSON.stringify(outcomes));
+ assert.equal(outcomes.filter(x=>x.status==="rejected").length,1,JSON.stringify(outcomes));
+ const rejected=outcomes.find(x=>x.status==="rejected");
+ assert.match(String(rejected.reason?.message||rejected.reason),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
+ const afterRace=await db.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(amount_piasters),0) AS total FROM deduction_ledger WHERE payroll_period_employee_id=? AND status IN ('pending_supervisor','pending_ops','approved','applied')").bind(capPe).first();
+ assert.deepEqual([afterRace.n,afterRace.total],[1,5000]);
+ const afterRaceCap=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
+ assert.equal(afterRaceCap.reserved_amount_piasters,7000);
+ await insert("boundary",3000);
+ const atCap=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
+ assert.equal(atCap.reserved_amount_piasters,10000);
+ await assert.rejects(()=>insert("over",1),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
+ await db.prepare(`UPDATE deduction_ledger SET status='cancelled',last_actor_user_id=?,last_request_id='cap-cancel-request-0001',
+  decision_reason='Cancel boundary test',updated_at=CURRENT_TIMESTAMP WHERE id='cap-concurrent-boundary'`).bind(ops.userId).run();
+ const afterCancel=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
+ assert.equal(afterCancel.reserved_amount_piasters,7000);
+ await insert("replenish",3000);
+ const afterReplenish=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
+ assert.equal(afterReplenish.reserved_amount_piasters,10000);
+ await assert.rejects(()=>insert("over-after-replenish",1),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
+});
+
 test("actual final-pay endpoint reconciles and persists the complete snapshot on D1",async()=>{
+ // Seed a legacy over-cap source set only after the atomic request-time guard is installed.
+ // The final-pay allocator must cap withholding at base pay and preserve the uncollected remainder.
+ await db.prepare("DROP TRIGGER trg_deduction_cap_insert").run();
+ await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,4000,'applied',?,'2026-12-20T10:00:00.000Z')")
+  .bind("penalty-final-0001",period,pe,employee,"penalty","penalty","penalty-source-1",ops.userId).run();
+ await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,7000,'applied',?,'2026-12-20T11:00:00.000Z')")
+  .bind("expense-final-0001",period,pe,employee,"expense","expense","expense-source-1",ops.userId).run();
  const attempts=await Promise.all([
   createPayrollFinalPaySnapshots(req("final-pay-d1-key-0001"),env,ops).then(result),
   createPayrollFinalPaySnapshots(req("final-pay-d1-key-0002"),env,ops).then(result)
@@ -253,46 +300,4 @@ test("final-pay endpoint is Ops-only and rejects closed periods",async()=>{
  assert.equal(closedPeriod.status,"closed");
  const closed=await result(await createPayrollFinalPaySnapshots(req("closed-final-pay-key-0001"),env,ops));
  assert.equal(closed.status,409);assert.equal(closed.body.error,"PAYROLL_PERIOD_CLOSED");
-});
-
-test("D1 serializes concurrent monthly deduction reservations at the salary cap",async()=>{
- const capPeriod="10000000-0000-4000-8000-000000000102";
- const capEmployee="20000000-0000-4000-8000-000000000103";
- const capPe="30000000-0000-4000-8000-000000000103";
- const capCalc="40000000-0000-4000-8000-000000000103";
- const capLate="50000000-0000-4000-8000-000000000103";
- await db.prepare("INSERT INTO employees(id) VALUES(?)").bind(capEmployee).run();
- await db.prepare("INSERT INTO payroll_periods(id,month_key,status) VALUES(?,'2026-12','open')").bind(capPeriod).run();
- await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(capPe,capPeriod,capEmployee).run();
- const calcJson=JSON.stringify({employee_id:capEmployee,monthly_salary_piasters:10000,base_pay_piasters:10000,attendance:[]});
- const calcHash=await sha(calcJson);
- await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(capCalc,capPeriod,capPe,capEmployee,calcHash,calcJson).run();
- await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?,2000,NULL)").bind(capLate,capPeriod,capPe,capEmployee,capCalc,calcHash).run();
- const insert=(suffix,amount)=>db.prepare(`INSERT INTO deduction_ledger(
-  id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
-  amount_piasters,status,created_by_user_id
- ) VALUES(?,?,?,?,?,?,?,?,'pending_ops',?)`).bind(
-  "cap-concurrent-"+suffix,capPeriod,capPe,capEmployee,"expense","expense","cap-source-"+suffix,amount,ops.userId
- ).run();
- const outcomes=await Promise.allSettled([insert("a",5000),insert("b",5000)]);
- assert.equal(outcomes.filter(x=>x.status==="fulfilled").length,1,JSON.stringify(outcomes));
- assert.equal(outcomes.filter(x=>x.status==="rejected").length,1,JSON.stringify(outcomes));
- const rejected=outcomes.find(x=>x.status==="rejected");
- assert.match(String(rejected.reason?.message||rejected.reason),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
- const afterRace=await db.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(amount_piasters),0) AS total FROM deduction_ledger WHERE payroll_period_employee_id=? AND status IN ('pending_supervisor','pending_ops','approved','applied')").bind(capPe).first();
- assert.deepEqual([afterRace.n,afterRace.total],[1,5000]);
- const afterRaceCap=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
- assert.equal(afterRaceCap.reserved_amount_piasters,7000);
- await insert("boundary",3000);
- const atCap=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
- assert.equal(atCap.reserved_amount_piasters,10000);
- await assert.rejects(()=>insert("over",1),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
- await db.prepare(`UPDATE deduction_ledger SET status='cancelled',last_actor_user_id=?,last_request_id='cap-cancel-request-0001',
-  decision_reason='Cancel boundary test',updated_at=CURRENT_TIMESTAMP WHERE id='cap-concurrent-boundary'`).bind(ops.userId).run();
- const afterCancel=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
- assert.equal(afterCancel.reserved_amount_piasters,7000);
- await insert("replenish",3000);
- const afterReplenish=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
- assert.equal(afterReplenish.reserved_amount_piasters,10000);
- await assert.rejects(()=>insert("over-after-replenish",1),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
 });
