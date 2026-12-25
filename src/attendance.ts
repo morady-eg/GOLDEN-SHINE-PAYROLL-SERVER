@@ -1,6 +1,7 @@
 import { MAX_BODY_BYTES } from "./api.ts";
 import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
+import { finalApprovalAllowed } from "./employee-changes.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -293,12 +294,19 @@ export async function reviewAttendance(req:Request,env:Env,actor:Session){
  // seven hours after the shift start. Acceptance must not demand both punches.
  const autoCheckout=decision==="accept"&&!row.clock_out_at;
  const autoClockOut=autoCheckout?new Date(new Date(row.clock_in_at!).getTime()+AUTO_CHECKOUT_MINUTES*60000).toISOString():row.clock_out_at;
- const status=decision==="accept"?"accepted":"rejected",at=now();
+ // A supervisor reviews; ops decides. The supervisor's review is final only when ops has handed him
+ // the attendance bypass (final.attendance plus the open switch). Either way the day stays
+ // pending_review until somebody is entitled to accept it, so payroll counts it as nothing.
+ const finalAttendance=await finalApprovalAllowed(env,actor,"attendance");
+ const supervisorOnly=decision==="accept"&&actor.role==="general_supervisor"&&!finalAttendance;
+ const status=supervisorOnly?"pending_review":decision==="accept"?"accepted":"rejected",at=now();
+ const stage=supervisorOnly?"supervisor_reviewed":null;
  const r=await env.DB.batch([
-  env.DB.prepare("UPDATE attendance_days SET status=?,clock_out_at=COALESCE(clock_out_at,?),review_reason=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status,autoClockOut,reason||null,actor.userId,at,at,id),
-  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"attendance."+decision,"attendance",id,JSON.stringify({status:"pending_review",clock_out_at:row.clock_out_at}),JSON.stringify({status,reason:reason||null,auto_checkout:autoCheckout,clock_out_at:autoClockOut}),uuid())
+  env.DB.prepare("UPDATE attendance_days SET status=?,review_stage=?,clock_out_at=COALESCE(clock_out_at,?),review_reason=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status,stage,autoClockOut,reason||null,actor.userId,at,at,id),
+  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"attendance."+decision,"attendance",id,JSON.stringify({status:"pending_review",clock_out_at:row.clock_out_at}),JSON.stringify({status,review_stage:stage,reason:reason||null,auto_checkout:autoCheckout,clock_out_at:autoClockOut}),uuid())
  ]);
  if(!r[0].meta.changes)return json({error:"CONCURRENT_REVIEW"},409);
+ if(supervisorOnly)return json({ok:true,attendance_id:id,status:"pending_ops",review_stage:stage,awaiting:"ops"});
  return json({ok:true,attendance_id:id,status,auto_checkout:autoCheckout,clock_out_at:autoClockOut});
 }
 

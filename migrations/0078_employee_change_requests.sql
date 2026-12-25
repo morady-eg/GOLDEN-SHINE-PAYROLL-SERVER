@@ -39,4 +39,5 @@ CREATE TABLE IF NOT EXISTS final_approval_settings (
 INSERT OR IGNORE INTO final_approval_settings(kind,enabled,updated_by_user_id,updated_at) VALUES
  ('worktime',0,NULL,'2026-12-25T00:00:00.000Z'),
  ('site_move',0,NULL,'2026-12-25T00:00:00.000Z'),
- ('leave',0,NULL,'2026-12-25T00:00:00.000Z');
+ ('leave',0,NULL,'2026-12-25T00:00:00.000Z'),
+ ('attendance',0,NULL,'2026-12-25T00:00:00.000Z');
