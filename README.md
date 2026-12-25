@@ -4,6 +4,12 @@ Cloudflare Workers + D1 + TypeScript implementation of the Golden Shine payroll 
 
 **Safety status:** isolated staging only. The existing production backend remains authoritative. A dedicated remote staging D1 database (`golden-shine-payroll-staging-20261224`) and a separate staging Worker are provisioned and deployed; the Worker is bound only to that staging database. Production D1 and production Workers have not been changed. The staging database currently contains no test users, employees, payroll periods, or financial records. The open pull request must not be merged or deployed to production until remote end-to-end validation and release review are complete.
 
+## Documentation
+
+- [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — what each slice changed, why, its migration and its head commit.
+- [`docs/endpoints.md`](docs/endpoints.md) — every route, who may call it, and what it refuses. Regenerate with `node scripts/endpoints.mjs > docs/endpoints.md`.
+- [`docs/decisions/`](docs/decisions/) — the decisions that shaped the code, with the alternatives that were rejected.
+
 ## Current implementation
 
 - Identity, session security, role ceilings and subtractive permission overrides.

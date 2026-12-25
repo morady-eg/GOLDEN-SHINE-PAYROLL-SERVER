@@ -81,6 +81,27 @@ async function nearestShift(env:Env,minuteOfDay:number){
  }
  return best;
 }
+// The grace rule in force is the newest row whose effective_from has arrived, per scope: one
+// global rule and one rule per site. The admin app reads this to show what applies today.
+export async function getAttendanceGrace(url:URL,env:Env,actor:Session){
+ if(!(await has(env,actor,"attendance.edit"))&&actor.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
+ const asOfRaw=url.searchParams.get("as_of")||"";
+ const asOf=asOfRaw||now().slice(0,10);
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(asOf))return json({error:"INVALID_DATE"},400);
+ const rows=await env.DB.prepare(`SELECT g.id,g.scope,g.site_id,s.name AS site_name,g.grace_minutes,g.effective_from,g.created_at
+  FROM attendance_grace_settings g LEFT JOIN sites s ON s.id=g.site_id
+  ORDER BY g.effective_from DESC,g.created_at DESC LIMIT 500`).all<{id:string;scope:string;site_id:string|null;site_name:string|null;grace_minutes:number;effective_from:string;created_at:string}>();
+ const all=rows.results||[];
+ const effective=(scope:string,siteId:string|null)=>all.find(row=>row.scope===scope&&row.site_id===siteId&&row.effective_from<=asOf)||null;
+ const siteIds=[...new Set(all.filter(row=>row.scope==="site"&&row.site_id).map(row=>row.site_id as string))];
+ const site=effective("site",null);
+ return json({
+  as_of:asOf,
+  global:effective("all",null),
+  sites:siteIds.map(id=>effective("site",id)).filter(Boolean),
+  settings:all,
+ });
+}
 export async function setAttendanceGrace(req:Request,env:Env,actor:Session){
  if(!(await has(env,actor,"attendance.edit"))&&actor.role!=="ops_manager")return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
@@ -283,6 +304,81 @@ export async function reviewAttendance(req:Request,env:Env,actor:Session){
 // Manual attendance (gaps list item 9). Spec (attendance-payroll.md): ops only, a date range
 // for several employees, and the "نسي" case is recorded at the shift start. Every row written
 // here is source='manual' with the Ops user recorded, and the whole run is audited.
+// Ops (or the general supervisor over his own employees) corrects a recorded day. The change is
+// recorded with who made it, when, and what the row said before, and it is refused outright once
+// the month has been calculated or closed: a correction there would disagree with a payslip that
+// has already been produced.
+export async function editAttendance(req:Request,env:Env,actor:Session,attendanceId:string){
+ if(!(await has(env,actor,"attendance.edit")))return json({error:"FORBIDDEN"},403);
+ if(actor.role!=="ops_manager"&&actor.role!=="general_supervisor")return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const reason=typeof d.reason==="string"?d.reason.trim():"";
+ if(reason.length<3||reason.length>240)return json({error:"REASON_REQUIRED"},400);
+ const row=await env.DB.prepare("SELECT a.id,a.employee_id,a.work_date,a.status,a.clock_in_at,a.clock_out_at,a.late_minutes,a.shift_start_snapshot,a.grace_minutes_snapshot,a.updated_at,a.reviewed_by,a.reviewed_at,s.timezone FROM attendance_days a JOIN sites s ON s.id=a.site_id WHERE a.id=?")
+  .bind(attendanceId).first<{id:string;employee_id:string;work_date:string;status:string;clock_in_at:string|null;clock_out_at:string|null;late_minutes:number;shift_start_snapshot:string;grace_minutes_snapshot:number;updated_at:string;reviewed_by:string|null;reviewed_at:string|null;timezone:string}>();
+ if(!row)return json({error:"NOT_FOUND"},404);
+ // A day that was already reviewed is corrected by ops alone (0068), and only while the month is
+ // still open and has no calculation. A supervisor may not re-decide a reviewed day, even his own.
+ const reviewed=!!(row.reviewed_by||row.reviewed_at);
+ if(reviewed&&actor.role!=="ops_manager")return json({error:"REVIEWED_ROW_OPS_ONLY"},403);
+ if(actor.role==="general_supervisor"){
+  if(row.employee_id===actor.employeeId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
+  const assigned=await env.DB.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(actor.userId,row.employee_id).first();
+  if(!assigned)return json({error:"FORBIDDEN"},403);
+ }
+ const isoOrNull=(value:unknown):{ok:boolean;value:string|null}=>{
+  if(value===undefined)return {ok:true,value:row.clock_in_at};
+  if(value===null)return {ok:true,value:null};
+  if(typeof value!=="string")return {ok:false,value:null};
+  const parsed=new Date(value);
+  if(Number.isNaN(parsed.getTime()))return {ok:false,value:null};
+  return {ok:true,value:parsed.toISOString()};
+ };
+ const status=d.status===undefined?row.status:String(d.status);
+ if(!["accepted","rejected","pending_review"].includes(status))return json({error:"INVALID_STATUS"},400);
+ const clockIn=d.clock_in_at===undefined?{ok:true,value:row.clock_in_at}:isoOrNull(d.clock_in_at);
+ const clockOut=d.clock_out_at===undefined?{ok:true,value:row.clock_out_at}:isoOrNull(d.clock_out_at);
+ if(!clockIn.ok||!clockOut.ok)return json({error:"INVALID_TIMESTAMP"},400);
+ if(clockIn.value&&clockOut.value&&new Date(clockOut.value).getTime()<=new Date(clockIn.value).getTime())return json({error:"INVALID_PUNCH_ORDER"},400);
+ if(status==="accepted"&&!clockIn.value)return json({error:"CLOCK_IN_REQUIRED"},409);
+ if(status===row.status&&clockIn.value===row.clock_in_at&&clockOut.value===row.clock_out_at)return json({error:"NO_CHANGE"},400);
+ const monthKey=row.work_date.slice(0,7);
+ const period=await env.DB.prepare("SELECT id,status FROM payroll_periods WHERE month_key=?").bind(monthKey).first<{id:string;status:string}>();
+ if(period&&period.status!=="open")return json({error:"PERIOD_NOT_OPEN",month:monthKey},409);
+ if(period){
+  const calculated=await env.DB.prepare("SELECT 1 FROM payroll_day_calculations WHERE payroll_period_id=? AND employee_id=? LIMIT 1").bind(period.id,row.employee_id).first();
+  if(calculated)return json({error:"ALREADY_CALCULATED",month:monthKey},409);
+ }
+ // The stored late minutes follow the check-in time, exactly as the punch computes them.
+ let late=row.late_minutes;
+ if(!clockIn.value)late=0;
+ else if(clockIn.value!==row.clock_in_at){
+  try{late=Math.max(0,localParts(clockIn.value,row.timezone).minute-timeMinute(row.shift_start_snapshot)-row.grace_minutes_snapshot);}
+  catch{return json({error:"SITE_TIMEZONE_INVALID"},409);}
+ }
+ // Leaving review has its own rules (0055): the reviewer is recorded, updated_at is the review
+ // time, an accepted day gets the automatic seven-hour check-out, and a rejection needs a reason.
+ const leavingReview=row.status==="pending_review"&&status!=="pending_review";
+ // The reviewer on the row is whoever decided it last: ops on an edit that decides it, nobody when
+ // ops sends it back to review.
+ const decides=status==="accepted"||status==="rejected";
+ let clockOutValue=clockOut.value;
+ if(status==="accepted"&&!clockOutValue&&clockIn.value)clockOutValue=new Date(new Date(clockIn.value).getTime()+AUTO_CHECKOUT_MINUTES*60000).toISOString();
+ if(status==="accepted"&&!clockOutValue)return json({error:"CLOCK_OUT_REQUIRED"},409);
+ if(status==="rejected"&&reason.length<3)return json({error:"REASON_REQUIRED"},400);
+ const reviewedBy=decides?actor.userId:null;
+ const at=now(),requestId=uuid();
+ const updated=await env.DB.batch([
+  env.DB.prepare("UPDATE attendance_days SET status=?,clock_in_at=?,clock_out_at=?,late_minutes=?,review_reason=CASE WHEN ?='rejected' THEN ? ELSE review_reason END,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=? AND updated_at=?")
+   .bind(status,clockIn.value,clockOutValue,late,status,reason,reviewedBy,reviewedBy?at:null,at,row.id,row.updated_at),
+  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0")
+   .bind(uuid(),actor.userId,actor.role,"attendance.edited","attendance",row.id,
+    JSON.stringify({status:row.status,clock_in_at:row.clock_in_at,clock_out_at:row.clock_out_at,late_minutes:row.late_minutes,reviewed_by:row.reviewed_by,reviewed_at:row.reviewed_at}),
+    JSON.stringify({status,clock_in_at:clockIn.value,clock_out_at:clockOutValue,late_minutes:late,reason,reviewed_by:reviewedBy,reviewed_at:reviewedBy?at:null,was_reviewed:reviewed,unreviewed:reviewed&&status==="pending_review",decided_by_ops:reviewed&&decides}),requestId),
+ ]);
+ if(!updated[0].meta.changes)return json({error:"CONCURRENT_EDIT"},409);
+ return json({ok:true,attendance_id:row.id,work_date:row.work_date,status,clock_in_at:clockIn.value,clock_out_at:clockOutValue,late_minutes:late});
+}
 export async function manualAttendance(req:Request,env:Env,actor:Session){
  if(actor.role!=="ops_manager"||!(await has(env,actor,"attendance.edit")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
