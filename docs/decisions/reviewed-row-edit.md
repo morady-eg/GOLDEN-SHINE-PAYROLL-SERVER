@@ -20,3 +20,9 @@ reviewed row only changes as a fresh decision or a fresh un-review — never as 
 **Audit.** Every edit writes `attendance.edited` with the previous row, including its reviewed
 state, plus `was_reviewed`, `decided_by_ops` and `unreviewed`, so a correction that flips the day
 back to review says so.
+
+**What is covered, and how.** The refusal for a calculated or closed month is proven with a period
+created directly as closed, not by driving the full close cycle: that cycle (roster, snapshots,
+calculation, final pay, approval, close) has its own end-to-end test in
+`tests/d1-final-pay.integration.test.mjs`, and duplicating it here would test the close flow rather
+than this guard.

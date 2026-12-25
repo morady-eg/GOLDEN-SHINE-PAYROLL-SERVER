@@ -49,3 +49,13 @@ records the previous reviewed state, who re-decided or un-reviewed the row, and 
 sent back to review. Migration `0068` narrows the 0054 freeze to that money boundary: the identity
 of the row never changes, and a month that is calculated or closed refuses the update exactly as
 before.
+
+## Group D — rest days cancel and restore (migration `0069`)
+
+`POST /rest-days/{id}/cancel` and `POST /rest-days/{id}/restore` on an effective-dated weekly rest
+row. A cancelled row is skipped by every reader that resolves the effective schedule, so cancelling
+a rest day actually stops it counting in the payroll snapshot and the schedule in force before it
+takes over; restoring puts the row back with its own effective date. Both are refused once the month
+the row takes effect in has been calculated or closed. Migration `0069` adds the two cancellation
+columns and narrows the 0024/0062 row freeze to allow this one update, with the money guard in the
+database.

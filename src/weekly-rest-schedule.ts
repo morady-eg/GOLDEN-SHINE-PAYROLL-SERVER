@@ -32,9 +32,9 @@ export async function listEmployeeWeeklyRest(url:URL,env:Env,actor:Session){
  if(!idOk(employeeId))return json({error:"INVALID_EMPLOYEE"},400);
  const employee=await env.DB.prepare("SELECT id,employee_code,full_name,employment_status,hired_at FROM employees WHERE id=?").bind(employeeId).first();
  if(!employee)return json({error:"EMPLOYEE_NOT_FOUND"},404);
- const rows=await env.DB.prepare("SELECT id,day_of_week,effective_from,created_at FROM employee_weekly_rest_schedules WHERE employee_id=? ORDER BY effective_from DESC LIMIT 100").bind(employeeId).all();
+ const rows=await env.DB.prepare("SELECT id,day_of_week,effective_from,created_at,cancelled_at FROM employee_weekly_rest_schedules WHERE employee_id=? ORDER BY effective_from DESC LIMIT 100").bind(employeeId).all();
  const today=cairoToday();
- const current=await env.DB.prepare("SELECT id,day_of_week,effective_from FROM employee_weekly_rest_schedules WHERE employee_id=? AND effective_from<=? ORDER BY effective_from DESC LIMIT 1").bind(employeeId,today).first();
+ const current=await env.DB.prepare("SELECT id,day_of_week,effective_from FROM employee_weekly_rest_schedules WHERE employee_id=? AND cancelled_at IS NULL AND effective_from<=? ORDER BY effective_from DESC LIMIT 1").bind(employeeId,today).first();
  return json({employee,weekday_numbering:"Sunday=0, Monday=1, ..., Saturday=6",current_schedule:current||null,history:rows.results||[]});
 }
 
@@ -86,7 +86,7 @@ export async function setEmployeeWeeklyRest(req:Request,env:Env,actor:Session){
  if(employee.employment_status!=="active"||!employee.hired_at)return json({error:"ACTIVE_EMPLOYEE_WITH_HIRE_DATE_REQUIRED"},409);
  if(effective<employee.hired_at.slice(0,10))return json({error:"EFFECTIVE_DATE_BEFORE_HIRE"},400);
  const activity=await env.DB.prepare("SELECT MAX(a.work_date) AS last_attendance,(SELECT MAX(w.rest_date) FROM weekly_rest_requests w WHERE w.employee_id=?) AS last_rest FROM attendance_days a WHERE a.employee_id=?").bind(employeeId,employeeId).first<{last_attendance:string|null;last_rest:string|null}>();
- const latest=await env.DB.prepare("SELECT effective_from,day_of_week FROM employee_weekly_rest_schedules WHERE employee_id=? ORDER BY effective_from DESC LIMIT 1").bind(employeeId).first<{effective_from:string;day_of_week:number}>();
+ const latest=await env.DB.prepare("SELECT effective_from,day_of_week FROM employee_weekly_rest_schedules WHERE employee_id=? AND cancelled_at IS NULL ORDER BY effective_from DESC LIMIT 1").bind(employeeId).first<{effective_from:string;day_of_week:number}>();
  if(latest){
   const lastActivity=[activity?.last_attendance,activity?.last_rest].filter((x):x is string=>!!x).sort().at(-1);
   if(lastActivity&&(effective<=lastActivity||effective<cairoToday()))return json({error:"SCHEDULE_WOULD_REWRITE_ATTENDANCE_OR_REST"},409);

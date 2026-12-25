@@ -3,6 +3,7 @@ import { withCors, preflightResponse } from "./cors";
 import { loadPermissions } from "./authorization.ts";
 import { listNotifications, markNotificationRead, markAllNotificationsRead } from "./notifications.ts";
 import { getDashboard } from "./dashboard.ts";
+import { cancelWeeklyRestDay, restoreWeeklyRestDay } from "./rest-days.ts";
 import { listPayrollLocks, releasePayrollLock } from "./admin-locks.ts";
 import { attendanceReport, payrollMonthReport, employeeReport } from "./reports.ts";
 import { attendanceReportPdf } from "./report-pdf.ts";
@@ -86,6 +87,8 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="GET"&&url.pathname==="/admin/employee-weekly-rest")return await listEmployeeWeeklyRest(url,env,session);
    if(request.method==="POST"&&url.pathname==="/admin/employee-weekly-rest")return await setEmployeeWeeklyRest(request,env,session);
    if(request.method==="POST"&&url.pathname==="/admin/employee-weekly-rest/delete")return await deleteEmployeeWeeklyRest(request,env,session);
+  if(request.method==="POST"&&/^\/rest-days\/[0-9a-f-]{36}\/cancel$/i.test(url.pathname))return await cancelWeeklyRestDay(request,env,session,url.pathname.split("/")[2]);
+  if(request.method==="POST"&&/^\/rest-days\/[0-9a-f-]{36}\/restore$/i.test(url.pathname))return await restoreWeeklyRestDay(request,env,session,url.pathname.split("/")[2]);
    if(request.method==="POST"&&url.pathname==="/admin/employee-salaries")return await createSalaryHistory(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/payroll-periods")return await listPayrollPeriods(url,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/payroll-periods")return await createPayrollPeriod(request,env,session);
