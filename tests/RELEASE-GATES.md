@@ -11,8 +11,8 @@
 - [x] Duplicate concurrent approval applies exactly once in local Miniflare D1: deputy_accounts and an independent Ops reviewer race; one approval row and one audit event remain.
 - [ ] Uncollected deductions remain informational and are never carried forward to another month.
 - [x] Same-month expense, penalty and lateness reservations cannot exceed the monthly base salary (migration 0042; financial invariant test).
-- [ ] Weekly rest cannot be paid twice; rejected attendance is unpaid.
-- [ ] Closed payroll period rejects financial mutations.
+- [x] Payroll-day tests verify approved rest is paid at most once, overlapping/alternate rest does not double-pay, multiple approved rest days fail closed, and rejected attendance remains unpaid.
+- [x] Closed payroll period rejects direct D1 financial writes, updates, deletes, and reopening (Miniflare D1 integration test).
 - [ ] Password reset does not unblock a blocked device.
 - [x] Financial creation/decision audit rows are written in the same SQLite transaction; append-only audit tables reject update/delete (SQLite behavior test).
 - [ ] Payroll is deterministic and matches the reference engine.
