@@ -89,3 +89,12 @@ test("an Ops account that created the period cannot approve its own payroll",asy
  assert.equal((await response.json()).error,"PAYROLL_SELF_APPROVAL_FORBIDDEN");
  assert.equal(calls.length,0);
 });
+
+test("a separate Ops account may approve when it did not create the period or snapshots",async()=>{
+ const {env,calls}=makeEnv();
+ const independentOps={...actor,userId:"ops-reviewer",role:"ops_manager"};
+ const response=await approvePayrollPeriod(request(),env,independentOps);
+ assert.equal(response.status,201);
+ assert.equal((await response.json()).approved,true);
+ assert.equal(calls.length,1);
+});
