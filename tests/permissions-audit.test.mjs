@@ -117,4 +117,6 @@ test("employees cannot read audit and invalid cursors fail closed",async()=>{
  assert.equal(badCursor.status,400);
  const validCursor=await listAuditEvents(new URL("https://local.test/finance/audit?before_created_at=2026-12-25T08%3A00%3A00Z&before_id="+"a".repeat(32)),env,gm);
  assert.equal(validCursor.status,200);
+ const sqliteCursor=await listAuditEvents(new URL("https://local.test/finance/audit?before_created_at=2026-12-25%2008%3A00%3A00&before_id="+"b".repeat(32)),env,gm);
+ assert.equal(sqliteCursor.status,200);
 });
