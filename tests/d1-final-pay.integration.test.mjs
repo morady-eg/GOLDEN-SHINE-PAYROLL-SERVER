@@ -34,7 +34,7 @@ async function applyMigration(path){
   if(!line.trim())continue;
   buf+=line+"\n";
   const trigger=/^CREATE TRIGGER\b/i.test(buf.trim());
-  if(trigger?/END;\s*$/.test(line.trim()):/;\s*$/.test(line.trim())){
+  if(trigger?/^END;\\s*$/.test(line.trim()):/;\s*$/.test(line.trim())){
    await db.prepare(buf.trim()).run();buf="";
   }
  }
