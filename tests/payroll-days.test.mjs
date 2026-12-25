@@ -270,6 +270,22 @@ test("an approved rest day overlapping fixed rest is paid once",()=>{
 });
 
 
+test("multiple approved rest requests in one week fail closed",()=>{
+  const input=structuredClone(base);
+  acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
+  input.attendance=input.attendance.filter(x=>!["2026-01-05","2026-01-07"].includes(x.work_date));
+  input.weekly_rest_requests=[
+    {rest_date:"2026-01-05",status:"approved"},
+    {rest_date:"2026-01-07",status:"approved"}
+  ];
+  const result=derivePayableDays(input);
+  assert.equal(result.ready,false);
+  if(!result.ready) {
+    assert.equal(result.reason,"INVALID_INPUT");
+    assert.deepEqual(result.dates,["2026-01-05","2026-01-07"]);
+  }
+});
+
 test("an approved alternate rest day replaces the fixed rest day in the same week",()=>{
   const input=structuredClone(base);
   acceptedForWorkingDays(input,"2026-01-01","2026-01-31");
