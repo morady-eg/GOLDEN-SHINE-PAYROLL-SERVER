@@ -1,5 +1,5 @@
-import type { Env, Session } from "./identity";
-import { loadPermissions } from "./authorization";
+import type { Env, Session } from "./identity.ts";
+import { loadPermissions } from "./authorization.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -67,7 +67,7 @@ export async function listDeductions(url:URL,env:Env,actor:Session):Promise<Resp
  if(!canReadExpenses&&!canReadPenalties)return json({error:"FORBIDDEN"},403);
  const month=url.searchParams.get("month")||"",status=url.searchParams.get("status")||"",category=url.searchParams.get("category")||"";
  const limit=Number(url.searchParams.get("limit")||50);
- if((month!==""&&!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month))||
+ if((month!==""&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))||
   (status!==""&& !["pending_supervisor","pending_ops","approved","applied","rejected","cancelled"].includes(status))||
   (category!==""&&!["expense","penalty"].includes(category))||!Number.isInteger(limit)||limit<1||limit>100)return json({error:"INVALID_FILTER"},400);
  if((category==="expense"&&!canReadExpenses)||(category==="penalty"&&!canReadPenalties))return json({error:"FORBIDDEN"},403);

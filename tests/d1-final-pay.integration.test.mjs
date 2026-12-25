@@ -62,6 +62,7 @@ before(async()=>{
  await applyMigration("migrations/0038_closed_period_write_guards.sql");
  await applyMigration("migrations/0039_closed_period_insert_guards.sql");
  await applyMigration("migrations/0040_closed_period_record_immutable.sql");
+ await applyMigration("migrations/0044_base_salary_deduction_cap.sql");
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(ops.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'deputy_accounts',1,NULL)").bind(deputy.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'general_supervisor',1,NULL)").bind(gs.userId).run();
@@ -107,12 +108,12 @@ test("actual final-pay endpoint reconciles and persists the complete snapshot on
  const winnerIndex=attempts.findIndex(x=>x.status===201);
  const first=attempts[winnerIndex],winnerKey=winnerIndex===0?"final-pay-d1-key-0001":"final-pay-d1-key-0002";
  const s=first.body.snapshots[0];
- assert.deepEqual([s.gross_entitlement_piasters,s.deductions_withheld_piasters,s.deductions_uncollected_piasters,s.net_pay_piasters],[10500,10500,2500,0]);
+ assert.deepEqual([s.gross_entitlement_piasters,s.deductions_withheld_piasters,s.deductions_uncollected_piasters,s.net_pay_piasters],[10500,10000,3000,500]);
  const row=await db.prepare("SELECT * FROM payroll_final_pay_snapshots WHERE id=?").bind(s.id).first();
- assert.deepEqual([row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters],[10000,500,10500,13000,10500,2500,0]);
+ assert.deepEqual([row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters],[10000,500,10500,13000,10000,3000,500]);
  assert.match(row.source_hash,/^[0-9a-f]{64}$/);
  const calc=JSON.parse(row.calculation_json);
- assert.deepEqual(calc.source_snapshot.deductions.map(x=>[x.category,x.deducted_piasters,x.uncollected_piasters]),[["penalty","4000","0"],["lateness","2000","0"],["expense","4500","2500"]]);
+ assert.deepEqual(calc.source_snapshot.deductions.map(x=>[x.category,x.deducted_piasters,x.uncollected_piasters]),[["penalty","4000","0"],["lateness","2000","0"],["expense","4000","3000"]]);
  const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.final_pay.created' AND target_id=?").bind(s.id).first();
  assert.equal(audit.n,1);
  const replay=await result(await createPayrollFinalPaySnapshots(req(winnerKey),env,ops));

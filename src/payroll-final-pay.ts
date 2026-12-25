@@ -64,12 +64,13 @@ export function calculateFinalPay(input: {
     (a.created_at || "").localeCompare(b.created_at || "") ||
     a.id.localeCompare(b.id)
   );
-  let remaining = gross;
+  // Deductions may consume base salary only; bonuses and extra shifts remain payable.
+  let remainingDeductionCapacity = base;
   let withheld = 0n;
   const allocations = deductions.map(item => {
-    const deducted = item.amount < remaining ? item.amount : remaining;
+    const deducted = item.amount < remainingDeductionCapacity ? item.amount : remainingDeductionCapacity;
     const uncollected = item.amount - deducted;
-    remaining -= deducted;
+    remainingDeductionCapacity -= deducted;
     withheld += deducted;
     return {
       id: item.id,
@@ -82,6 +83,7 @@ export function calculateFinalPay(input: {
     };
   });
   const uncollectedTotal = allocations.reduce((sum, item) => sum + BigInt(item.uncollected_piasters), 0n);
+  const netPay = gross - withheld;
   return {
     base_pay_piasters: base.toString(),
     earnings_total_piasters: earningTotal.toString(),
@@ -89,7 +91,7 @@ export function calculateFinalPay(input: {
     deductions_requested_piasters: deductions.reduce((sum, item) => sum + item.amount, 0n).toString(),
     deductions_withheld_piasters: withheld.toString(),
     deductions_uncollected_piasters: uncollectedTotal.toString(),
-    net_pay_piasters: remaining.toString(),
+    net_pay_piasters: netPay.toString(),
     earnings: earnings.map(item => ({
       id: item.id, earning_type: item.earning_type, source_id: item.source_id,
       amount_piasters: item.amount.toString(),
