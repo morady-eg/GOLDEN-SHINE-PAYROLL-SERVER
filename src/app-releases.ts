@@ -94,3 +94,33 @@ export async function createAppRelease(req:Request,env:Env,actor:Session):Promis
   return json({error:"APP_RELEASE_CONFLICT"},409);
  }
 }
+
+export async function listAppReleases(url:URL,env:Env,actor:Session):Promise<Response>{
+ if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("employees.manage"))return json({error:"FORBIDDEN"},403);
+ const app=url.searchParams.get("app")||"";
+ if(app&&!validApp(app))return json({error:"INVALID_APP_VERSION_QUERY"},400);
+ const rows=await env.DB.prepare("SELECT id,app,version_code,version_name,apk_url,sha256,notes,is_required,mandatory_at,created_at FROM app_releases WHERE (?='' OR app=?) ORDER BY app,version_code DESC LIMIT 100").bind(app,app).all();
+ return json({releases:rows.results||[]});
+}
+
+export async function updateAppRelease(req:Request,env:Env,actor:Session,releaseId:string):Promise<Response>{
+ if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("employees.manage"))return json({error:"FORBIDDEN"},403);
+ if(!/^[0-9a-f-]{36}$/i.test(releaseId))return json({error:"INVALID_RELEASE"},400);
+ let d:Record<string,unknown>;try{d=await readBody(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const notes=d.notes===undefined?undefined:text(d.notes,2000);
+ const required=d.required;
+ const mandatoryAt=d.mandatory_at===undefined?undefined:(d.mandatory_at===null?"":text(d.mandatory_at,40));
+ if((required!==undefined&&typeof required!=="boolean")||(mandatoryAt!==undefined&&mandatoryAt!==""&&Number.isNaN(Date.parse(mandatoryAt)))||
+    (required===undefined&&notes===undefined&&mandatoryAt===undefined))return json({error:"INVALID_RELEASE"},400);
+ const current=await env.DB.prepare("SELECT notes,is_required,mandatory_at FROM app_releases WHERE id=?").bind(releaseId).first<{notes:string;is_required:number;mandatory_at:string|null}>();
+ if(!current)return json({error:"NOT_FOUND"},404);
+ const nextNotes=notes===undefined?current.notes:notes;
+ const nextRequired=required===undefined?current.is_required===1:required;
+ const nextMandatory=mandatoryAt===undefined?(current.mandatory_at??""):mandatoryAt;
+ if(nextRequired&&!nextMandatory)return json({error:"INVALID_RELEASE"},400);
+ try{
+  const result=await env.DB.prepare("UPDATE app_releases SET notes=?,is_required=?,mandatory_at=? WHERE id=?").bind(nextNotes,nextRequired?1:0,nextMandatory||null,releaseId).run();
+  if(result.meta.changes<1)return json({error:"APP_RELEASE_UPDATE_FAILED"},409);
+  return json({ok:true,release:{id:releaseId,notes:nextNotes,required:nextRequired,mandatory_at:nextMandatory||null}});
+ }catch{return json({error:"APP_RELEASE_UPDATE_FAILED"},409)}
+}

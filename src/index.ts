@@ -1,12 +1,13 @@
 import { login, logout, requireSession, changePassword, listDevices, decideDevice, requestPasswordReset, completePasswordReset, type Env } from "./identity.ts";
 import { withCors, preflightResponse } from "./cors";
 import { loadPermissions } from "./authorization.ts";
+import { getAppVersion, reportAppUpdate, createAppRelease, listAppReleases, updateAppRelease } from "./app-releases.ts";
 import { listPermissionCatalog, listUserPermissions, setUserPermissionOverride } from "./permissions";
 import { listAuditEvents } from "./audit";
 import { listUsers, createUser, updateUser } from "./users";
 import { listGeneralSupervisorAssignments, mutateGeneralSupervisorAssignment } from "./supervisor-assignments";
 import { listEmployees } from "./employees";
-import { listSites, listJobs, saveSite, saveJob, saveEmployee } from "./organization";
+import { listSites, listJobs, saveSite, saveJob, saveEmployee, getEmployee, getEmployeeSalaryHistory } from "./organization";
 import { createShift, listShifts, assignShift, setSiteGeofence, punch, myAttendance, teamAttendance, reviewAttendance, setAttendanceGrace, manualAttendance } from "./attendance";
 import { requestWeeklyRest, listWeeklyRest, decideWeeklyRest } from "./weekly-rest";
 import { deleteEmployeeWeeklyRest, listEmployeeWeeklyRest, setEmployeeWeeklyRest } from "./weekly-rest-schedule";
@@ -27,6 +28,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
  try{
   if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"golden-shine-payroll"});
+  if(request.method==="GET"&&url.pathname==="/app/version")return await getAppVersion(url,env);
   if(request.method==="POST"&&url.pathname==="/auth/login")return await login(request,env);
   if(request.method==="POST"&&url.pathname==="/auth/logout")return await logout(request,env);
   if(request.method==="POST"&&url.pathname==="/auth/password-reset/request")return await requestPasswordReset(request,env);
@@ -39,6 +41,12 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(!session)return json({error:"UNAUTHORIZED"},401);
   if(request.method==="POST"&&url.pathname==="/auth/change-password")return await changePassword(request,env,session);
   // Forced password change blocks all administrative routes until completed.
+  if(request.method==="POST"&&url.pathname==="/app/version/report")return await reportAppUpdate(request,env,session);
+  if(request.method==="GET"&&url.pathname==="/app/releases")return await listAppReleases(url,env,session);
+  if(request.method==="POST"&&url.pathname==="/app/releases")return await createAppRelease(request,env,session);
+  if(request.method==="PATCH"&&/^\/app\/releases\/[0-9a-f-]{36}$/i.test(url.pathname))return await updateAppRelease(request,env,session,url.pathname.split("/")[3]);
+  if(request.method==="GET"&&/^\/employees\/[0-9a-f-]{36}\/salary-history$/i.test(url.pathname))return await getEmployeeSalaryHistory(url.pathname.split("/")[2],env,session);
+  if(request.method==="GET"&&/^\/employees\/[0-9a-f-]{36}$/i.test(url.pathname))return await getEmployee(url.pathname.split("/")[2],env,session);
   if(request.method==="GET"&&url.pathname==="/auth/permissions")return json({permissions:await loadPermissions(env,session)});
   if(session.mustChangePassword)return json({error:"PASSWORD_CHANGE_REQUIRED"},403);
   if(request.method==="GET"&&url.pathname==="/employees")return await listEmployees(request,env,session);

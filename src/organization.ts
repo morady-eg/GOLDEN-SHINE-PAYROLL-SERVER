@@ -123,3 +123,22 @@ export async function saveEmployee(req:Request,env:Env,actor:Session,update=fals
   return json({ok:true,employee:{id,employee_code:code,full_name:name,job_id:jobId,site_id:siteId,supervisor_employee_id:supervisorId,employment_status:status,hired_at:hiredAt,terminated_at:terminatedAt,mobile:nextMobile,national_id_set:nextNationalId!==null}});
  }catch{return json({error:"EMPLOYEE_CONFLICT_OR_REFERENCE"},409)}
 }
+
+// Employee record read (gaps list item 14) and salary history (item 16). Salary visibility
+// follows new-server.md: the employee himself, ops, the GM and the deputy GM.
+export async function getEmployee(employeeId:string,env:Env,actor:Session){
+ // The employee always sees his own file; everyone else needs employees.read.
+ const self=actor.employeeId!==null&&actor.employeeId===employeeId;
+ if(!self&&!(await allowed(env,actor,"employees.read")))return json({error:"FORBIDDEN"},403);
+ if(!idOk(employeeId))return json({error:"INVALID_EMPLOYEE"},400);
+ const row=await env.DB.prepare("SELECT e.id,e.employee_code,e.full_name,e.job_id,j.title AS job_title,e.site_id,s.name AS site_name,e.employment_status,e.hired_at,e.terminated_at,e.mobile,e.supervisor_employee_id FROM employees e LEFT JOIN jobs j ON j.id=e.job_id LEFT JOIN sites s ON s.id=e.site_id WHERE e.id=?").bind(employeeId).first();
+ if(!row)return json({error:"EMPLOYEE_NOT_FOUND"},404);
+ return json({employee:row});
+}
+export async function getEmployeeSalaryHistory(employeeId:string,env:Env,actor:Session){
+ if(!["ops_manager","gm","deputy_accounts","employee"].includes(actor.role))return json({error:"FORBIDDEN"},403);
+ if(!idOk(employeeId))return json({error:"INVALID_EMPLOYEE"},400);
+ if(actor.role==="employee"&&actor.employeeId!==employeeId)return json({error:"FORBIDDEN"},403);
+ const rows=await env.DB.prepare("SELECT id,effective_from,monthly_salary_piasters,created_at FROM employee_salary_history WHERE employee_id=? ORDER BY effective_from DESC LIMIT 100").bind(employeeId).all();
+ return json({employee_id:employeeId,salary_history:rows.results||[]});
+}
