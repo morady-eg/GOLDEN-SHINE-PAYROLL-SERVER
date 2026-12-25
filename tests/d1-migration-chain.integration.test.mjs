@@ -39,7 +39,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
     const requiredTables = [
       "payroll_periods", "payroll_period_roster", "payroll_period_roster_manifests",
       "payroll_day_calculations", "payroll_lateness_reservations",
-      "payroll_final_pay_snapshots"
+      "payroll_final_pay_snapshots", "payroll_period_approvals"
     ];
     for (const name of requiredTables) {
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").bind(name).first();
@@ -66,7 +66,9 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_deduction_decision_actor",
       "trg_weekly_rest_decision_ops",
       "trg_gs_assignment_no_delete",
-      "trg_employee_user_link_insert"
+      "trg_employee_user_link_insert",
+      "trg_payroll_close_requires_deputy_approval", "trg_payroll_approval_insert_guard",
+      "trg_payroll_approval_roster_insert", "trg_payroll_approval_deduction_update"
     ];
     for (const name of requiredTriggers) {
       const row = await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").bind(name).first();
