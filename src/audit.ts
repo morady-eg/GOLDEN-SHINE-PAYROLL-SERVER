@@ -18,12 +18,14 @@ export async function listAuditEvents(url:URL,env:Env,actor:Session):Promise<Res
   (beforeAt!==""&&!dateOk(beforeAt))||(beforeId!==""&&!idOk(beforeId))||
   ((beforeAt==="")!==(beforeId===""))||!Number.isInteger(limit)||limit<1||limit>100)
   return reply({error:"INVALID_FILTER"},400);
+ const fromValue=from?(from.length===10?from+" 00:00:00":from.includes("T")?new Date(from).toISOString().slice(0,19).replace("T"," "):from):"";
+ const toValue=to?(to.length===10?to+" 23:59:59":to.includes("T")?new Date(to).toISOString().slice(0,19).replace("T"," "):to):"";
  const clauses=["1=1"],binds:(string|number)[]=[];
  if(action){clauses.push("a.action=?");binds.push(action);}
  if(targetType){clauses.push("a.target_type=?");binds.push(targetType);}
  if(targetId){clauses.push("a.target_id=?");binds.push(targetId);}
- if(from){clauses.push("a.created_at>=?");binds.push(from);}
- if(to){clauses.push("a.created_at<=?");binds.push(to);}
+ if(fromValue){clauses.push("a.created_at>=?");binds.push(fromValue);}
+ if(toValue){clauses.push("a.created_at<=?");binds.push(toValue);}
  if(beforeAt){clauses.push("(a.created_at<? OR (a.created_at=? AND a.id<?))");binds.push(beforeAt,beforeAt,beforeId);}
  binds.push(limit);
  const result=await env.DB.prepare(`SELECT a.id,a.actor_user_id,a.actor_role,u.username AS actor_name,a.action,a.target_type,a.target_id,
