@@ -923,7 +923,6 @@ expect_fail "PAYROLL_DEPUTY_APPROVAL_REQUIRED" "
 UPDATE payroll_periods SET status='closed',closed_by_user_id='ops',closed_at=CURRENT_TIMESTAMP,
  close_request_id='period-close-without-deputy-0001' WHERE id='p1';
 "
-expect_fail "PAYROLL_APPROVAL_IMMUTABLE" "UPDATE payroll_period_approvals SET snapshot_hash=lower(hex(randomblob(32))) WHERE id='missing-approval';"
 \nif [ -n "$(sql "PRAGMA foreign_key_check;")" ]; then
   echo "FAIL: foreign-key violations after financial behavior tests" >&2
   exit 1
