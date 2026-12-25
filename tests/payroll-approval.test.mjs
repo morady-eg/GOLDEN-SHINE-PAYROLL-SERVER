@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { approvePayrollPeriod } from "../src/payroll-approval.ts";
+import { approvePayrollPeriod, listPayrollFinalPaySnapshots } from "../src/payroll-approval.ts";
 
 const periodId="123e4567-e89b-42d3-a456-426614174000";
 const employeeId="223e4567-e89b-42d3-a456-426614174000";
@@ -97,4 +97,29 @@ test("a separate Ops account may approve when it did not create the period or sn
  assert.equal(response.status,201);
  assert.equal((await response.json()).approved,true);
  assert.equal(calls.length,1);
+});
+
+test("payroll review exposes line-item earnings and deductions without approver identity",async()=>{
+ const reviewCalculation=JSON.stringify({source_snapshot:{
+  earnings:[{id:"earning-1",earning_type:"bonus",source_id:"bonus-1",amount_piasters:"500"}],
+  deductions:[{id:"deduction-1",category:"penalty",source_type:"penalty",source_id:"penalty-1",
+   requested_piasters:"200",deducted_piasters:"200",uncollected_piasters:"0"}]
+ }});
+ const DB={prepare(sql){return {bind(){return this;},
+  async first(){return {id:periodId,month_key:"2026-11",status:"open",approved_at:null,approved_employee_count:null,approved_snapshot_hash:null};},
+  async all(){
+   if(sql.startsWith("SELECT permission_key,effect FROM user_permission_overrides"))return {results:[]};
+   return {results:[{employee_id:employeeId,base_pay_piasters:10000,earnings_total_piasters:500,
+    gross_entitlement_piasters:10500,deductions_requested_piasters:200,deductions_withheld_piasters:200,
+    deductions_uncollected_piasters:0,net_pay_piasters:10300,source_hash:"a".repeat(64),calculation_json:reviewCalculation}]};
+  }
+ };}};
+ const response=await listPayrollFinalPaySnapshots(new URL("https://example.test/admin/payroll-periods/final-pay?period_id="+periodId),{DB},actor);
+ const data=await response.json();
+ assert.equal(response.status,200);
+ assert.equal(data.snapshots[0].base_pay_piasters,10000);
+ assert.equal(data.snapshots[0].earnings[0].source_id,"bonus-1");
+ assert.equal(data.snapshots[0].deductions[0].source_id,"penalty-1");
+ assert.equal("approved_by_user_id" in data.period,false);
+ assert.equal("calculation_json" in data.snapshots[0],false);
 });
