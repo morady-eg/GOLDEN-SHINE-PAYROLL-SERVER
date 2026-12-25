@@ -51,7 +51,7 @@ export async function listPayrollFinalPaySnapshots(url:URL,env:Env,actor:Session
   deductions_uncollected_piasters,net_pay_piasters,source_hash,calculation_json
   FROM payroll_final_pay_snapshots WHERE payroll_period_id=? AND (?='' OR employee_id>?)
   ORDER BY employee_id LIMIT ?`).bind(periodId,after,after,limit).all<ReviewRow>();
- const items=[];
+ const items:Record<string,unknown>[]=[];
  for(const row of rows.results||[]){
   let parsed:{source_snapshot?:{earnings?:unknown;deductions?:unknown}};
   try{parsed=JSON.parse(row.calculation_json) as typeof parsed;}catch{return json({error:"PAYROLL_FINAL_PAY_SOURCE_INVALID"},409);}
