@@ -13,9 +13,12 @@ async function read(req:Request):Promise<Record<string,unknown>>{
 }
 export async function listGeneralSupervisorAssignments(env:Env,actor:Session){
  if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("users.read"))return json({error:"FORBIDDEN"},403);
- const rows=await env.DB.prepare(`SELECT a.id,a.supervisor_user_id,s.username AS supervisor_username,a.employee_id,e.employee_code,e.full_name,site.name AS site_name,a.is_active,a.created_at,a.updated_at
+ const rows=await env.DB.prepare(`SELECT a.id,a.supervisor_user_id,s.username AS supervisor_username,a.employee_id,e.employee_code,e.full_name,site.name AS site_name,a.is_active,a.created_at,a.updated_at,
+ i.employee_id AS identity_employee_id,identity_employee.employee_code AS identity_employee_code,identity_employee.full_name AS identity_employee_name
  FROM general_supervisor_assignments a JOIN users s ON s.id=a.supervisor_user_id
  JOIN employees e ON e.id=a.employee_id JOIN sites site ON site.id=e.site_id
+ LEFT JOIN general_supervisor_identity i ON i.supervisor_user_id=s.id
+ LEFT JOIN employees identity_employee ON identity_employee.id=i.employee_id
  ORDER BY s.username,e.employee_code LIMIT 2000`).all();
  return json({assignments:rows.results||[]});
 }
@@ -23,8 +26,23 @@ export async function mutateGeneralSupervisorAssignment(req:Request,env:Env,acto
  if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("users.manage"))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const action=d.action,supervisor=d.supervisor_user_id,employee=d.employee_id;
- if(!["assign","remove"].includes(String(action))||!idOk(supervisor)||!idOk(employee))return json({error:"INVALID_REQUEST"},400);
+ if(!["assign","remove","set_identity"].includes(String(action))||!idOk(supervisor)||!idOk(employee))return json({error:"INVALID_REQUEST"},400);
  const requestId=uuid(),at=new Date().toISOString();
+ if(action==="set_identity"){
+  const existing=await env.DB.prepare("SELECT employee_id FROM general_supervisor_identity WHERE supervisor_user_id=?").bind(supervisor).first<{employee_id:string}>();
+  if(existing?.employee_id===employee)return json({ok:true,identity_employee_id:employee,request_id:requestId});
+  const before=existing?{employee_id:existing.employee_id}:null;
+  try{
+   const result=await env.DB.batch([
+    env.DB.prepare("INSERT INTO general_supervisor_identity(supervisor_user_id,employee_id,assigned_by_user_id,created_at,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(supervisor_user_id) DO UPDATE SET employee_id=excluded.employee_id,assigned_by_user_id=excluded.assigned_by_user_id,updated_at=excluded.updated_at")
+     .bind(supervisor,employee,actor.userId,at,at),
+    env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0")
+     .bind(uuid(),actor.userId,actor.role,"general_supervisor.identity.set","general_supervisor_identity",supervisor,JSON.stringify(before),JSON.stringify({employee_id:employee}),requestId)
+   ]);
+   if(!result[0].meta.changes)return json({error:"IDENTITY_MAPPING_FAILED"},409);
+   return json({ok:true,identity_employee_id:employee,request_id:requestId},existing?200:201);
+  }catch{return json({error:"INVALID_SUPERVISOR_OR_IDENTITY_EMPLOYEE"},409)}
+ }
  const current=await env.DB.prepare("SELECT id,is_active FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? ORDER BY created_at DESC LIMIT 1").bind(supervisor,employee).first<{id:string;is_active:number}>();
  if(action==="assign"){
   if(current?.is_active===1)return json({error:"ASSIGNMENT_ALREADY_ACTIVE"},409);
