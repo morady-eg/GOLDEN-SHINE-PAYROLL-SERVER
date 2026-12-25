@@ -210,3 +210,19 @@ invalid document refused, supervisor may read but not write). Decision and rejec
 CORS). المشاكل المذكورة: مفيش إصدار للـ API، الجلسة بتتمدد من غير سقف (`src/identity.ts:85`)، بوابة
 مدير التشغيل في نص جدول المسارات (`src/index.ts:145`) بتخلي أي مسار جديد يقع على الجهة الغلط، وحدود
 حجم الطلب مختلفة من ملف لملف.
+
+## Part one, closed: session ceiling, no inherited guards, one API contract
+
+- Session: 30 days from creation as a hard ceiling (`src/identity.ts:22`), 7 idle days, and the
+  sliding timestamp is refreshed at most once an hour instead of on every request (`:94-95`), which
+  removes a D1 write per call.
+- The `ops_manager` gate is out of the middle of the route table: every ops route carries `opsOnly`
+  on its own line (`src/index.ts:35`), so a new route cannot inherit a permission from where it sits.
+- `src/api.ts` is the API's contract in one place: `API_VERSION`, `MAX_BODY_BYTES` (64 KB, enforced
+  before any handler runs with `413 REQUEST_TOO_LARGE`), `REQUEST_TIMEOUT_MS` (25 s, then
+  `504 REQUEST_TIMEOUT`), the `/v1` prefix (accepted and stripped), `x-request-id` and
+  `x-api-version` on every response, and `request_id` in every refusal body.
+- CORS is closed by default: no configuration means no CORS headers (`src/cors.ts:5-6`).
+- Tests: `tests/session-policy.test.mjs` (3), `tests/api-contract.test.mjs` (5),
+  `tests/admin-routes-guarded.test.mjs` (2, which caught `GET /finance/audit` reading as open because
+  the generator only understood `json(...)` guards, not `reply(...)` — both fixed).

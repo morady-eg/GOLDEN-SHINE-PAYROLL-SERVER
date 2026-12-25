@@ -35,7 +35,7 @@ async function loadHandlers(functions) {
   for (const [name, entry] of functions) {
     if (!/^(?:export )?async function/.test(entry.body)) continue;
     const body = entry.body;
-    const guard = /if\((.*?)\)\s*return json\(\{error:"FORBIDDEN"\},403\)/s.exec(body);
+    const guard = /if\((.*?)\)\s*return (?:json|reply)\(\{error:"FORBIDDEN"\},403\)/s.exec(body);
     const codes = new Set();
     const helperFields = new Set();
     const seen = new Set([name]);
@@ -118,28 +118,6 @@ function who(guard, functions, file, body = "") {
   return guard.length > 80 || guard.includes("INVALID_") ? "any signed-in session" : `\`${guard.slice(0, 120)}\``;
 }
 
-// A guard inside the handler that tests a value the route pattern already constrains can never be
-// reached over HTTP: the router rejects the request first. The codes it returns are listed, and
-// marked, because a caller will never see them. The router answers its own 404 NOT_FOUND instead.
-function unreachableCodes(route, entry) {
-  const codes = new Set();
-  if (!entry) return codes;
-  const constrained = [];
-  if (route.path.includes("{month}")) constrained.push(/monthOk\(|\bmonth\b/);
-  if (route.path.includes("{id}")) constrained.push(/idOk\(/);
-  if (!constrained.length) return codes;
-  // Only a condition that tests nothing but the constrained value counts: `!idOk(id)||!weekdayOk(x)`
-  // still reaches its handler when the id is fine, so its code is not unreachable.
-  const pure = /^\s*!?(?:monthOk|idOk)\(\w+\)\s*$/;
-  for (const match of entry.body.matchAll(/if\(([^\n]*?)\)\s*return json\(\{error:"([A-Z][A-Z0-9_]+)"\},\s*\d+\)/g)) {
-    const [, condition, code] = match;
-    const parts = condition.split("||").map((part) => part.trim()).filter(Boolean);
-    if (!parts.length || !parts.every((part) => pure.test(part))) continue;
-    if (constrained.some((pattern) => pattern.test(condition))) codes.add(code);
-  }
-  return codes;
-}
-
 // The route table, in the order the router tries it, with the two gates that sit in the middle of
 // it: a forced password change, and the ops-only tail.
 async function loadRoutes() {
@@ -162,10 +140,11 @@ async function loadRoutes() {
       ...[...line.matchAll(/\/\^(.+?)\$\/[a-z]*\.test\(url\.pathname\)/g)].map((match) => normalise(match[1])),
     ];
     if (!paths.length) continue;
-    const handler = /return await (\w+)\(/.exec(line);
+    const handler = /return await (\w+)\(/.exec(line) || /opsOnly\(session,\(\)=>(\w+)\(/.exec(line);
     const query = [...line.matchAll(/searchParams\.get\("(\w+)"\)/g)].map((match) => match[1]);
     for (const path of paths) {
-      for (const method of methods) routes.push({ method, path, handler: handler ? handler[1] : "inline", gate, query });
+      const opsLine = /opsOnly\(session,/.test(line);
+      for (const method of methods) routes.push({ method, path, handler: handler ? handler[1] : "inline", gate: opsLine ? "ops-route" : gate, query });
     }
   }
   return routes;
@@ -190,10 +169,7 @@ export async function render() {
     "router: `password-change` means the route is reachable while a forced password change is still",
     "pending, `ops-tail` means the router already refused everyone but `ops_manager` before the",
     "handler ran. `Reads` lists the body or query fields the handler touches. `Refuses` lists the",
-    "error codes the handler returns itself, and marks one `(unreachable)` when the route pattern",
-    "already rejects that value before the handler runs, so a caller never sees it: the request falls",
-    "through the route table and gets the router's own answer instead, `403 FORBIDDEN` below the ops",
-    "tail and `404 NOT_FOUND` for an `ops_manager`; `401 UNAUTHORIZED` (no session), `403 FORBIDDEN`",
+    "error codes the handler returns itself; `401 UNAUTHORIZED` (no session), `403 FORBIDDEN`",
     "(permission) and `500 INTERNAL_ERROR` (an unhandled failure, with a request id) are common to",
     "every route below the session check and are not repeated in each row.",
     "",
@@ -204,15 +180,16 @@ export async function render() {
     const entry = handlers.get(route.handler);
     const handler = entry ? `\`${route.handler}\` (${entry.file})` : `\`${route.handler}\``;
     const gate =
-      route.gate === "ops-tail"
+      route.gate === "ops-route"
+        ? "`ops_manager` only (guard on the route line)"
+        : route.gate === "ops-tail"
         ? "`ops_manager` only (router gate before the handler)"
         : route.gate === "public"
           ? "anyone, no session"
           : `${entry ? who(entry.guard, functions, entry.file, entry.body) : "any signed-in session"}${route.gate === "password-change" ? " + reachable mid password change" : ""}`;
     const fields = [...new Set([...(entry?.fields || []), ...route.query])].sort();
     const reads = fields.length ? fields.map((field) => `\`${field}\``).join(" ") : "—";
-    const unreachable = unreachableCodes(route, entry);
-    const refuses = entry && entry.codes.length ? entry.codes.map((code) => (unreachable.has(code) ? `\`${code}\` (unreachable)` : `\`${code}\``)).join(" ") : "—";
+    const refuses = entry && entry.codes.length ? entry.codes.map((code) => `\`${code}\``).join(" ") : "—";
     lines.push(`| ${route.method} | \`${route.path}\` | ${handler} | ${gate} | ${reads} | ${refuses} |`);
   }
   lines.push("", "## Notes", "", notes.trim(), "");

@@ -16,6 +16,12 @@ async function passwordRecord(password:string){const salt=b64(crypto.getRandomVa
 function safeEqual(a:string,b:string){if(a.length!==b.length)return false;let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0;}
 async function body(request:Request){const declared=Number(request.headers.get("content-length")||0);if(declared>8192||!request.body)throw new Error("large");const reader=request.body.getReader();const chunks:Uint8Array[]=[];let size=0;while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>8192){await reader.cancel();throw new Error("large");}chunks.push(part.value);}const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}const x=JSON.parse(new TextDecoder().decode(bytes)) as Record<string,unknown>;if(!x||typeof x!=="object"||Array.isArray(x))throw new Error("body");return x;}
 function clientIp(request:Request){return request.headers.get("CF-Connecting-IP")||"unknown";}
+// Session policy. A session lives 30 days from the moment it is created, and dies after 7 idle
+// days; `last_seen_at` is refreshed at most once an hour so a busy client does not write to D1 on
+// every request. These three numbers move into the settings table with the rest of the inventory.
+export const SESSION_MAX_DAYS=30;
+export const SESSION_IDLE_DAYS=7;
+export const SESSION_REFRESH_MINUTES=60;
 function tokenFrom(request:Request){const m=/^Bearer ([A-Za-z0-9_-]{40,64})$/.exec(request.headers.get("authorization")||"");return m?.[1]||null;}
 export async function login(request:Request,env:Env):Promise<Response>{
  let data:Record<string,unknown>;try{data=await body(request)}catch{return reply({error:"INVALID_REQUEST"},400)}
@@ -62,7 +68,7 @@ export async function login(request:Request,env:Env):Promise<Response>{
   device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();
  }
  if(!device)return reply({error:"AUTH_UNAVAILABLE"},503);if(device.status==="blocked")return reply({error:"DEVICE_BLOCKED"},403);if(device.status!=="approved")return reply({error:"DEVICE_PENDING_APPROVAL"},403);
- const rawToken=b64(crypto.getRandomValues(new Uint8Array(32)).buffer);const tokenHash=await sha(rawToken);const sessionId=uuid();const created=now();const expires=new Date(Date.now()+7*86400000).toISOString();const requestId=uuid();
+ const rawToken=b64(crypto.getRandomValues(new Uint8Array(32)).buffer);const tokenHash=await sha(rawToken);const sessionId=uuid();const created=now();const expires=new Date(Date.now()+SESSION_MAX_DAYS*86400000).toISOString();const requestId=uuid();
  await env.DB.batch([
  // Replace any still-active session for this device in the same atomic D1 batch.
  // Keep the old rows and write one audit event per replaced session.
@@ -80,9 +86,13 @@ export async function requireSession(request:Request,env:Env):Promise<Session|nu
  FROM sessions s JOIN users u ON u.id=s.user_id JOIN devices d ON d.id=s.device_id
  LEFT JOIN employees e ON e.id=u.employee_id
  WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND s.last_seen_at>? AND s.token_version=u.token_version AND u.is_active=1 AND d.status='approved' AND (u.employee_id IS NULL OR e.employment_status='active')`)
- .bind(tokenHash,now(),new Date(Date.now()-7*86400000).toISOString()).first<{user_id:string;role:string;employee_id:string|null;must_change_password:number;token_version:number}>();
+ .bind(tokenHash,now(),new Date(Date.now()-SESSION_IDLE_DAYS*86400000).toISOString()).first<{user_id:string;role:string;employee_id:string|null;must_change_password:number;token_version:number}>();
  if(!row)return null;
- await env.DB.prepare("UPDATE sessions SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now(),tokenHash).run();
+ // Sliding, but not on every request: only once the stored timestamp is older than the refresh
+ // window, which is one write per hour per session instead of one per call.
+ const seenAt=await env.DB.prepare("SELECT last_seen_at FROM sessions WHERE token_hash=?").bind(tokenHash).first<{last_seen_at:string}>();
+ const staleBefore=new Date(Date.now()-SESSION_REFRESH_MINUTES*60000).toISOString();
+ if(!seenAt||seenAt.last_seen_at<staleBefore)await env.DB.prepare("UPDATE sessions SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now(),tokenHash).run();
  return {userId:row.user_id,role:row.role,employeeId:row.employee_id,mustChangePassword:row.must_change_password===1,tokenVersion:row.token_version};
 }
 export async function logout(request:Request,env:Env):Promise<Response>{
