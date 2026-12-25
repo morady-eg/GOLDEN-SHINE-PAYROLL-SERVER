@@ -1,4 +1,5 @@
 import type { Env, Session } from "./identity.ts";
+import { queuePush } from "./push.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const now=()=>new Date().toISOString();
@@ -29,4 +30,14 @@ export async function markAllNotificationsRead(env:Env,actor:Session){
  const at=now();
  const result=await env.DB.prepare("UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL").bind(at,actor.userId).run();
  return json({ok:true,marked:result.meta.changes});
+}
+
+// One writer for the feed: the row is the record of what was sent, and the push is queued behind
+// it. A push that fails never fails the action that produced the notification.
+export async function notify(env:Env,background:{waitUntil(promise:Promise<unknown>):void}|null|undefined,input:{userId:string;kind:string;title:string;body?:string;payload?:Record<string,unknown>}){
+ const id=crypto.randomUUID(),at=now();
+ await env.DB.prepare("INSERT INTO notifications(id,user_id,kind,title,body,payload_json,created_at) VALUES(?,?,?,?,?,?,?)")
+  .bind(id,input.userId,input.kind,input.title.slice(0,200),(input.body||"").slice(0,2000),input.payload?JSON.stringify(input.payload):null,at).run();
+ queuePush(background,env,input.userId,{title:input.title,body:input.body||"",data:input.payload?Object.fromEntries(Object.entries(input.payload).map(([key,value])=>[key,String(value)])):{}});
+ return id;
 }

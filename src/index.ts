@@ -2,6 +2,7 @@ import { login, logout, requireSession, changePassword, listDevices, decideDevic
 import { withCors, preflightResponse } from "./cors";
 import { loadPermissions } from "./authorization.ts";
 import { listNotifications, markNotificationRead, markAllNotificationsRead } from "./notifications.ts";
+import { registerPushToken, unregisterPushToken } from "./push.ts";
 import { getDashboard } from "./dashboard.ts";
 import { cancelWeeklyRestDay, restoreWeeklyRestDay } from "./rest-days.ts";
 import { listPayrollLocks, releasePayrollLock } from "./admin-locks.ts";
@@ -26,7 +27,7 @@ import { createSalaryHistory } from "./salary-history";
 import { freezePayrollRoster, listPayrollRoster } from "./payroll-roster";
 import { createExtraShiftRequest, confirmExtraShiftRequest, decideExtraShiftRequest, createExtraShiftCatalog, addExtraShiftPrice, createBonusAward, listExtraShiftRequests, listBonusAwards, listExtraShiftCatalog } from "./extra-shifts";
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
-export default {async fetch(request:Request,env:Env):Promise<Response>{
+export default {async fetch(request:Request,env:Env,ctx?:{waitUntil(promise:Promise<unknown>):void}):Promise<Response>{
  const requestId=crypto.randomUUID();
  const preflight=preflightResponse(request,env);
  if(preflight)return preflight;
@@ -59,6 +60,8 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="GET"&&/^\/reports\/employee\/[0-9a-f-]{36}$/i.test(url.pathname))return await employeeReport(url.pathname.split("/")[3],env,session);
   if(request.method==="GET"&&url.pathname==="/admin/locks")return await listPayrollLocks(url,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/locks/unlock")return await releasePayrollLock(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/push/register")return await registerPushToken(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/push/unregister")return await unregisterPushToken(request,env,session);
   if(request.method==="GET"&&url.pathname==="/notifications")return await listNotifications(url,env,session);
   if(request.method==="POST"&&url.pathname==="/notifications/read-all")return await markAllNotificationsRead(env,session);
   if(request.method==="POST"&&/^\/notifications\/[0-9a-f-]{36}\/read$/i.test(url.pathname))return await markNotificationRead(request,env,session,url.pathname.split("/")[2]);
@@ -137,7 +140,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="POST"&&url.pathname==="/admin/users")return await createUser(request,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/users/update")return await updateUser(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/devices")return await listDevices(env,session);
-  if(request.method==="POST"&&url.pathname==="/admin/devices/decision")return await decideDevice(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/devices/decision")return await decideDevice(request,env,session,ctx);
   return json({error:"NOT_FOUND"},404);
  }catch(error){
   const detail=error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error);

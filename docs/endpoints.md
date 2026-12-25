@@ -26,9 +26,11 @@ routes that answer without a session; everything else answers `401 UNAUTHORIZED`
 | GET | `/reports/attendance.pdf` | `attendanceReportPdf` (report-pdf.ts) | any signed-in session |
 | GET | `/reports/attendance` | `attendanceReport` (reports.ts) | `attendance.read` |
 | GET | `/reports/payroll/{month}` | `payrollMonthReport` (reports.ts) | `payroll.read` |
-| GET | `/reports/employee/{id}` | `employeeReport` (reports.ts) | !self&&!["ops_manager","gm","deputy_accounts","general_supervisor"].includes(actor.role) |
+| GET | `/reports/employee/{id}` | `employeeReport` (reports.ts) | any signed-in session |
 | GET | `/admin/locks` | `listPayrollLocks` (admin-locks.ts) | !(await canSee(env,actor)) |
 | POST | `/admin/locks/unlock` | `releasePayrollLock` (admin-locks.ts) | role `ops_manager` + role `deputy_accounts` |
+| POST | `/push/register` | `registerPushToken` (push.ts) | any signed-in session |
+| POST | `/push/unregister` | `unregisterPushToken` (push.ts) | any signed-in session |
 | GET | `/notifications` | `listNotifications` (notifications.ts) | any signed-in session |
 | POST | `/notifications/read-all` | `markAllNotificationsRead` (notifications.ts) | any signed-in session |
 | POST | `/notifications/{id}/read` | `markNotificationRead` (notifications.ts) | any signed-in session |
