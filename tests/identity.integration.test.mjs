@@ -62,7 +62,7 @@ test("the first device signs in directly; the second stays pending; self-approva
  assert.equal(firstDevice.status,200,JSON.stringify(firstDevice.body));
  assert.ok(firstDevice.body.token);
  const pending=await read(await login(loginRequest("CorrectHorse9Battery","golden-shine-device-fingerprint-002"),env));
- assert.equal(pending.status,403);assert.equal(pending.body.error,"DEVICE_PENDING_APPROVAL");
+ assert.equal(pending.status,409);assert.equal(pending.body.error,"DEVICE_PENDING_APPROVAL");
  const device=await db.prepare("SELECT id FROM devices WHERE user_id=? AND status='pending'").bind(uid(1)).first();
  assert.ok(device);deviceId=device.id;
  const self=await read(await decideDevice(request("/admin/devices/decision",{device_id:deviceId,decision:"approve"}),env,{

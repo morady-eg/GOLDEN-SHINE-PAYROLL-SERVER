@@ -100,6 +100,21 @@ export async function listDeductions(url:URL,env:Env,actor:Session):Promise<Resp
  return json({deductions:rows.results||[]});
 }
 
+type ExpenseCap={cap_piasters:number;used_piasters:number;remaining_piasters:number;amount_piasters:number};
+function egp(piasters:number):string{const a=Math.abs(piasters);return `${piasters<0?"-":""}${Math.floor(a/100)}.${String(a%100).padStart(2,"0")}`;}
+export function expenseCapMessage(c:ExpenseCap):string{return `سقف المصاريف الشهري ${egp(c.cap_piasters)} جنيه، المستخدم ${egp(c.used_piasters)}، الفاضل ${egp(c.remaining_piasters)}، والمطلوب ${egp(c.amount_piasters)} جنيه.`;}
+// Mirrors trg_employee_expense_approved_monthly_cap exactly: the cap is the period employee's basic
+// salary, and only employee-origin expenses count. Null means the cap does not apply to this row.
+async function monthlyExpenseCap(env:Env,deductionId:string):Promise<ExpenseCap|null>{
+ const row=await env.DB.prepare("SELECT d.payroll_period_employee_id AS pe,d.employee_id AS employee_id,d.amount_piasters AS amount,pe.base_salary_piasters AS base FROM deduction_ledger d JOIN payroll_period_employees pe ON pe.id=d.payroll_period_employee_id WHERE d.id=?").bind(deductionId).first<{pe:string;employee_id:string;amount:number;base:number}>();
+ if(!row)return null;
+ const origin=await env.DB.prepare("SELECT 1 FROM expense_request_origin_roles WHERE expense_request_id=(SELECT source_id FROM deduction_ledger WHERE id=?) AND created_by_role='employee'").bind(deductionId).first();
+ if(!origin)return null;
+ const used=await env.DB.prepare("SELECT COALESCE(SUM(d.amount_piasters),0) AS total FROM deduction_ledger d JOIN expense_request_origin_roles origin ON origin.expense_request_id=d.source_id AND origin.created_by_role='employee' WHERE d.payroll_period_employee_id=? AND d.employee_id=? AND d.category='expense' AND d.status IN ('approved','applied') AND d.id<>?").bind(row.pe,row.employee_id,deductionId).first<{total:number}>();
+ const cap=Number(row.base),u=Number(used?.total||0);
+ return {cap_piasters:cap,used_piasters:u,remaining_piasters:cap-u,amount_piasters:Number(row.amount)};
+}
+
 export async function decideDeduction(req:Request,env:Env,actor:Session):Promise<Response>{
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const id=d.deduction_id,decision=d.decision,reason=typeof d.reason==="string"?d.reason.trim():"";
@@ -107,12 +122,23 @@ export async function decideDeduction(req:Request,env:Env,actor:Session):Promise
  const row=await env.DB.prepare("SELECT id,employee_id,category,status,created_by_user_id FROM deduction_ledger WHERE id=?").bind(id).first<{id:string;employee_id:string;category:string;status:string;created_by_user_id:string}>();
  if(!row||!["expense","penalty"].includes(row.category))return json({error:"NOT_FOUND"},404);
  if(actor.role==="general_supervisor"){
-  if(decision!=="handoff"||row.category!=="expense"||row.status!=="pending_supervisor"||!(await permitted(env,actor,"expenses.review")))return json({error:"FORBIDDEN"},403);
+  if(row.category!=="expense"||row.status!=="pending_supervisor"||!(await permitted(env,actor,"expenses.review")))return json({error:"FORBIDDEN"},403);
   const identity=await env.DB.prepare("SELECT employee_id FROM general_supervisor_identity WHERE supervisor_user_id=?").bind(actor.userId).first<{employee_id:string}>();
   if(!identity)return json({error:"SUPERVISOR_IDENTITY_REQUIRED"},403);
   if(identity.employee_id===row.employee_id)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
   const scoped=await env.DB.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(actor.userId,row.employee_id).first();
   if(!scoped)return json({error:"FORBIDDEN"},403);
+  if(decision!=="handoff"){
+   // final.expenses: the supervisor's own decision replaces the ops hand-off, and the monthly
+   // cap is checked here, before the row is approved, so the refusal can carry exact numbers.
+   if(!["approve","reject"].includes(String(decision))||!(await permitted(env,actor,"final.expenses")))return json({error:"FORBIDDEN"},403);
+   const open=await env.DB.prepare("SELECT enabled FROM final_approval_settings WHERE kind='expenses'").first<{enabled:number}>();
+   if(!open||Number(open.enabled)!==1)return json({error:"FINAL_APPROVAL_DISABLED"},409);
+   if(decision==="approve"){
+    const cap=await monthlyExpenseCap(env,row.id);
+    if(cap&&cap.amount_piasters>cap.remaining_piasters)return json({error:"EXPENSE_MONTHLY_CAP_EXCEEDED",...cap,message:expenseCapMessage(cap)},409);
+   }
+  }
  }else if(actor.role==="ops_manager"){
   const permission=row.category==="expense"?"expenses.decide":"penalties.decide";
   if(!(await permitted(env,actor,permission)))return json({error:"FORBIDDEN"},403);
@@ -127,7 +153,10 @@ export async function decideDeduction(req:Request,env:Env,actor:Session):Promise
   const result=await env.DB.prepare("UPDATE deduction_ledger SET status=?,last_actor_user_id=?,last_request_id=?,decision_reason=?,updated_at=? WHERE id=? AND status=? AND category=?").bind(next,actor.userId,requestId,reason||null,at,id,row.status,row.category).run();
   if(!result.meta.changes)return json({error:"CONCURRENT_DECISION"},409);
   return json({ok:true,deduction_id:id,status:next,request_id:requestId});
- }catch{return json({error:"DECISION_REJECTED"},409);}
+ }catch(error){
+  console.error(JSON.stringify({event:"deduction_decision_rejected",deduction_id:id,status:next,error:error instanceof Error?error.message:String(error)}));
+  return json({error:"DECISION_REJECTED"},409);
+ }
 }
 
 

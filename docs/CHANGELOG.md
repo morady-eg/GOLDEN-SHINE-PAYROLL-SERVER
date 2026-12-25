@@ -373,3 +373,35 @@ With that settled, migration `0081` adds one transition and nothing else: with `
 the extra_shifts switch open, the supervisor's confirm goes straight to `approved` with the current
 catalogue price attached, the decider recorded as the supervisor himself, and the same assignment scope.
 Every existing branch is copied unchanged.
+
+## final-approval switches — every kind has a row, and the route upserts (`0083`)
+
+`POST /admin/final-approvals` used to `UPDATE` only. A kind with no row answered 404, so `expenses`,
+`extra_shifts` and `attendance` could not be opened from the API at all: the permission existed and
+the switch it depends on was unreachable. The route is an upsert now, `final.expenses` joined the
+kind list, and migration `0083` seeds all six kinds closed for databases that already ran `0078`.
+`tests/final-approval-settings.integration.test.mjs` fails if a `final.*` key appears without a kind,
+and walks every kind open and closed through the route.
+
+## final.expenses — the supervisor decides the expense (`0082`)
+
+With `final.expenses` granted and the `expenses` switch open, the assigned General Supervisor's
+approve or reject is the decision (`pending_supervisor -> approved | rejected`) instead of the
+hand-off to ops. Three live guards carried the old transition list and all three were extended:
+`trg_deduction_transition_allowlist`, `trg_deduction_cap_update` (the 0034 definition),
+`trg_employee_expense_approved_monthly_cap`. The actor trigger gained one branch and keeps every
+existing rule: no self-approval, an active decider, a reason on rejection, the assignment, the grant
+and the switch. The handler checks the monthly cap before approving and refuses with the exact cap,
+used, remaining and amount in piasters; the database's own insert guard already keeps the live total
+at or below the basic salary, so an over-cap approval is unreachable through the API and the check
+stays as defence in depth. `tests/expense-final-approval.integration.test.mjs` walks all of it.
+
+
+## Correction: the live trigger definition is the reference (`0082`, not deployed as first drafted)
+
+The first `0082` rebuilt `trg_deduction_cap_update` from `0034`. The live definition is `0042`, which
+carries the lateness-reservation gate and the salary-cap block, and the draft dropped both. The slice
+was rejected before deployment and rebuilt from `sqlite_master` on a database built from the whole
+chain. `tests/deduction-trigger-preservation.test.mjs` now fails if any of those blocks, or the
+trigger order that keeps `DEDUCTION_TRANSITION_NOT_ALLOWED` as the answer for a forbidden transition,
+goes missing.
