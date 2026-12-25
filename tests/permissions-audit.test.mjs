@@ -77,7 +77,7 @@ test("permission restore only clears an existing revocation and returns the role
  assert.equal(response.status,201);
  assert.equal(data.effective,true);
  assert.ok(data.effective_permissions.includes("employees.read"));
- assert.match(batches[0][1].sql,/ON CONFLICT\\(user_id,permission_key\\) DO UPDATE/);
+ assert.ok(batches[0][1].sql.includes("ON CONFLICT(user_id,permission_key) DO UPDATE"));
  const {env:emptyEnv}=permissionEnv();
  const noOp=await setUserPermissionOverride(req({user_id:deputyId,permission_key:"employees.read",effect:"grant",reason:"No existing revocation",idempotency_key:"perm-noop-0001"}),emptyEnv,ops);
  assert.equal(noOp.status,409);
