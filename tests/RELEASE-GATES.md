@@ -32,7 +32,7 @@
 
 - [x] Ops Manager receives every permission in the current server catalog (role-ceiling unit test).
 - [x] General supervisor has no final financial decision, payroll, money, audit or attachment permissions; administrative expense review and penalty creation remain allowed (role-ceiling unit test).
-- [x] User permission overrides cannot elevate outside the role ceiling; overrides are revocation-only, require an Ops actor and reason, and cannot edit the actor's own account (API + D1 trigger tests).
+- [x] User permission overrides cannot elevate outside the role ceiling; overrides can only revoke within the role ceiling or restore a prior revocation, require an Ops actor and reason, and cannot edit the actor's own account (API + D1 trigger tests).
 - [ ] User creation requires valid role, unique username, unique employee link and strong initial password.
 - [ ] Newly created accounts are forced to change password.
 - [ ] User role/status changes rotate token_version and revoke all sessions.
