@@ -43,18 +43,20 @@ async function applyMigration(path){
 before(async()=>{
  await db.exec(`
  CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT NOT NULL,is_active INTEGER NOT NULL,employee_id TEXT);
- CREATE TABLE employees(id TEXT PRIMARY KEY);
+ CREATE TABLE employees(id TEXT PRIMARY KEY,employment_status TEXT NOT NULL DEFAULT 'active');
  CREATE TABLE payroll_periods(id TEXT PRIMARY KEY,month_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',created_by_user_id TEXT,request_id TEXT,closed_by_user_id TEXT,closed_at TEXT,close_request_id TEXT);
  CREATE TABLE payroll_period_employees(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,employee_id TEXT NOT NULL,base_salary_piasters INTEGER NOT NULL,UNIQUE(id,employee_id,payroll_period_id));
  CREATE TABLE payroll_period_roster(payroll_period_id TEXT NOT NULL,employee_id TEXT NOT NULL,PRIMARY KEY(payroll_period_id,employee_id));
  CREATE TABLE payroll_period_roster_manifests(payroll_period_id TEXT PRIMARY KEY,roster_employee_count INTEGER NOT NULL,roster_frozen_at TEXT NOT NULL);
  CREATE TABLE payroll_day_calculations(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,base_pay_piasters INTEGER NOT NULL,source_hash TEXT NOT NULL,source_snapshot_json TEXT NOT NULL);
  CREATE TABLE payroll_lateness_reservations(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,payroll_day_calculation_id TEXT NOT NULL,status TEXT NOT NULL,amount_piasters INTEGER NOT NULL,source_hash TEXT NOT NULL,chargeable_late_minutes INTEGER NOT NULL DEFAULT 0,blocker_code TEXT);
- CREATE TABLE deduction_ledger(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,category TEXT NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,amount_piasters INTEGER NOT NULL,status TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+ CREATE TABLE deduction_ledger(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,category TEXT NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,amount_piasters INTEGER NOT NULL,status TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_actor_user_id TEXT,last_request_id TEXT,decision_reason TEXT,updated_at TEXT);
  CREATE TABLE payroll_earnings(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,earning_type TEXT NOT NULL,source_id TEXT NOT NULL,amount_piasters INTEGER NOT NULL);
  CREATE TABLE audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,actor_role TEXT NOT NULL,action TEXT NOT NULL,target_type TEXT NOT NULL,target_id TEXT NOT NULL,after_json TEXT,request_id TEXT NOT NULL);
  CREATE TABLE idempotency_keys(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,request_hash TEXT NOT NULL,status TEXT NOT NULL,response_json TEXT,completed_at TEXT,UNIQUE(actor_user_id,idempotency_key));
  CREATE TABLE user_permission_overrides(user_id TEXT NOT NULL,permission_key TEXT NOT NULL,effect TEXT NOT NULL);
+ CREATE TABLE general_supervisor_assignments(id TEXT PRIMARY KEY,supervisor_user_id TEXT NOT NULL,employee_id TEXT NOT NULL,is_active INTEGER NOT NULL);
+ CREATE TABLE weekly_rest_requests(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,status TEXT NOT NULL,requested_by_user_id TEXT NOT NULL,decided_by_user_id TEXT,decided_at TEXT);
  `);
  await applyMigration("migrations/0034_final_pay_allocation_and_snapshots.sql");
  await applyMigration("migrations/0035_final_pay_source_reconciliation.sql");
@@ -63,6 +65,7 @@ before(async()=>{
  await applyMigration("migrations/0038_closed_period_write_guards.sql");
  await applyMigration("migrations/0039_closed_period_insert_guards.sql");
  await applyMigration("migrations/0040_closed_period_record_immutable.sql");
+ await applyMigration("migrations/0042_payroll_cap_and_self_approval_guards.sql");
  await applyMigration("migrations/0043_payroll_deputy_approval.sql");
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(ops.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'deputy_accounts',1,NULL)").bind(deputy.userId).run();
@@ -83,9 +86,9 @@ before(async()=>{
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc2,period,pe2,employee2,hash2,calcJson2).run();
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',2000,?,2880,NULL)").bind(late,period,pe,employee,calc,hash).run();
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?,0,NULL)").bind(late2,period,pe2,employee2,calc2,hash2).run();
- await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,4000,'applied',?,'2026-12-20T10:00:00.000Z')")
+ await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,3000,'applied',?,'2026-12-20T10:00:00.000Z')")
   .bind("penalty-final-0001",period,pe,employee,"penalty","penalty","penalty-source-1",ops.userId).run();
- await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,7000,'applied',?,'2026-12-20T11:00:00.000Z')")
+ await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,3000,'applied',?,'2026-12-20T11:00:00.000Z')")
   .bind("expense-final-0001",period,pe,employee,"expense","expense","expense-source-1",ops.userId).run();
  await db.prepare("INSERT INTO payroll_earnings VALUES(?,?,?,?,?,?,500)")
   .bind("bonus-final-0001",period,pe,employee,"bonus","bonus-source-1").run();
@@ -110,12 +113,12 @@ test("actual final-pay endpoint reconciles and persists the complete snapshot on
  const winnerIndex=attempts.findIndex(x=>x.status===201);
  const first=attempts[winnerIndex],winnerKey=winnerIndex===0?"final-pay-d1-key-0001":"final-pay-d1-key-0002";
  const s=first.body.snapshots[0];
- assert.deepEqual([s.gross_entitlement_piasters,s.deductions_withheld_piasters,s.deductions_uncollected_piasters,s.net_pay_piasters],[10500,10500,2500,0]);
+ assert.deepEqual([s.gross_entitlement_piasters,s.deductions_withheld_piasters,s.deductions_uncollected_piasters,s.net_pay_piasters],[10500,8000,0,2500]);
  const row=await db.prepare("SELECT * FROM payroll_final_pay_snapshots WHERE id=?").bind(s.id).first();
- assert.deepEqual([row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters],[10000,500,10500,13000,10500,2500,0]);
+ assert.deepEqual([row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters],[10000,500,10500,8000,8000,0,2500]);
  assert.match(row.source_hash,/^[0-9a-f]{64}$/);
  const calc=JSON.parse(row.calculation_json);
- assert.deepEqual(calc.source_snapshot.deductions.map(x=>[x.category,x.deducted_piasters,x.uncollected_piasters]),[["penalty","4000","0"],["lateness","2000","0"],["expense","4500","2500"]]);
+ assert.deepEqual(calc.source_snapshot.deductions.map(x=>[x.category,x.deducted_piasters,x.uncollected_piasters]),[["penalty","3000","0"],["lateness","2000","0"],["expense","3000","0"]]);
  const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.final_pay.created' AND target_id=?").bind(s.id).first();
  assert.equal(audit.n,1);
  const replay=await result(await createPayrollFinalPaySnapshots(req(winnerKey),env,ops));
@@ -141,7 +144,7 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  await assert.rejects(()=>db.prepare(`INSERT INTO payroll_period_approvals(
   id,payroll_period_id,approved_by_user_id,snapshot_hash,employee_count,gross_total_piasters,
   deductions_withheld_total_piasters,deductions_uncollected_total_piasters,net_total_piasters,reconciliation_json,request_id
- ) VALUES('ops-self-approval',? ,? ,?,2,'20500','10500','2500','10000',?,'ops-self-approval-db-0001')`)
+ ) VALUES('ops-self-approval',? ,? ,?,2,'20500','8000','0','12500',?,'ops-self-approval-db-0001')`)
   .bind(period,ops.userId,"a".repeat(64),JSON.stringify({final_net_pay_ready:true,final_net_pay_blockers:[]})).run(),
   /PAYROLL_DEPUTY_APPROVAL_PREREQUISITES_INVALID/);
  const approval=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"deputy-approve-final-pay-0001"})}),env,deputy));
@@ -149,8 +152,9 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  assert.equal(approval.body.approved,true);
  assert.equal(approval.body.employee_count,2);
  assert.equal(approval.body.gross_total_piasters,"20500");
- assert.equal(approval.body.deductions_withheld_total_piasters,"10500");
- assert.equal(approval.body.net_total_piasters,"10000");
+ assert.equal(approval.body.deductions_withheld_total_piasters,"8000");
+ assert.equal(approval.body.deductions_uncollected_total_piasters,"0");
+ assert.equal(approval.body.net_total_piasters,"12500");
  const savedApproval=await db.prepare("SELECT id,snapshot_hash FROM payroll_period_approvals WHERE payroll_period_id=?").bind(period).first();
  assert.match(savedApproval.snapshot_hash,/^[0-9a-f]{64}$/);
  await assert.rejects(()=>db.prepare("UPDATE payroll_periods SET month_key='2026-12' WHERE id=?").bind(period).run(),/PAYROLL_APPROVAL_FREEZES_PERIOD/);
