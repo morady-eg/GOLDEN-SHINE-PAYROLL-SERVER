@@ -7,7 +7,7 @@ import { listUsers, createUser, updateUser } from "./users";
 import { listGeneralSupervisorAssignments, mutateGeneralSupervisorAssignment } from "./supervisor-assignments";
 import { listEmployees } from "./employees";
 import { listSites, listJobs, saveSite, saveJob, saveEmployee } from "./organization";
-import { createShift, listShifts, assignShift, setSiteGeofence, punch, myAttendance, teamAttendance, reviewAttendance, setAttendanceGrace } from "./attendance";
+import { createShift, listShifts, assignShift, setSiteGeofence, punch, myAttendance, teamAttendance, reviewAttendance, setAttendanceGrace, manualAttendance } from "./attendance";
 import { requestWeeklyRest, listWeeklyRest, decideWeeklyRest } from "./weekly-rest";
 import { deleteEmployeeWeeklyRest, listEmployeeWeeklyRest, setEmployeeWeeklyRest } from "./weekly-rest-schedule";
 import { createPenalty, listPenalties, decidePenalty, listPenaltyRules, createPenaltyRule } from "./penalties";
@@ -51,6 +51,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="POST"&&url.pathname==="/admin/sites/geofence")return await setSiteGeofence(request,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/attendance/grace")return await setAttendanceGrace(request,env,session);
   if(request.method==="POST"&&url.pathname==="/attendance/punch")return await punch(request,env,session);
+  if(request.method==="POST"&&url.pathname==="/attendance/manual")return await manualAttendance(request,env,session);
   if(request.method==="GET"&&url.pathname==="/attendance/me")return await myAttendance(url,env,session);
   if(request.method==="GET"&&url.pathname==="/attendance/team")return await teamAttendance(url,env,session);
   if(request.method==="POST"&&url.pathname==="/attendance/review")return await reviewAttendance(request,env,session);

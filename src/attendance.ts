@@ -279,3 +279,49 @@ export async function reviewAttendance(req:Request,env:Env,actor:Session){
  if(!r[0].meta.changes)return json({error:"CONCURRENT_REVIEW"},409);
  return json({ok:true,attendance_id:id,status,auto_checkout:autoCheckout,clock_out_at:autoClockOut});
 }
+
+// Manual attendance (gaps list item 9). Spec (attendance-payroll.md): ops only, a date range
+// for several employees, and the "نسي" case is recorded at the shift start. Every row written
+// here is source='manual' with the Ops user recorded, and the whole run is audited.
+export async function manualAttendance(req:Request,env:Env,actor:Session){
+ if(actor.role!=="ops_manager"||!(await has(env,actor,"attendance.edit")))return json({error:"FORBIDDEN"},403);
+ let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
+ const employees=Array.isArray(d.employee_ids)?d.employee_ids:[];
+ const from=typeof d.from_date==="string"?d.from_date:"",to=typeof d.to_date==="string"?d.to_date:"";
+ const note=typeof d.note==="string"?d.note.trim():"";
+ if(!employees.length||employees.length>50||!employees.every(idOk)||new Set(employees).size!==employees.length||
+    !/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||to<from||addDays(from,31)<to||note.length>120)return json({error:"INVALID_REQUEST"},400);
+ const dates:string[]=[];
+ for(let day=from;day<=to;day=addDays(day,1))dates.push(day);
+ if(dates.length*employees.length>500)return json({error:"RANGE_TOO_LARGE",max_rows:500},400);
+ const at=now(),requestId=uuid(),statements:any[]=[],recorded:string[]=[],skipped:string[]=[];
+ for(const employeeId of employees as string[]){
+  const employee=await env.DB.prepare("SELECT id,site_id,employment_status FROM employees WHERE id=?").bind(employeeId).first<{id:string;site_id:string;employment_status:string}>();
+  if(!employee||employee.employment_status!=="active"){skipped.push(employeeId);continue;}
+  const written:string[]=[];
+  for(const workDate of dates){
+   const existing=await env.DB.prepare("SELECT 1 FROM attendance_days WHERE employee_id=? AND work_date=?").bind(employeeId,workDate).first();
+   if(existing)continue;
+   const assigned=await assignmentForDate(env,employeeId,workDate);
+   const shift=assigned??await nearestShift(env,timeMinute("09:00"));
+   if(!shift)continue;
+   const siteId=assigned?assigned.site_id:employee.site_id;
+   const startMinute=timeMinute(shift.start_time);
+   const id=uuid();
+   statements.push(env.DB.prepare("INSERT INTO attendance_days(id,employee_id,work_date,shift_id,shift_start_snapshot,shift_end_snapshot,grace_minutes_snapshot,site_id,clock_in_at,clock_out_at,late_minutes,status,source,source_note,recorded_by_user_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,0,'accepted','manual',?,?,?,?)")
+    .bind(id,employeeId,workDate,shift.shift_id,shift.start_time,shift.end_time,assigned?.grace_minutes??15,siteId,
+     `${workDate}T${String(Math.floor(startMinute/60)).padStart(2,"0")}:${String(startMinute%60).padStart(2,"0")}:00.000Z`,
+     `${workDate}T${shift.end_time}:00.000Z`,note||null,actor.userId,at,at));
+   written.push(workDate);
+  }
+  if(written.length){
+   recorded.push(employeeId);
+   statements.push(env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) VALUES(?,?,?,?,?,?,?,?)").bind(uuid(),actor.userId,actor.role,"attendance.manual_recorded","employee",employeeId,JSON.stringify({dates:written,note:note||null}),requestId));
+  }
+ }
+ if(!statements.length)return json({ok:true,recorded:[],skipped,request_id:requestId});
+ try{
+  await env.DB.batch(statements);
+  return json({ok:true,recorded,skipped,request_id:requestId,days:dates.length},201);
+ }catch{return json({error:"MANUAL_ATTENDANCE_CONFLICT"},409)}
+}
