@@ -178,7 +178,7 @@ test("D1 serializes concurrent monthly deduction reservations at the salary cap"
  assert.equal(atCap.reserved_amount_piasters,10000);
  await assert.rejects(()=>insert("over",1),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
  await db.prepare(`UPDATE deduction_ledger SET status='cancelled',last_actor_user_id=?,last_request_id='cap-cancel-request-0001',
-  decision_reason='Cancel boundary test',updated_at=CURRENT_TIMESTAMP WHERE id='cap-concurrent-boundary'`).bind(ops.userId).run();
+  decision_reason='Cancel boundary test',updated_at=CURRENT_TIMESTAMP WHERE id='cap-concurrent-boundary'`).bind(opsReviewer.userId).run();
  const afterCancel=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
  assert.equal(afterCancel.reserved_amount_piasters,7000);
  await insert("replenish",3000);
