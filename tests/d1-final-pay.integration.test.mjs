@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { Miniflare } from "miniflare";
 import { createPayrollFinalPaySnapshots } from "../src/payroll.ts";
 import { closePayrollPeriod } from "../src/payroll-close.ts";
+import { approvePayrollPeriod } from "../src/payroll-approval.ts";
 
 const mf=new Miniflare({workers:[{config:{
  name:"final-pay-d1-integration",compatibilityDate:"2026-12-24",
@@ -43,12 +44,12 @@ before(async()=>{
  await db.exec(`
  CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT NOT NULL,is_active INTEGER NOT NULL,employee_id TEXT);
  CREATE TABLE employees(id TEXT PRIMARY KEY);
- CREATE TABLE payroll_periods(id TEXT PRIMARY KEY,month_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',closed_by_user_id TEXT,closed_at TEXT,close_request_id TEXT);
+ CREATE TABLE payroll_periods(id TEXT PRIMARY KEY,month_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',created_by_user_id TEXT,request_id TEXT,closed_by_user_id TEXT,closed_at TEXT,close_request_id TEXT);
  CREATE TABLE payroll_period_employees(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,employee_id TEXT NOT NULL,base_salary_piasters INTEGER NOT NULL,UNIQUE(id,employee_id,payroll_period_id));
  CREATE TABLE payroll_period_roster(payroll_period_id TEXT NOT NULL,employee_id TEXT NOT NULL,PRIMARY KEY(payroll_period_id,employee_id));
  CREATE TABLE payroll_period_roster_manifests(payroll_period_id TEXT PRIMARY KEY,roster_employee_count INTEGER NOT NULL,roster_frozen_at TEXT NOT NULL);
  CREATE TABLE payroll_day_calculations(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,base_pay_piasters INTEGER NOT NULL,source_hash TEXT NOT NULL,source_snapshot_json TEXT NOT NULL);
- CREATE TABLE payroll_lateness_reservations(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,payroll_day_calculation_id TEXT NOT NULL,status TEXT NOT NULL,amount_piasters INTEGER NOT NULL,source_hash TEXT NOT NULL);
+ CREATE TABLE payroll_lateness_reservations(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,payroll_day_calculation_id TEXT NOT NULL,status TEXT NOT NULL,amount_piasters INTEGER NOT NULL,source_hash TEXT NOT NULL,chargeable_late_minutes INTEGER NOT NULL DEFAULT 0,blocker_code TEXT);
  CREATE TABLE deduction_ledger(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,category TEXT NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,amount_piasters INTEGER NOT NULL,status TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
  CREATE TABLE payroll_earnings(id TEXT PRIMARY KEY,payroll_period_id TEXT NOT NULL,payroll_period_employee_id TEXT NOT NULL,employee_id TEXT NOT NULL,earning_type TEXT NOT NULL,source_id TEXT NOT NULL,amount_piasters INTEGER NOT NULL);
  CREATE TABLE audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,actor_role TEXT NOT NULL,action TEXT NOT NULL,target_type TEXT NOT NULL,target_id TEXT NOT NULL,after_json TEXT,request_id TEXT NOT NULL);
@@ -62,6 +63,7 @@ before(async()=>{
  await applyMigration("migrations/0038_closed_period_write_guards.sql");
  await applyMigration("migrations/0039_closed_period_insert_guards.sql");
  await applyMigration("migrations/0040_closed_period_record_immutable.sql");
+ await applyMigration("migrations/0043_payroll_deputy_approval.sql");
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(ops.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'deputy_accounts',1,NULL)").bind(deputy.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'general_supervisor',1,NULL)").bind(gs.userId).run();
@@ -75,11 +77,12 @@ before(async()=>{
  await db.prepare("INSERT INTO payroll_period_roster VALUES(?,?)").bind(period,employee).run();
  await db.prepare("INSERT INTO payroll_period_roster VALUES(?,?)").bind(period,employee2).run();
  await db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,2,'2026-12-01T00:00:00.000Z')").bind(period).run();
- const calcJson=JSON.stringify({payable_days:30,source:"D1 integration fixture"}),hash=await sha(calcJson);
+ const calcJson=JSON.stringify({employee_id:employee,monthly_salary_piasters:10000,base_pay_piasters:10000,attendance:[{status:"accepted",late_minutes:2880,grace_minutes_snapshot:15}]}),hash=await sha(calcJson);
+ const calcJson2=JSON.stringify({employee_id:employee2,monthly_salary_piasters:10000,base_pay_piasters:10000,attendance:[]}),hash2=await sha(calcJson2);
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc,period,pe,employee,hash,calcJson).run();
- await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc2,period,pe2,employee2,hash,calcJson).run();
- await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',2000,?)").bind(late,period,pe,employee,calc,hash).run();
- await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?)").bind(late2,period,pe2,employee2,calc2,hash).run();
+ await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc2,period,pe2,employee2,hash2,calcJson2).run();
+ await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',2000,?,2880,NULL)").bind(late,period,pe,employee,calc,hash).run();
+ await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?,0,NULL)").bind(late2,period,pe2,employee2,calc2,hash2).run();
  await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,4000,'applied',?,'2026-12-20T10:00:00.000Z')")
   .bind("penalty-final-0001",period,pe,employee,"penalty","penalty","penalty-source-1",ops.userId).run();
  await db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,7000,'applied',?,'2026-12-20T11:00:00.000Z')")
@@ -93,7 +96,7 @@ after(async()=>{await mf.dispose();});
 test("actual close endpoint rejects a roster employee with no final-pay snapshot",async()=>{
  const blocked=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-missing-final-pay"})}),env,ops));
  assert.equal(blocked.status,409,JSON.stringify(blocked.body));
- assert.equal(blocked.body.error,"PAYROLL_PERIOD_CLOSE_BLOCKED");
+ assert.equal(blocked.body.error,"PAYROLL_DEPUTY_APPROVAL_REQUIRED");
  const state=await db.prepare("SELECT status FROM payroll_periods WHERE id=?").bind(period).first();
  assert.equal(state.status,"open");
 });
@@ -132,6 +135,13 @@ test("duplicate final-pay request is rejected and snapshot inputs become immutab
 test("actual close endpoint closes after complete roster final-pay coverage and replays idempotently",async()=>{
  const second=await result(await createPayrollFinalPaySnapshots(req("final-pay-d1-key-employee2",[employee2]),env,ops));
  assert.equal(second.status,201,JSON.stringify(second.body));
+ const approval=await result(await approvePayrollPeriod(new Request("https://local.test/admin/payroll-periods/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"deputy-approve-final-pay-0001"})}),env,deputy));
+ assert.equal(approval.status,201,JSON.stringify(approval.body));
+ assert.equal(approval.body.approved,true);
+ assert.equal(approval.body.employee_count,2);
+ assert.equal(approval.body.gross_total_piasters,"20500");
+ assert.equal(approval.body.deductions_withheld_total_piasters,"10500");
+ assert.equal(approval.body.net_total_piasters,"10000");
  const closed=await result(await closePayrollPeriod(new Request("https://local.test/admin/payroll-periods/close",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({period_id:period,idempotency_key:"payroll-close-complete-final-pay"})}),env,ops));
  assert.equal(closed.status,200,JSON.stringify(closed.body));
  assert.equal(closed.body.period.status,"closed");
@@ -146,29 +156,29 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
 
 test("closed payroll period rejects direct D1 writes, updates, deletes, and reopening",async()=>{
  const checks=[
-  ["UPDATE payroll_earnings SET amount_piasters=501 WHERE id='bonus-final-0001'",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/],
-  ["DELETE FROM payroll_earnings WHERE id='bonus-final-0001'",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/],
-  ["UPDATE payroll_lateness_reservations SET amount_piasters=1 WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/,[late]],
-  ["DELETE FROM payroll_lateness_reservations WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/,[late]],
-  ["DELETE FROM deduction_ledger WHERE id='penalty-final-0001'",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/],
-  ["UPDATE payroll_day_calculations SET source_hash='changed' WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/,[calc]],
-  ["DELETE FROM payroll_day_calculations WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE/,[calc]],
-  ["DELETE FROM payroll_period_roster WHERE payroll_period_id=? AND employee_id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[period,employee]],
-  ["UPDATE payroll_period_roster_manifests SET roster_employee_count=1 WHERE payroll_period_id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[period]],
-  ["UPDATE payroll_period_employees SET base_salary_piasters=1 WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[pe]],
-  ["UPDATE payroll_periods SET status='open' WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[period]],
-  ["UPDATE payroll_periods SET closed_at='tampered' WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[period]],
-  ["DELETE FROM payroll_periods WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE/,[period]]
+  ["UPDATE payroll_earnings SET amount_piasters=501 WHERE id='bonus-final-0001'",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/],
+  ["DELETE FROM payroll_earnings WHERE id='bonus-final-0001'",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/],
+  ["UPDATE payroll_lateness_reservations SET amount_piasters=1 WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/,[late]],
+  ["DELETE FROM payroll_lateness_reservations WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/,[late]],
+  ["DELETE FROM deduction_ledger WHERE id='penalty-final-0001'",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/],
+  ["UPDATE payroll_day_calculations SET source_hash='changed' WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/,[calc]],
+  ["DELETE FROM payroll_day_calculations WHERE id=?",/PAYROLL_PERIOD_OR_FINAL_PAY_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/,[calc]],
+  ["DELETE FROM payroll_period_roster WHERE payroll_period_id=? AND employee_id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/,[period,employee]],
+  ["UPDATE payroll_period_roster_manifests SET roster_employee_count=1 WHERE payroll_period_id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/,[period]],
+  ["UPDATE payroll_period_employees SET base_salary_piasters=1 WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/,[pe]],
+  ["UPDATE payroll_periods SET status='open' WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/,[period]],
+  ["UPDATE payroll_periods SET closed_at='tampered' WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/,[period]],
+  ["DELETE FROM payroll_periods WHERE id=?",/PAYROLL_PERIOD_CLOSED_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/,[period]]
  ];
  for(const [sql,error,params=[]] of checks){
   const statement=db.prepare(sql);
   await assert.rejects(()=>statement.bind(...params).run(),error,sql);
  }
- await assert.rejects(()=>db.prepare("INSERT INTO payroll_earnings VALUES('post-close-earning',?,?,?,'bonus','post-close-source',1)").bind(period,pe,employee).run(),/PAYROLL_FINAL_PAY_ALREADY_SNAPSHOTTED|PAYROLL_PERIOD_CLOSED/);
- await assert.rejects(()=>db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id) VALUES('post-close-deduction',?,?,?,'penalty','penalty','post-close-source',1,'applied',?)").bind(period,pe,employee,ops.userId).run(),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
- await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_employees VALUES('post-close-pe',?,?,1)").bind(period,employee).run(),/PAYROLL_PERIOD_CLOSED_IMMUTABLE/);
- await assert.rejects(()=>db.prepare("INSERT INTO payroll_day_calculations VALUES('post-close-calc',?,?,?,1,?,?)").bind(period,pe,employee,"hash","{}").run(),/PAYROLL_PERIOD_CLOSED_IMMUTABLE/);
- await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,2,'2026-12-31T00:00:00.000Z')").bind(period).run(),/PAYROLL_PERIOD_CLOSED_IMMUTABLE/);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_earnings VALUES('post-close-earning',?,?,?,'bonus','post-close-source',1)").bind(period,pe,employee).run(),/PAYROLL_FINAL_PAY_ALREADY_SNAPSHOTTED|PAYROLL_PERIOD_CLOSED|PAYROLL_APPROVAL_FREEZES_PERIOD/);
+ await assert.rejects(()=>db.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id) VALUES('post-close-deduction',?,?,?,'penalty','penalty','post-close-source',1,'applied',?)").bind(period,pe,employee,ops.userId).run(),/DEDUCTION_CAP_OR_PERIOD_CLOSED|PAYROLL_APPROVAL_FREEZES_PERIOD/);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_employees VALUES('post-close-pe',?,?,1)").bind(period,employee).run(),/PAYROLL_PERIOD_CLOSED_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_day_calculations VALUES('post-close-calc',?,?,?,1,?,?)").bind(period,pe,employee,"hash","{}").run(),/PAYROLL_PERIOD_CLOSED_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/);
+ await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,2,'2026-12-31T00:00:00.000Z')").bind(period).run(),/PAYROLL_PERIOD_CLOSED_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/);
 });
  
 test("final-pay endpoint is Ops-only and rejects closed periods",async()=>{
