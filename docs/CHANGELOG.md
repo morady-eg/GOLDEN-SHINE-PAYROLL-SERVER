@@ -261,3 +261,18 @@ is not in the table, or when one code returns two statuses.
 - `docs/review/03-roles-and-permissions.md`: the five roles, the 45 keys, each role's ceiling, the
   per-user override, and the finding that overrides only ever remove: a `grant` row is stored, shown
   in the admin screen, and changes nothing.
+
+## Part four — the single-user override gives a permission (migration `0075`)
+
+The override table could only take a permission away: a `grant` above the role ceiling was refused by
+the API and ignored by `effectivePermissions`, so an admin could see a "granted" row that changed
+nothing. A grant now adds the key, a revoke removes one (or takes back a grant), and seven keys stay
+reserved to ops — the money chain (`payroll.close`, `payroll.approve`, `payroll.adjust`) plus
+`users.manage`, `permissions.manage`, `employees.manage`, `expenses.admin`. Migration `0075` rewrites
+the 0044 database guards, which refused every grant at the row level, and keeps every old condition
+(active ops, never self, active target, no revoked `permissions.manage`); the audit triggers are
+untouched, so each grant and revoke still records its reason and before/after. Two new codes:
+`PERMISSION_NOT_GRANTABLE` (403) and `PERMISSION_ALREADY_GRANTED` (409). Decision and rejected
+alternatives in `docs/decisions/permission-grants.md`; the review of employees, sites, jobs and
+supervision, with the 45-against-57 permission-key comparison and the six final-approval keys, is
+`docs/review/04-employees-sites-jobs.md`.

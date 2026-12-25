@@ -1,5 +1,5 @@
 import { MAX_BODY_BYTES } from "./api.ts";
-import { effectivePermissions, loadPermissions, PERMISSIONS, ROLE_CEILINGS, roleAllowsPermission } from "./authorization.ts";
+import { effectivePermissions, isGrantable, loadPermissions, PERMISSIONS, ROLE_CEILINGS, roleAllowsPermission } from "./authorization.ts";
 import type { Env, Session } from "./identity.ts";
 
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
@@ -53,10 +53,15 @@ export async function setUserPermissionOverride(req:Request,env:Env,actor:Sessio
  const target=await env.DB.prepare("SELECT id,role,is_active FROM users WHERE id=?").bind(userId).first<{id:string;role:string;is_active:number}>();
  if(!target)return reply({error:"USER_NOT_FOUND"},404);
  if(target.is_active!==1)return reply({error:"USER_INACTIVE"},409);
- if(!roleAllowsPermission(target.role,permissionKey))return reply({error:"PERMISSION_OUTSIDE_ROLE_CEILING"},409);
+ const existingGrant=await env.DB.prepare("SELECT effect FROM user_permission_overrides WHERE user_id=? AND permission_key=?").bind(userId,permissionKey).first<{effect:string}>();
+ // A grant may sit above the role's ceiling (the user's rule: everything opens from admin). A revoke
+ // may remove what the role has, or take back a grant this table handed out earlier, and nothing
+ // else. The money chain and the hand-out keys are never granted at all.
+ if(effect==="grant"&&!isGrantable(permissionKey))return reply({error:"PERMISSION_NOT_GRANTABLE"},403);
+ if(effect==="revoke"&&!roleAllowsPermission(target.role,permissionKey)&&existingGrant?.effect!=="grant")return reply({error:"PERMISSION_OUTSIDE_ROLE_CEILING"},409);
  const current=await env.DB.prepare("SELECT permission_key,effect,reason,changed_by,created_at,request_id FROM user_permission_overrides WHERE user_id=?").bind(userId).all<OverrideRow>();
  const existing=(current.results||[]).find(x=>x.permission_key===permissionKey);
- if(effect==="grant"&&existing?.effect!=="revoke")return reply({error:"NO_REVOCATION_TO_RESTORE"},409);
+ if(effect==="grant"&&existing?.effect==="grant")return reply({error:"PERMISSION_ALREADY_GRANTED"},409);
  const requestHash=await sha256(JSON.stringify({user_id:userId,permission_key:permissionKey,effect,reason}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
  const nextOverrides=(current.results||[]).filter(x=>x.permission_key!==permissionKey).concat([{permission_key:permissionKey,effect:effect as string,reason,changed_by:actor.userId,created_at:now(),request_id:null}]);

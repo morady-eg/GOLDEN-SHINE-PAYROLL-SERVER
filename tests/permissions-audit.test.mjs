@@ -56,7 +56,7 @@ test("permission overrides are idempotent, reasoned and role-ceiling constrained
  assert.match(batches[0][1].sql,/request_id/);
 });
 
-test("permission override API blocks self-change and out-of-ceiling grants",async()=>{
+test("permission override API blocks self-change, revokes outside the ceiling, and non-grantable grants",async()=>{
  const {env,batches}=permissionEnv();
  const self=await setUserPermissionOverride(req({user_id:ops.userId,permission_key:"payroll.approve",effect:"revoke",reason:"No self edit",idempotency_key:"perm-self-0001"}),env,ops);
  assert.equal(self.status,400);
@@ -64,9 +64,12 @@ test("permission override API blocks self-change and out-of-ceiling grants",asyn
  const outside=await setUserPermissionOverride(req({user_id:deputyId,permission_key:"permissions.manage",effect:"revoke",reason:"Attempt role escalation",idempotency_key:"perm-escalate-0001"}),employeeEnv,ops);
  assert.equal(outside.status,409);
  assert.equal((await outside.json()).error,"PERMISSION_OUTSIDE_ROLE_CEILING");
- const grant=await setUserPermissionOverride(req({user_id:deputyId,permission_key:"employees.read",effect:"grant",reason:"No-op grants are forbidden",idempotency_key:"perm-grant-0001"}),employeeEnv,ops);
- assert.equal(grant.status,409);
- assert.equal((await grant.json()).error,"PERMISSION_OUTSIDE_ROLE_CEILING");
+ const grant=await setUserPermissionOverride(req({user_id:deputyId,permission_key:"employees.read",effect:"grant",reason:"Grant above the employee ceiling",idempotency_key:"perm-grant-0001"}),employeeEnv,ops);
+ assert.equal(grant.status,201,"a grant above the ceiling is the point of the rule");
+ assert.equal((await grant.json()).effective,true);
+ const money=await setUserPermissionOverride(req({user_id:deputyId,permission_key:"payroll.close",effect:"grant",reason:"Money key",idempotency_key:"perm-money-0001"}),env,ops);
+ assert.equal(money.status,403);
+ assert.equal((await money.json()).error,"PERMISSION_NOT_GRANTABLE");
  assert.equal(batches.length,0);
 });
 
@@ -79,9 +82,13 @@ test("permission restore only clears an existing revocation and returns the role
  assert.ok(data.effective_permissions.includes("employees.read"));
  assert.ok(batches[0][1].sql.includes("ON CONFLICT(user_id,permission_key) DO UPDATE"));
  const {env:emptyEnv}=permissionEnv();
- const noOp=await setUserPermissionOverride(req({user_id:deputyId,permission_key:"employees.read",effect:"grant",reason:"No existing revocation",idempotency_key:"perm-noop-0001"}),emptyEnv,ops);
- assert.equal(noOp.status,409);
- assert.equal((await noOp.json()).error,"NO_REVOCATION_TO_RESTORE");
+ // A grant with nothing to restore is no longer a refusal: it is a grant above the ceiling, which
+ // is exactly what the user asked for. It is written, and it takes effect.
+ const aboveCeiling=await setUserPermissionOverride(req({user_id:deputyId,permission_key:"attendance.review",effect:"grant",reason:"Ops wants the deputy to review punches",idempotency_key:"perm-grant-above-0001"}),emptyEnv,ops);
+ assert.equal(aboveCeiling.status,201);
+ const granted=await aboveCeiling.json();
+ assert.equal(granted.effective,true);
+ assert.ok(granted.effective_permissions.includes("attendance.review"),"the grant is live, not a phantom row");
 });
 
 test("Ops permission management can be revoked by the role override itself",async()=>{
