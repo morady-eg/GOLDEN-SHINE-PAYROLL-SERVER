@@ -18,8 +18,13 @@ function clientIp(request:Request){return request.headers.get("CF-Connecting-IP"
 function tokenFrom(request:Request){const m=/^Bearer ([A-Za-z0-9_-]{40,64})$/.exec(request.headers.get("authorization")||"");return m?.[1]||null;}
 export async function login(request:Request,env:Env):Promise<Response>{
  let data:Record<string,unknown>;try{data=await body(request)}catch{return reply({error:"INVALID_REQUEST"},400)}
- const username=typeof data.username==="string"?data.username.trim().toLowerCase():"";const password=typeof data.password==="string"?data.password:"";const fingerprint=typeof data.device_fingerprint==="string"?data.device_fingerprint:"";
- if(!/^[a-z0-9._@-]{3,100}$/.test(username)||password.length<1||password.length>256||fingerprint.length<16||fingerprint.length>512)return reply({error:"INVALID_CREDENTIALS"},401);
+ // The identifier is either the account username or the employee's own mobile number
+ // (new-server.md, Passwords and devices: the employee signs in with his mobile).
+ const identifier=(typeof data.username==="string"?data.username:typeof data.mobile==="string"?data.mobile:"").trim().toLowerCase();
+ const byMobile=/^01\d{9}$/.test(identifier);
+ const username=identifier;
+ const password=typeof data.password==="string"?data.password:"";const fingerprint=typeof data.device_fingerprint==="string"?data.device_fingerprint:"";
+ if((!byMobile&&!/^[a-z0-9._@-]{3,100}$/.test(username))||password.length<1||password.length>256||fingerprint.length<16||fingerprint.length>512)return reply({error:"INVALID_CREDENTIALS"},401);
  const ip=clientIp(request);const rateKey=await sha(username+"|"+ip);const ipRateKey=await sha("ip|"+ip);const stamp=now();
  try{
   // Keep the rate-limit table bounded; the indexed cutoff preserves active windows.
@@ -35,14 +40,26 @@ export async function login(request:Request,env:Env):Promise<Response>{
  const rate=await env.DB.prepare(upsertRate).bind(rateKey,stamp,stamp).first<{attempt_count:number}>();
  const ipRate=await env.DB.prepare(upsertRate).bind(ipRateKey,stamp,stamp).first<{attempt_count:number}>();
  if(!rate||!ipRate||rate.attempt_count>8||ipRate.attempt_count>600)return reply({error:"RATE_LIMITED"},429);
- const user=await env.DB.prepare("SELECT id,username,password_hash,password_salt,role,employee_id,is_active,token_version,must_change_password FROM users WHERE username=? AND (employee_id IS NULL OR EXISTS (SELECT 1 FROM employees e WHERE e.id=users.employee_id AND e.employment_status='active'))").bind(username).first<User>();
+ const userColumns="SELECT u.id,u.username,u.password_hash,u.password_salt,u.role,u.employee_id,u.is_active,u.token_version,u.must_change_password FROM users u";
+ const usernameWhere=" WHERE u.username=? AND (u.employee_id IS NULL OR EXISTS (SELECT 1 FROM employees e WHERE e.id=u.employee_id AND e.employment_status='active'))";
+ const user=byMobile
+  ? await env.DB.prepare(userColumns+" JOIN employees e ON e.id=u.employee_id WHERE e.mobile=? AND e.employment_status='active'").bind(identifier).first<User>()
+  : await env.DB.prepare(userColumns+usernameWhere).bind(username).first<User>();
  if(!user){await derive(password,"MDAwMDAwMDAwMDAwMDAwMA==",100000);return reply({error:"INVALID_CREDENTIALS"},401)}
  const parts=user.password_hash.split("$");if(parts.length!==3||parts[0]!=="pbkdf2-sha256")return reply({error:"AUTH_UNAVAILABLE"},503);
  const iterations=Number(parts[1]);if(!Number.isInteger(iterations)||iterations<100000||iterations>600000)return reply({error:"AUTH_UNAVAILABLE"},503);
  const candidate=await derive(password,user.password_salt,iterations);
  if(!safeEqual(candidate,parts[2])||user.is_active!==1)return reply({error:"INVALID_CREDENTIALS"},401);
  const fpHash=await sha(fingerprint);let device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();
- if(!device){const id=uuid();await env.DB.prepare("INSERT OR IGNORE INTO devices(id,user_id,device_fingerprint_hash,status) VALUES(?,?,?,'pending')").bind(id,user.id,fpHash).run();device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();}
+ if(!device){
+  // Spec: the first device logs in directly; any other device needs Ops approval.
+  const existing=await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE user_id=?").bind(user.id).first<{n:number}>();
+  const firstDevice=(existing?.n||0)===0;
+  const id=uuid();
+  if(firstDevice)await env.DB.prepare("INSERT OR IGNORE INTO devices(id,user_id,device_fingerprint_hash,status,approved_at) VALUES(?,?,?,'approved',?)").bind(id,user.id,fpHash,now()).run();
+  else await env.DB.prepare("INSERT OR IGNORE INTO devices(id,user_id,device_fingerprint_hash,status) VALUES(?,?,?,'pending')").bind(id,user.id,fpHash).run();
+  device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();
+ }
  if(!device)return reply({error:"AUTH_UNAVAILABLE"},503);if(device.status==="blocked")return reply({error:"DEVICE_BLOCKED"},403);if(device.status!=="approved")return reply({error:"DEVICE_PENDING_APPROVAL"},403);
  const rawToken=b64(crypto.getRandomValues(new Uint8Array(32)).buffer);const tokenHash=await sha(rawToken);const sessionId=uuid();const created=now();const expires=new Date(Date.now()+7*86400000).toISOString();const requestId=uuid();
  await env.DB.batch([
@@ -74,10 +91,15 @@ export async function logout(request:Request,env:Env):Promise<Response>{
  await env.DB.batch([env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL").bind(at,session.id),env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,request_id) VALUES(?,?,?,?,?,?,?)").bind(uuid(),session.user_id,"system","auth.logout","session",session.id,uuid())]);
  return reply({ok:true});
 }
+// Spec (new-server.md, Passwords and devices, Dec 20): "Password: at least 5 characters, no
+// other complexity rule, different from the old one." The older platform note of 8 is
+// superseded for the new server by this Dec 20 rule.
+export const passwordPolicyOk=(value:unknown):value is string=>typeof value==="string"&&value.length>=5&&value.length<=128;
+
 export async function changePassword(request:Request,env:Env,session:Session):Promise<Response>{
  let data:Record<string,unknown>;try{data=await body(request)}catch{return reply({error:"INVALID_REQUEST"},400)}
  const current=typeof data.current_password==="string"?data.current_password:"";const next=typeof data.new_password==="string"?data.new_password:"";
- if(current.length<1||current.length>256||next.length<12||next.length>128||!/[a-z]/.test(next)||!/[A-Z]/.test(next)||!/[0-9]/.test(next))return reply({error:"PASSWORD_POLICY"},400);
+ if(current.length<1||current.length>256||!passwordPolicyOk(next))return reply({error:"PASSWORD_POLICY"},400);
  const user=await env.DB.prepare("SELECT password_hash,password_salt,token_version FROM users WHERE id=? AND is_active=1").bind(session.userId).first<{password_hash:string;password_salt:string;token_version:number}>();
  if(!user||user.token_version!==session.tokenVersion)return reply({error:"UNAUTHORIZED"},401);
  const parts=user.password_hash.split("$");if(parts.length!==3||parts[0]!=="pbkdf2-sha256")return reply({error:"AUTH_UNAVAILABLE"},503);
@@ -118,4 +140,70 @@ export async function decideDevice(request:Request,env:Env,actor:Session):Promis
  env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM devices WHERE id=? AND status=? AND "+proofColumn+"=? AND "+(decision==="block"?"blocked_by":"approved_by")+"=?)").bind(at,deviceId,deviceId,status,at,actor.userId)]);
  if(!results[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
  return reply({ok:true,device_id:deviceId,status});
+}
+
+type ResetAccount={user_id:string;employment_status:string;is_active:number};
+async function resetAccount(env:Env,mobile:string,nationalId:string){
+ return env.DB.prepare("SELECT u.id AS user_id,e.employment_status,u.is_active FROM employees e JOIN users u ON u.employee_id=e.id WHERE e.mobile=? AND e.national_id=?").bind(mobile,nationalId).first<ResetAccount>();
+}
+function resetCode():string{
+ const bytes=crypto.getRandomValues(new Uint8Array(4));
+ const n=((bytes[0]<<24)|(bytes[1]<<16)|(bytes[2]<<8)|bytes[3])>>>0;
+ return String(n%900000+100000);
+}
+
+// Spec (new-server.md, Passwords and devices): the registered device gets a notification,
+// otherwise mobile + national ID answers with a code on screen: single use, 2 minutes,
+// 5 a day, then "contact your supervisor". There is no push infrastructure on this server
+// yet (gaps list item 36), so this endpoint is the path that exists today.
+export async function requestPasswordReset(request:Request,env:Env):Promise<Response>{
+ let data:Record<string,unknown>;try{data=await body(request)}catch{return reply({error:"INVALID_REQUEST"},400)}
+ const mobile=typeof data.mobile==="string"?data.mobile.trim():"";
+ const nationalId=typeof data.national_id==="string"?data.national_id.trim():"";
+ if(!/^01\d{9}$/.test(mobile)||!/^\d{14}$/.test(nationalId))return reply({error:"INVALID_REQUEST"},400);
+ const ip=clientIp(request);const ipKey=await sha("reset|"+ip);const stamp=now();
+ try{await env.DB.prepare("DELETE FROM auth_rate_limits WHERE updated_at < datetime('now','-1 day')").run();}catch{}
+ const upsert=`INSERT INTO auth_rate_limits(rate_key,window_started_at,attempt_count,updated_at) VALUES(?,?,1,?)
+ ON CONFLICT(rate_key) DO UPDATE SET
+ attempt_count=CASE WHEN datetime(auth_rate_limits.window_started_at)<=datetime('now','-15 minutes') THEN 1 ELSE auth_rate_limits.attempt_count+1 END,
+ window_started_at=CASE WHEN datetime(auth_rate_limits.window_started_at)<=datetime('now','-15 minutes') THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END,
+ updated_at=excluded.updated_at RETURNING attempt_count`;
+ const ipRate=await env.DB.prepare(upsert).bind(ipKey,stamp,stamp).first<{attempt_count:number}>();
+ if(!ipRate||ipRate.attempt_count>30)return reply({error:"RATE_LIMITED"},429);
+ const account=await resetAccount(env,mobile,nationalId);
+ if(!account||account.is_active!==1||account.employment_status!=="active")return reply({error:"RESET_NOT_AVAILABLE"},400);
+ const used=await env.DB.prepare("SELECT COUNT(*) AS n FROM password_reset_codes WHERE user_id=? AND created_at>datetime('now','-1 day')").bind(account.user_id).first<{n:number}>();
+ if((used?.n||0)>=5)return reply({error:"RESET_LIMIT_REACHED",message:"Contact your supervisor."},429);
+ const code=resetCode();const codeHash=await sha(code);const id=uuid();const at=now();const expires=new Date(Date.now()+120000).toISOString();const requestId=uuid();
+ await env.DB.batch([
+  env.DB.prepare("UPDATE password_reset_codes SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL").bind(at,account.user_id),
+  env.DB.prepare("INSERT INTO password_reset_codes(id,user_id,code_hash,expires_at,request_id,created_at) VALUES(?,?,?,?,?,?)").bind(id,account.user_id,codeHash,expires,requestId,at),
+  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) VALUES(?,?,?,?,?,?,?,?)").bind(uuid(),account.user_id,"system","auth.password_reset_requested","user",account.user_id,JSON.stringify({expires_at:expires}),requestId)
+ ]);
+ return reply({ok:true,code,expires_at:expires,attempts_left:5-((used?.n||0)+1)});
+}
+
+export async function completePasswordReset(request:Request,env:Env):Promise<Response>{
+ let data:Record<string,unknown>;try{data=await body(request)}catch{return reply({error:"INVALID_REQUEST"},400)}
+ const mobile=typeof data.mobile==="string"?data.mobile.trim():"";
+ const nationalId=typeof data.national_id==="string"?data.national_id.trim():"";
+ const code=typeof data.code==="string"?data.code.trim():"";
+ const next=typeof data.new_password==="string"?data.new_password:"";
+ if(!/^01\d{9}$/.test(mobile)||!/^\d{14}$/.test(nationalId)||!/^\d{6}$/.test(code))return reply({error:"INVALID_REQUEST"},400);
+ if(!passwordPolicyOk(next))return reply({error:"PASSWORD_POLICY"},400);
+ const account=await resetAccount(env,mobile,nationalId);
+ if(!account||account.is_active!==1||account.employment_status!=="active")return reply({error:"RESET_NOT_AVAILABLE"},400);
+ const row=await env.DB.prepare("SELECT id,code_hash,expires_at,consumed_at FROM password_reset_codes WHERE user_id=? AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1").bind(account.user_id).first<{id:string;code_hash:string;expires_at:string;consumed_at:string|null}>();
+ if(!row)return reply({error:"RESET_CODE_INVALID"},400);
+ if(row.expires_at<=now())return reply({error:"RESET_CODE_EXPIRED"},400);
+ if(!safeEqual(await sha(code),row.code_hash))return reply({error:"RESET_CODE_INVALID"},400);
+ const record=await passwordRecord(next);const at=now();const requestId=uuid();
+ const result=await env.DB.batch([
+  env.DB.prepare("UPDATE users SET password_hash=?,password_salt=?,must_change_password=0,token_version=token_version+1,updated_at=? WHERE id=? AND is_active=1").bind(record.hash,record.salt,at,account.user_id),
+  env.DB.prepare("UPDATE password_reset_codes SET consumed_at=? WHERE id=? AND consumed_at IS NULL").bind(at,row.id),
+  env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(at,account.user_id),
+  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),account.user_id,"system","auth.password_reset_completed","user",account.user_id,JSON.stringify({token_version_bumped:true}),requestId)
+ ]);
+ if(!result[0].meta.changes||!result[1].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
+ return reply({ok:true,relogin_required:true});
 }

@@ -19,7 +19,9 @@ async function read(req:Request):Promise<Record<string,unknown>>{
  const value=JSON.parse(new TextDecoder().decode(bytes));if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("BODY");return value as Record<string,unknown>;
 }
 const idOk=(value:unknown):value is string=>typeof value==="string"&&/^[0-9a-f-]{36}$/i.test(value);
-const passOk=(value:unknown):value is string=>typeof value==="string"&&value.length>=12&&value.length<=128&&/[a-z]/.test(value)&&/[A-Z]/.test(value)&&/[0-9]/.test(value);
+// Spec (new-server.md, Passwords and devices, Dec 20): at least 5 characters, no other
+// complexity rule.
+const passOk=(value:unknown):value is string=>typeof value==="string"&&value.length>=5&&value.length<=128;
 
 export async function listUsers(env:Env,actor:Session){
  if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("users.read"))return reply({error:"FORBIDDEN"},403);
@@ -48,7 +50,9 @@ export async function updateUser(req:Request,env:Env,actor:Session){
  if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("users.manage"))return reply({error:"FORBIDDEN"},403);
  let data:Record<string,unknown>;try{data=await read(req)}catch{return reply({error:"INVALID_REQUEST"},400)}
  const userId=data.user_id,role=data.role,active=data.is_active;
- if(!idOk(userId)||userId===actor.userId||(role===undefined&&active===undefined&&data.employee_id===undefined)||
+ const password=data.password;
+ if(!idOk(userId)||userId===actor.userId||(role===undefined&&active===undefined&&data.employee_id===undefined&&password===undefined)||
+    (password!==undefined&&!passOk(password))||
     (role!==undefined&&(typeof role!=="string"||!ROLES.includes(role)))||
     (active!==undefined&&typeof active!=="boolean")||
     (data.employee_id!==undefined&&data.employee_id!==null))return reply({error:"INVALID_REQUEST"},400);
@@ -64,14 +68,27 @@ export async function updateUser(req:Request,env:Env,actor:Session){
   if(assigned)return reply({error:"GS_HAS_ACTIVE_ASSIGNMENTS"},409);
  }
  const at=now();
- const result=await env.DB.batch([
+ const statements=[
   env.DB.prepare("UPDATE users SET role=?,is_active=?,employee_id=?,token_version=token_version+1,updated_at=? WHERE id=? AND role=? AND is_active=? AND employee_id IS ?")
    .bind(nextRole,nextActive,nextEmployeeId,at,userId,old.role,old.is_active,old.employee_id),
   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0")
    .bind(uuid(),actor.userId,actor.role,"user.updated","user",userId,JSON.stringify({role:old.role,is_active:old.is_active,employee_id:old.employee_id}),JSON.stringify({role:nextRole,is_active:nextActive,employee_id:nextEmployeeId}),uuid()),
   env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM users WHERE id=? AND role=? AND is_active=? AND updated_at=?)")
    .bind(at,userId,userId,nextRole,nextActive,at)
- ]);
+ ];
+ // Ops can also set a new password for someone who cannot use the reset flow (roles.md:
+ // "لو جهاز جديد أنا اللي أعمل إعادة تعيين"). The account must change it again on next login.
+ if(password!==undefined){
+  const record=await makePasswordRecord(password);
+  statements.push(
+   env.DB.prepare("UPDATE users SET password_hash=?,password_salt=?,must_change_password=1,token_version=token_version+1,updated_at=? WHERE id=? AND role=? AND is_active=? AND updated_at=?")
+    .bind(record.hash,record.salt,at,userId,nextRole,nextActive,at),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0")
+    .bind(uuid(),actor.userId,actor.role,"user.password_reset","user",userId,JSON.stringify({must_change_password:true,by:"ops"}),uuid())
+  );
+ }
+ const result=await env.DB.batch(statements);
  if(!result[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
- return reply({ok:true,user:{id:userId,role:nextRole,is_active:nextActive===1,employee_id:nextEmployeeId},sessions_revoked:true});
+ if(password!==undefined&&!result[3].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
+ return reply({ok:true,user:{id:userId,role:nextRole,is_active:nextActive===1,employee_id:nextEmployeeId},sessions_revoked:true,password_reset:password!==undefined});
 }

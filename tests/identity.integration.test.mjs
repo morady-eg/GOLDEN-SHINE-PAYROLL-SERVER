@@ -55,10 +55,15 @@ before(async()=>{
 });
 after(async()=>{await mf.dispose();});
 
-test("new device stays pending; self-approval is denied; another Ops Manager can approve",async()=>{
- const pending=await read(await login(loginRequest("CorrectHorse9Battery"),env));
+test("the first device signs in directly; the second stays pending; self-approval is denied; another Ops Manager can approve",async()=>{
+ // Spec (new-server.md, Passwords and devices): the first device logs in directly, any
+ // other device needs Ops approval.
+ const firstDevice=await read(await login(loginRequest("CorrectHorse9Battery"),env));
+ assert.equal(firstDevice.status,200,JSON.stringify(firstDevice.body));
+ assert.ok(firstDevice.body.token);
+ const pending=await read(await login(loginRequest("CorrectHorse9Battery","golden-shine-device-fingerprint-002"),env));
  assert.equal(pending.status,403);assert.equal(pending.body.error,"DEVICE_PENDING_APPROVAL");
- const device=await db.prepare("SELECT id FROM devices WHERE user_id=?").bind(uid(1)).first();
+ const device=await db.prepare("SELECT id FROM devices WHERE user_id=? AND status='pending'").bind(uid(1)).first();
  assert.ok(device);deviceId=device.id;
  const self=await read(await decideDevice(request("/admin/devices/decision",{device_id:deviceId,decision:"approve"}),env,{
   userId:uid(1),role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1
@@ -94,7 +99,7 @@ test("login returns a usable token; password change rotates token version and re
 });
 
 test("blocking an approved device revokes its active sessions and prevents login",async()=>{
- const logged=await read(await login(loginRequest("NewCorrectHorse8Battery"),env));
+ const logged=await read(await login(loginRequest("NewCorrectHorse8Battery","golden-shine-device-fingerprint-002"),env));
  assert.equal(logged.status,200);
  const blocked=await read(await decideDevice(request("/admin/devices/decision",{device_id:deviceId,decision:"block"}),env,{
   userId:uid(2),role:"ops_manager",employeeId:null,mustChangePassword:false,tokenVersion:1
@@ -102,7 +107,7 @@ test("blocking an approved device revokes its active sessions and prevents login
  assert.equal(blocked.status,200);assert.equal(blocked.body.status,"blocked");
  const authRequest=new Request("https://local.test/auth/me",{headers:{authorization:"Bearer "+logged.body.token}});
  assert.equal(await requireSession(authRequest,env),null);
- const denied=await read(await login(loginRequest("NewCorrectHorse8Battery"),env));
+ const denied=await read(await login(loginRequest("NewCorrectHorse8Battery","golden-shine-device-fingerprint-002"),env));
  assert.equal(denied.status,403);assert.equal(denied.body.error,"DEVICE_BLOCKED");
 });
 

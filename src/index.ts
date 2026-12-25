@@ -1,4 +1,4 @@
-import { login, logout, requireSession, changePassword, listDevices, decideDevice, type Env } from "./identity.ts";
+import { login, logout, requireSession, changePassword, listDevices, decideDevice, requestPasswordReset, completePasswordReset, type Env } from "./identity.ts";
 import { withCors, preflightResponse } from "./cors";
 import { loadPermissions } from "./authorization.ts";
 import { listPermissionCatalog, listUserPermissions, setUserPermissionOverride } from "./permissions";
@@ -29,6 +29,8 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"golden-shine-payroll"});
   if(request.method==="POST"&&url.pathname==="/auth/login")return await login(request,env);
   if(request.method==="POST"&&url.pathname==="/auth/logout")return await logout(request,env);
+  if(request.method==="POST"&&url.pathname==="/auth/password-reset/request")return await requestPasswordReset(request,env);
+  if(request.method==="POST"&&url.pathname==="/auth/password-reset/complete")return await completePasswordReset(request,env);
   const session=await requireSession(request,env);
   if(url.pathname==="/auth/me"&&request.method==="GET"){
    if(!session)return json({error:"UNAUTHORIZED"},401);
