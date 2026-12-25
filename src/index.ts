@@ -24,7 +24,7 @@ import { createShift, listShifts, assignShift, setSiteGeofence, punch, myAttenda
 import { requestWeeklyRest, listWeeklyRest, decideWeeklyRest } from "./weekly-rest";
 import { deleteEmployeeWeeklyRest, listEmployeeWeeklyRest, setEmployeeWeeklyRest } from "./weekly-rest-schedule";
 import { createPenalty, listPenalties, decidePenalty, listPenaltyRules, createPenaltyRule } from "./penalties";
-import { createExpense, createAdminExpense, listDeductions, decideDeduction } from "./expenses";
+import { createExpense, createAdminExpense, listDeductions, decideDeduction, editExpense, cancelExpense, myMovements } from "./expenses";
 import { createObjection, listMyObjections, decideObjection, listObjections } from "./objections";
 import { getSettings, patchSetting } from "./settings";
 import { createAppLog, listAppLogs } from "./app-logs";
@@ -150,6 +150,9 @@ export default {
   if(request.method==="GET"&&url.pathname==="/admin/payroll-periods/calculations")return await listPayrollDayCalculations(url,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/payroll-periods/reconciliation")return await getPayrollReconciliation(url,env,session);
   if(request.method==="GET"&&url.pathname==="/finance/deductions")return await listDeductions(url,env,session);
+  if(request.method==="PATCH"&&/^\/finance\/expenses\/[0-9a-f-]{36}$/i.test(url.pathname))return await editExpense(request,env,session,url.pathname.split("/")[3]);
+  if(request.method==="POST"&&/^\/finance\/expenses\/[0-9a-f-]{36}\/cancel$/i.test(url.pathname))return await cancelExpense(request,env,session,url.pathname.split("/")[3]);
+  if(request.method==="GET"&&url.pathname==="/me/movements")return await myMovements(url,env,session);
   if(request.method==="POST"&&url.pathname==="/finance/extra-shifts")return await createExtraShiftRequest(request,env,session);
   if(request.method==="POST"&&url.pathname==="/finance/extra-shifts/confirm")return await confirmExtraShiftRequest(request,env,session);
   if(request.method==="POST"&&url.pathname==="/finance/extra-shifts/decision")return await decideExtraShiftRequest(request,env,session);

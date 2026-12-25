@@ -21,7 +21,7 @@
 | `trg_attendance_review_transition_guard` | 0054_attendance_review_immutability.sql | `general_supervisor`, `ops_manager` | دور كحماية سلوكية — يفضل |
 | `trg_bonus_award_insert_guard` | 0033_extra_shift_and_bonus_earnings.sql | `ops_manager` | دور كتحديد صلاحية — يتحول لمفتاح |
 | `trg_deduction_admin_origin_insert_guard` | 0047_admin_expense_creator_decision.sql | `ops_manager` | دور كتحديد صلاحية — يتحول لمفتاح |
-| `trg_deduction_decision_actor` | 0082_deduction_final_expenses_direct_decision.sql | `general_supervisor`, `ops_manager` | بيقرا المفتاح |
+| `trg_deduction_decision_actor` | 0086_expense_edit_window_and_movements.sql | `general_supervisor`, `ops_manager` | بيقرا المفتاح |
 | `trg_deduction_initial_state_actor` | 0041_general_supervisor_assignments.sql | `employee`, `general_supervisor`, `ops_manager` | دور كحماية سلوكية — يفضل |
 | `trg_device_decision_guard` | 0060_device_decision_audit.sql | `ops_manager` | دور كتحديد صلاحية — يتحول لمفتاح |
 | `trg_employee_expense_approved_monthly_cap` | 0082_deduction_final_expenses_direct_decision.sql | `employee` | دور كحماية سلوكية — يفضل |

@@ -445,3 +445,39 @@ un-review, so the objection was refused with `409 OBJECTION_REJECTED` on exactly
 most wants to dispute. The objection now clears `reviewed_by`/`reviewed_at` and stamps `updated_at`,
 which is the un-review the guard accepts, and the day goes back to `pending_review` with
 `review_reason='OBJECTION'`.
+
+## Expense edit and cancel, month movements, service dates (`0086`)
+
+The employee may change or withdraw his own expense before it is decided, inside a window that is a
+setting (`expenses.edit_window_hours`, seeded at 24 hours). The deadline is `editable_until` on the
+request, and the effective deadline is the earlier of that snapshot and what the policy allows now, so
+tightening the policy closes old windows too. An edit cannot rewrite the amount in place — the ledger
+guard forbids it by design — so it cancels the old request and files a new one that supersedes it, and
+both stay in the record. A withdrawal is not a decision: the actor trigger gained a withdrawal
+exception so an employee can cancel his own pending request without tripping the self-approval rules,
+and `pending_supervisor -> cancelled` joined the transition allowlist. `GET /me/movements?month=`
+lists every movement of the month with its type, date, status and ready EGP string. `/employees/{id}`
+carries `service` (hired, terminated) and the approved shift/site changes.
+
+## Ops may approve his own device
+
+Without it the most important account in the company locks itself out the day the phone changes, and
+no other account can open it. The exception is limited to approving a device by `ops_manager`: blocking
+his own device is still refused, and every other self-approval (money, requests, permissions) is
+untouched. The decision lands in the audit trail as `self_device_approved` with its reason, never as an
+ordinary approval.
+
+
+## Fix: `0086` shipped a backfill that a money trigger refuses
+
+The first `0086` ended with `UPDATE expense_requests SET editable_until = ...` to fill old requests.
+`trg_expense_requests_no_update` refuses any update on that table, and the migration is atomic, so it
+failed on staging and left no trace — but it would have failed on production too. The backfill is gone:
+a NULL `editable_until` means "no stored deadline" and the handler uses the current policy measured from
+`created_at`, which is the same answer without touching a row. The trigger stays exactly as it is.
+
+The gap that let it through: every other test ran migrations on an empty database, where an `UPDATE`
+touches zero rows and no trigger fires. `tests/migrations-on-populated-db.test.mjs` now runs the chain
+up to the newest two migrations, seeds a row in every table they touch, then applies them, and a second
+test fails if a pending migration `UPDATE`s or `DELETE`s a table that carries a no-update/no-delete
+trigger. Both were checked against the old backfill: the first one fails on it and passes without it.

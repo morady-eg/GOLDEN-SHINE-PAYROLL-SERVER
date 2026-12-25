@@ -82,7 +82,7 @@ test("trg_deduction_transition_allowlist is still the last-created trigger so it
   "a later trigger would answer a forbidden transition with its own code instead of DEDUCTION_TRANSITION_NOT_ALLOWED");
  const sql=await sqlOf("trg_deduction_transition_allowlist");
  assert.ok(sql.includes("DEDUCTION_TRANSITION_NOT_ALLOWED"));
- assert.ok(sql.includes("(OLD.status='pending_supervisor' AND NEW.status IN ('pending_ops','approved','rejected'))"));
+ assert.ok(sql.includes("(OLD.status='pending_supervisor' AND NEW.status IN ('pending_ops','approved','rejected','cancelled'))"));
 });
 
 test("trg_employee_expense_approved_monthly_cap covers both approval stages",async()=>{

@@ -154,7 +154,15 @@ export async function getEmployee(employeeId:string,env:Env,actor:Session){
   const assigned=await env.DB.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(actor.userId,employeeId).first();
   if(!assigned)return json({error:"FORBIDDEN"},403);
  }
- return json({employee:row});
+ // Service history travels with the file, not as a separate route: when he was hired, when he left,
+ // and every approved change of shift or site with the date it took effect.
+ const changes=await env.DB.prepare(`SELECT c.id,c.kind,c.effective_from,c.status,c.decided_at,c.reason,
+  sh.code AS to_shift_code,sh.name AS to_shift_name,si.name AS to_site_name
+  FROM employee_change_requests c
+  LEFT JOIN shifts sh ON sh.id=c.to_shift_id
+  LEFT JOIN sites si ON si.id=c.to_site_id
+  WHERE c.employee_id=? AND c.status='approved' ORDER BY c.effective_from DESC LIMIT 50`).bind(employeeId).all();
+ return json({employee:{...row,service:{hired_at:(row as {hired_at:string|null}).hired_at,terminated_at:(row as {terminated_at:string|null}).terminated_at},changes:changes.results||[]}});
 }
 export async function getEmployeeSalaryHistory(employeeId:string,env:Env,actor:Session){
  if(!idOk(employeeId))return json({error:"INVALID_EMPLOYEE"},400);
