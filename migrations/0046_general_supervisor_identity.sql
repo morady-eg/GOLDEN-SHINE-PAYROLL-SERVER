@@ -32,7 +32,7 @@ BEGIN SELECT RAISE(ABORT,'GS_IDENTITY_IMMUTABLE'); END;
 DROP TRIGGER IF EXISTS trg_gs_assignment_no_self;
 CREATE TRIGGER trg_gs_assignment_no_self
 BEFORE INSERT ON general_supervisor_assignments
-WHEN NEW.is_active=1 AND (
+WHEN (
  NOT EXISTS(SELECT 1 FROM general_supervisor_identity i WHERE i.supervisor_user_id=NEW.supervisor_user_id)
  OR EXISTS(SELECT 1 FROM general_supervisor_identity i WHERE i.supervisor_user_id=NEW.supervisor_user_id AND i.employee_id=NEW.employee_id)
 )
@@ -40,7 +40,7 @@ BEGIN SELECT RAISE(ABORT,'GS_IDENTITY_REQUIRED_OR_SELF_ASSIGNMENT'); END;
 
 CREATE TRIGGER trg_gs_assignment_identity_update
 BEFORE UPDATE OF supervisor_user_id,employee_id,is_active ON general_supervisor_assignments
-WHEN NEW.is_active=1 AND (
+WHEN (
  NOT EXISTS(SELECT 1 FROM general_supervisor_identity i WHERE i.supervisor_user_id=NEW.supervisor_user_id)
  OR EXISTS(SELECT 1 FROM general_supervisor_identity i WHERE i.supervisor_user_id=NEW.supervisor_user_id AND i.employee_id=NEW.employee_id)
 )
