@@ -13,7 +13,7 @@ Financial invariants:
 - Money is integer piastres; rounding is centralized.
 - Approved historical movements are corrected through reversal/adjustment events, not silent edits.
 
-Payroll lifecycle: collect approved source events -> validate -> calculate draft -> reconcile -> approve -> immutable snapshot -> close. Store source IDs/versions and calculation version for deterministic reproduction.
+Payroll lifecycle: collect approved source events -> validate -> calculate draft -> reconcile -> create immutable final-pay snapshots -> deputy_accounts (or a separate non-preparing Ops account) approves the exact snapshot digest -> Ops closes the month. The approver cannot be the period/snapshot preparer or a linked employee in the roster. D1 freezes the reviewed roster and payroll inputs after approval; close is rejected without that approval. Store source IDs/versions and calculation version for deterministic reproduction.
 
 Migration: keep old backend authoritative; run both engines in parallel on controlled fixtures; compare payroll results before switching clients.
 
