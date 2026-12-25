@@ -3,7 +3,7 @@
  * captured grace period. Reconstruct actual minutes late before applying
  * the company-wide 15-minute threshold.
  */
-import { calculateMonthlyLatenessDeductionPiasters } from "./payroll-lateness-money.ts";
+import { bandForChargeableMinutes, calculateBandedLatenessDeductionPiasters, calculateMonthlyLatenessDeductionPiasters, enabledBands, type LatenessPolicy } from "./payroll-lateness-money.ts";
 
 export const PAYROLL_GRACE_MINUTES = 15;
 
@@ -58,13 +58,17 @@ export type MonthlyLatenessReservation =
 
 export function calculateMonthlyLatenessReservation(
   monthlySalaryPiasters: number,
-  attendance: AttendanceLatenessInput[]
+  attendance: AttendanceLatenessInput[],
+  policy?: LatenessPolicy | null
 ): MonthlyLatenessReservation {
   if (!Number.isSafeInteger(monthlySalaryPiasters) || monthlySalaryPiasters < 1) {
     return { ready: false, blocker: "INVALID_MONTHLY_SALARY" };
   }
 
+  // The switch: the master switch off, or no enabled band, charges the month nothing.
+  const bandsOn = policy ? policy.enabled && enabledBands(policy).length > 0 : true;
   let chargeableMinutes = 0n;
+  const dayCharges: Array<{ band: import("./payroll-lateness-money.ts").LatenessBand; chargeable_minutes: number }> = [];
   for (const row of attendance) {
     if (row.status === "rejected") continue;
     if (row.status !== "accepted") {
@@ -81,6 +85,13 @@ export function calculateMonthlyLatenessReservation(
         ? "LEGACY_LATENESS_AMBIGUOUS" : "LATENESS_SOURCE_INCOMPLETE" };
     }
     chargeableMinutes += BigInt(result.chargeable_late_minutes);
+    if (policy && bandsOn && result.actual_late_minutes !== null) {
+      const chargeable = Math.max(0, result.actual_late_minutes - policy.grace_minutes);
+      if (chargeable > 0) {
+        const band = bandForChargeableMinutes(policy, chargeable);
+        if (band) dayCharges.push({ band, chargeable_minutes: chargeable });
+      }
+    }
   }
 
   if (chargeableMinutes > BigInt(Number.MAX_SAFE_INTEGER)) {
@@ -88,6 +99,17 @@ export function calculateMonthlyLatenessReservation(
   }
 
   try {
+    if (policy && !bandsOn) {
+      return { ready: true, chargeable_late_minutes: 0n, deduction_piasters: 0n };
+    }
+    if (policy) {
+      const bandedChargeable = dayCharges.reduce((sum, day) => sum + BigInt(day.chargeable_minutes), 0n);
+      return {
+        ready: true,
+        chargeable_late_minutes: bandedChargeable,
+        deduction_piasters: calculateBandedLatenessDeductionPiasters(monthlySalaryPiasters, dayCharges)
+      };
+    }
     return {
       ready: true,
       chargeable_late_minutes: chargeableMinutes,

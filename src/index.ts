@@ -3,6 +3,7 @@ import { withCors, preflightResponse } from "./cors";
 import { loadPermissions } from "./authorization.ts";
 import { listNotifications, markNotificationRead, markAllNotificationsRead } from "./notifications.ts";
 import { registerPushToken, unregisterPushToken } from "./push.ts";
+import { getLatenessSettings, saveLatenessSettings } from "./lateness-settings.ts";
 import { myPayslip, myMoney } from "./me.ts";
 import { myPhoto, adminPhoto } from "./photos.ts";
 import { runScheduled } from "./scheduled.ts";
@@ -90,6 +91,8 @@ export default {
   if(request.method==="POST"&&url.pathname==="/admin/sites/geofence")return await setSiteGeofence(request,env,session);
   if(request.method==="GET"&&url.pathname==="/admin/attendance/grace")return await getAttendanceGrace(url,env,session);
   if(request.method==="POST"&&url.pathname==="/admin/attendance/grace")return await setAttendanceGrace(request,env,session);
+  if(request.method==="GET"&&url.pathname==="/admin/attendance/lateness")return await getLatenessSettings(env,session);
+  if(request.method==="POST"&&url.pathname==="/admin/attendance/lateness")return await saveLatenessSettings(request,env,session);
   if(request.method==="POST"&&url.pathname==="/attendance/punch")return await punch(request,env,session);
   if(request.method==="POST"&&url.pathname==="/attendance/manual")return await manualAttendance(request,env,session);
   if(request.method==="POST"&&/^\/attendance\/[0-9a-f-]{36}\/edit$/i.test(url.pathname))return await editAttendance(request,env,session,url.pathname.split("/")[2]);

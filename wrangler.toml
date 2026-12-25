@@ -1,3 +1,12 @@
+# What this Worker needs to run. Check these four lines against the deploy before blaming the code:
+#   DB       D1 database        - the binding below
+#   PHOTOS   KV namespace       - employee photos and national ID images
+#   FCM_SA   Worker secret      - the FCM service account JSON; set with `wrangler secret put FCM_SA`,
+#                                 never in this file and never in a migration. Without it push is
+#                                 skipped and everything else still works.
+#   cron     trigger            - the scheduled jobs, every fifteen minutes
+# A missing PHOTOS binding answers 503 PHOTO_STORAGE_NOT_BOUND; a missing FCM_SA only skips push.
+
 name = "golden-shine-payroll-staging-20261224"
 main = "src/index.ts"
 compatibility_date = "2026-12-24"
@@ -9,9 +18,9 @@ binding = "DB"
 database_name = "golden-shine-payroll-staging-20261225"
 database_id = "e4e78bf4-9ff5-420c-accf-6a31a521c9bd"
 
-[triggers]
-crons = ["*/15 * * * *"]
-
 [[kv_namespaces]]
 binding = "PHOTOS"
 id = "2ec8c59f564842afbf70feac3379983f"
+
+[triggers]
+crons = ["*/15 * * * *"]

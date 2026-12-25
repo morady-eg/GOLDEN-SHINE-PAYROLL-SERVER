@@ -130,3 +130,83 @@ hour of the same alert day sends nothing.
 shift has started in the site's own timezone, and reminds the employee's own login once per work
 date if there is no attendance row for that day. The dedupe key is the employee and the work date,
 so the fifteen-minute cadence sends one reminder per shift rather than a nag every quarter hour.
+
+## The endpoint map, rebuilt from the code (no migration)
+
+`docs/endpoints.md` is now generated from the router and the handlers rather than from a hand-kept
+list: for each of the 106 routes it carries who may call it, the body and query fields the handler
+reads, and every error code the handler and its helpers can answer. `tests/endpoints-doc.test.mjs`
+regenerates the page and fails when it differs from the file, so the map cannot drift again. The
+prose a table cannot carry (the two router gates, and codes that look alike but are not) moved to
+`docs/endpoints.notes.md`.
+
+The sweep found four things the old page had wrong:
+- `GET`, `POST` and `DELETE /me/photo` were missing entirely: the router matches them with an array
+  of methods, which the old generator did not read.
+- `GET /leave/team` was missing for the same reason, a line that answers two paths.
+- `GET /admin/users`, `POST /admin/users`, `POST /admin/users/update`, `/admin/users/permissions`,
+  `/admin/permissions/*`, `/admin/devices*` and `/admin/general-supervisor-assignments` were listed
+  as "any signed-in session" or "see handler". The router refuses everyone but `ops_manager` at
+  `src/index.ts:145` before those handlers run.
+- `GET /reports/attendance` was listed as `attendance.read` alone. The guard is `attendance.read`
+  **or** the `gm`/`deputy_accounts` role, and the page now says so.
+
+## The production migration rehearsal, mapped (no migration, no code)
+
+`docs/migration-rehearsal.md` now carries the table-by-table mapping written against the operator's
+read-only dump of production, with column names taken from it. Three findings shape it: production is
+an earlier generation of the schema (`attendance` with one `checked_at`, `expenses` with a `work_date`,
+`payroll_months` with `payroll_statements`), not a rename; there is no payroll history to move because
+no statement has ever been computed (one November month, closed and reopened three seconds later,
+zero statements); and the money that exists is countable (500,000 piasters approved, 450,000 pending,
+50,000 cancelled; 301 accepted and 3 in-review attendance rows).
+
+The sharp edges the mapping names: `attendance`'s single timestamp has to become a clock-in with a
+clock-out the import writes itself, or the automatic check-out job would stamp seven-hour check-outs
+onto 304 historical rows; the six `attendance_rules` rows are money rules this server hardcodes, so
+they must be read against the engine and confirmed equal before anything moves; `permission_keys`'
+57 rows have no table here because permissions are code-level keys; and one deleted employee's
+snapshot has no home.
+
+## Production rules against this server's rules (no code, no engine change)
+
+`docs/migration-rules-diff.md` compares the production rows the operator pulled with the code here:
+the six `attendance_rules`, the twenty-row penalty catalogue and its values, all 57 permission keys,
+the ten shifts and 25 site-to-shift rows, and the empty `employee_rule_overrides`.
+
+The finding that matters is a switch, not a value: all four lateness bands in production are disabled
+and only the 15-minute grace is on, so production deducts nothing for lateness, while this server
+charges `salary/30/480` per minute past the grace. The two models are also different arithmetic
+(banded fractions of a day against per-minute pay), so enabling the bands would not reproduce this
+server's numbers either. The engine was not touched; the decision is the user's.
+
+Also recorded: the penalty catalogue's `value_hundredths` is hundredths of a day, not piasters, so it
+imports by name and not by money; 27 of the 57 permission keys name behaviours this server does not
+have, and each is listed with what it did; the ten shifts translate without changing anyone's hours,
+while one test shift and the site-to-shift list are decisions; and per-employee rule overrides have
+nowhere to go here whether or not the table is empty.
+
+## Lateness is a switch (migration `0074`)
+
+`lateness_settings` (master `enabled`, `grace_minutes`) and `lateness_bands` (three bands, the old
+production values 25/50/100 of a day, seeded disabled) with two routes: `GET /admin/attendance/lateness`
+(`attendance.read`) and `POST /admin/attendance/lateness` (`ops_manager` + `attendance.edit`, same guard
+as the per-site grace route) with `expected_updated_at`, a required `reason` and an `audit_events` row
+carrying the whole before and after. The payroll engine reads the policy once per calculation run
+(`src/payroll.ts:262`) and charges exactly zero when the master switch is off. Four value kinds:
+`none`, `fraction_day` (percent of one day's wage), `minutes` (the chargeable minutes at
+`salary/30/480`, which is the old behaviour), `piasters` (flat). Tests: 7 unit cases in
+`tests/lateness-bands.test.mjs` (off = zero on a 5,000 EGP salary, one case per value kind, the grace
+before the band, the band table's shape) and 6 integration cases in
+`tests/lateness-settings.integration.test.mjs` (seeded defaults, audit row, stale write refused,
+invalid document refused, supervisor may read but not write). Decision and rejected alternatives:
+`docs/decisions/lateness-settings.md`.
+
+## مراجعة السيرفر — الجزء الأول (هيكل المشروع وبوابة الدخول والـ API)
+
+`docs/review/01-structure-and-api.md`: هيكل المشروع وكل ملف بيعمل إيه، بوابة الدخول خطوة بخطوة
+بأرقام أسطر (`src/index.ts:35` … `:166`)، شكل الرد والخطأ، وما هو متحجر في الكود في هذا الجزء ويصلح
+يبقى إعداد (مدة الجلسة، الخمول، حدود المحاولات، طول كلمة السر، صلاحية كود الاسترجاع، حد حجم الطلب،
+CORS). المشاكل المذكورة: مفيش إصدار للـ API، الجلسة بتتمدد من غير سقف (`src/identity.ts:85`)، بوابة
+مدير التشغيل في نص جدول المسارات (`src/index.ts:145`) بتخلي أي مسار جديد يقع على الجهة الغلط، وحدود
+حجم الطلب مختلفة من ملف لملف.
