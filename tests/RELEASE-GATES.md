@@ -5,6 +5,8 @@
 - [ ] Employee A cannot read Employee B.
 - [ ] General supervisor cannot access financial data or attachments.
 - [ ] GM and deputy accounts do not receive approver identity.
+- [x] Deputy_accounts alone can approve a complete final-pay roster; Ops alone performs the separate close action (migration 0043 + route tests).
+- [x] D1 rejects close without deputy approval and freezes reviewed payroll inputs after approval (migration 0043 + financial invariant tests).
 - [x] Financial ledger self-approval is rejected by a database trigger (SQLite behavior test).
 - [ ] Duplicate concurrent approval applies exactly once.
 - [ ] Uncollected deductions remain informational and are never carried forward to another month.
@@ -14,6 +16,7 @@
 - [ ] Password reset does not unblock a blocked device.
 - [x] Financial creation/decision audit rows are written in the same SQLite transaction; append-only audit tables reject update/delete (SQLite behavior test).
 - [ ] Payroll is deterministic and matches the reference engine.
+- [ ] Verify deputy approval digest and approval/close sequence against actual D1 with concurrent requests.
 
 - [ ] Login rejects unknown users and wrong passwords without revealing which field failed.
 - [ ] Login rate limit persists across Worker instances and fails closed on D1 errors.
