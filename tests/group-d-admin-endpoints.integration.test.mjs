@@ -3,7 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Miniflare } from "miniflare";
 import { getAppVersion, createAppRelease, listAppReleases, updateAppRelease } from "../src/app-releases.ts";
-import { getEmployee, getEmployeeSalaryHistory } from "../src/organization.ts";
+import { contractEndDate, getEmployee, getEmployeeSalaryHistory, saveSite } from "../src/organization.ts";
 
 // Group D, first slice: the release/version routes that were never wired, the employee record
 // read, and the salary history.
@@ -95,4 +95,32 @@ test("salary history is visible to ops and the employee himself, not to a superv
  assert.equal(bySelf.status,200,JSON.stringify(bySelf.body));
  const bySupervisor=await result(await getEmployeeSalaryHistory(empA,env,gsSession));
  assert.equal(bySupervisor.status,403);
+});
+
+// A site's contract: start date plus a duration in months, with the end date computed. The spec
+// puts the contract on the site (new-server.md, Dec 21), not on the employee.
+test("a site contract keeps its start, its months and a computed end date",async()=>{
+ assert.equal(contractEndDate("2026-12-15",9),"2027-09-15");
+ assert.equal(contractEndDate("2026-01-31",1),"2026-02-28","a short month clamps instead of rolling over");
+ assert.equal(contractEndDate("2024-02-29",12),"2025-02-28","a leap day does not invent a 29 February");
+ const created=await result(await saveSite(post("/admin/sites",{code:"CTR",name:"Contract Site",contract_start_date:"2026-12-15",contract_duration_months:9}),env,opsSession));
+ assert.equal(created.status,200,JSON.stringify(created.body));
+ assert.equal(created.body.site.contract_start_date,"2026-12-15");
+ assert.equal(created.body.site.contract_duration_months,9);
+ assert.equal(created.body.site.contract_end_date,"2027-09-15");
+ const stored=await db.prepare("SELECT contract_start_date,contract_duration_months,contract_end_date FROM sites WHERE id=?").bind(created.body.site.id).first();
+ assert.equal(stored.contract_end_date,"2027-09-15");
+ const listed=await result(await saveSite(post("/admin/sites",{code:"CTR2",name:"No Contract",}),env,opsSession));
+ assert.equal(listed.body.site.contract_end_date,null,"a site with no contract has no dates");
+ const half=await result(await saveSite(post("/admin/sites",{code:"CTR3",name:"Half",contract_start_date:"2026-12-15"}),env,opsSession));
+ assert.equal(half.status,400,"a start date with no duration is not a contract");
+ assert.equal(half.body.error,"INVALID_CONTRACT");
+ const zero=await result(await saveSite(post("/admin/sites",{code:"CTR4",name:"Zero",contract_start_date:"2026-12-15",contract_duration_months:0}),env,opsSession));
+ assert.equal(zero.status,400);
+ const cleared=await result(await saveSite(patch("/admin/sites/"+created.body.site.id,{site_id:created.body.site.id,code:"CTR",name:"Contract Site",is_active:true}),env,opsSession,true));
+ assert.equal(cleared.status,200,JSON.stringify(cleared.body));
+ assert.equal(cleared.body.site.contract_end_date,null,"an update that sends no contract clears it");
+ await assert.rejects(
+  db.prepare("INSERT INTO sites(id,code,name,contract_start_date,contract_duration_months,contract_end_date) VALUES('bad-site','BAD','Bad','2026-12-15',9,'2026-11-01')").run(),
+  /SITE_CONTRACT_INVALID/,"the database refuses an end date before the start");
 });

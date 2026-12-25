@@ -19,6 +19,24 @@ async function read(req:Request):Promise<Record<string,unknown>>{
 async function allowed(env:Env,session:Session,key:string){return (await loadPermissions(env,session)).includes(key);}
 function text(v:unknown,max:number){return typeof v==="string"?v.trim().slice(0,max):"";}
 function dateOnly(v:unknown):v is string{return typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;}
+// A contract runs from its start date for a whole number of months. The end date lands on the same
+// day of the month, clamped to the last day when that month is shorter: a contract starting on
+// 31 January for one month ends on 28 February, not on 3 March.
+export function contractEndDate(start:string,months:number){
+ const [year,month,day]=start.split("-").map(Number);
+ const target=year*12+(month-1)+months;
+ const endYear=Math.floor(target/12),endMonth=(target%12)+1;
+ const lastDay=new Date(Date.UTC(endYear,endMonth,0)).getUTCDate();
+ return `${String(endYear).padStart(4,"0")}-${String(endMonth).padStart(2,"0")}-${String(Math.min(day,lastDay)).padStart(2,"0")}`;
+}
+// The site's contract, or nulls when the site has none. All three fields move together.
+function contract(d:Record<string,unknown>):{start:string|null;months:number|null;end:string|null}|null{
+ const start=d.contract_start_date??null,months=d.contract_duration_months??null;
+ if(start===null&&months===null)return {start:null,months:null,end:null};
+ if(!dateOnly(start))return null;
+ if(typeof months!=="number"||!Number.isInteger(months)||months<1||months>600)return null;
+ return {start,months,end:contractEndDate(start,months)};
+}
 
 export async function listSites(env:Env,session:Session){
  if(!(await allowed(env,session,"sites.read")))return json({error:"FORBIDDEN"},403);
@@ -29,7 +47,7 @@ export async function listSites(env:Env,session:Session){
    ORDER BY s.name LIMIT 500`).bind(session.userId).all();
   return json({sites:r.results||[]});
  }
- const r=await env.DB.prepare("SELECT id,code,name,is_active FROM sites ORDER BY name LIMIT 500").all();
+ const r=await env.DB.prepare("SELECT id,code,name,is_active,contract_start_date,contract_duration_months,contract_end_date FROM sites ORDER BY name LIMIT 500").all();
  return json({sites:r.results||[]});
 }
 export async function listJobs(env:Env,session:Session){
@@ -42,19 +60,21 @@ export async function saveSite(req:Request,env:Env,actor:Session,update=false){
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const code=text(d.code,40).toUpperCase(),name=text(d.name,120),active=d.is_active;
  if(!/^[A-Z0-9_-]{2,40}$/.test(code)||name.length<2||name.length>120|| (update&&(!idOk(d.site_id)||typeof active!=="boolean")) || (!update&&active!==undefined))return json({error:"INVALID_REQUEST"},400);
+ const terms=contract(d);
+ if(!terms)return json({error:"INVALID_CONTRACT"},400);
  const id=update?d.site_id as string:uuid(),at=now();
- const old=update?await env.DB.prepare("SELECT code,name,is_active,updated_at FROM sites WHERE id=?").bind(id).first<{code:string;name:string;is_active:number;updated_at:string}>():null;
+ const old=update?await env.DB.prepare("SELECT code,name,is_active,contract_start_date,contract_duration_months,contract_end_date,updated_at FROM sites WHERE id=?").bind(id).first<{code:string;name:string;is_active:number;contract_start_date:string|null;contract_duration_months:number|null;contract_end_date:string|null;updated_at:string}>():null;
  if(update&&!old)return json({error:"NOT_FOUND"},404);
  try{
   const statements=update?[
-   env.DB.prepare("UPDATE sites SET code=?,name=?,is_active=?,updated_at=? WHERE id=? AND updated_at=?").bind(code,name,active?1:0,at,id,old!.updated_at),
-   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"site.updated","site",id,JSON.stringify({code:old!.code,name:old!.name,is_active:old!.is_active}),JSON.stringify({code,name,is_active:active}),uuid())
+   env.DB.prepare("UPDATE sites SET code=?,name=?,is_active=?,contract_start_date=?,contract_duration_months=?,contract_end_date=?,updated_at=? WHERE id=? AND updated_at=?").bind(code,name,active?1:0,terms.start,terms.months,terms.end,at,id,old!.updated_at),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"site.updated","site",id,JSON.stringify({code:old!.code,name:old!.name,is_active:old!.is_active,contract_start_date:old!.contract_start_date,contract_duration_months:old!.contract_duration_months,contract_end_date:old!.contract_end_date}),JSON.stringify({code,name,is_active:active,contract_start_date:terms.start,contract_duration_months:terms.months,contract_end_date:terms.end}),uuid())
   ]:[
-   env.DB.prepare("INSERT INTO sites(id,code,name) VALUES(?,?,?)").bind(id,code,name),
-   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"site.created","site",id,JSON.stringify({code,name}),uuid())
+   env.DB.prepare("INSERT INTO sites(id,code,name,contract_start_date,contract_duration_months,contract_end_date) VALUES(?,?,?,?,?,?)").bind(id,code,name,terms.start,terms.months,terms.end),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,request_id) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"site.created","site",id,JSON.stringify({code,name,contract_start_date:terms.start,contract_duration_months:terms.months,contract_end_date:terms.end}),uuid())
   ];
   const r=await env.DB.batch(statements);if(!r[0].meta.changes)return json({error:"NOT_FOUND"},404);
-  return json({ok:true,site:{id,code,name,is_active:update?active:true}});
+  return json({ok:true,site:{id,code,name,is_active:update?active:true,contract_start_date:terms.start,contract_duration_months:terms.months,contract_end_date:terms.end}});
  }catch{return json({error:"SITE_CONFLICT"},409)}
 }
 export async function saveJob(req:Request,env:Env,actor:Session,update=false){

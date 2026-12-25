@@ -91,3 +91,42 @@ one row per employee, replaced in place. The type is sniffed from the bytes rath
 the header, the cap is 2 MiB enforced while reading, and a missing photo answers `404 PHOTO_NOT_FOUND`
 so the app can show a placeholder without treating it as a failure. Deleting removes both the object
 and the row.
+
+## Scheduled work (no migration)
+
+`wrangler.toml` now carries a cron trigger (`*/15 * * * *`) and `src/index.ts` exports `scheduled()`,
+which runs `runScheduled()` from `src/scheduled.ts`. Three jobs, each idempotent and each returning
+what it changed: `auto_checkout` writes the automatic check-out seven hours after the check-in for a
+day still open (the spec's one-punch rule), and `prune_password_reset_codes` and
+`prune_rate_limits` remove rows a day past their window. One job failing is logged and does not stop
+the others. No job changes a day's status or writes a money figure.
+
+## Contract-end alerts and punch reminders (migrations `0072`, `0073`)
+
+Two more jobs join `runScheduled()`, and neither one changes state or money: they write a
+notification row and nothing else.
+
+The contract belongs to the **site**, not the employee (new-server.md, Sites, Dec 21: a site may have
+an optional contract with a start date and a duration in months, and the end date is computed;
+sites-materials.md: "Contract date optional; contracts nearing end notify GM and ops at 30/20/10
+days"). Migration `0073` adds `sites.contract_start_date`, `sites.contract_duration_months` and
+`sites.contract_end_date` with a trigger that requires all three or none and refuses an end date
+before the start; `POST` and `PATCH /admin/sites` accept the start date and the duration and compute
+the end, clamping to the last day of a short month (31 January for one month ends 28 February).
+`GET /admin/sites` returns all three fields. The first cut of this slice put `contract_end_date` on
+`employees` (migration `0072`); `0073` drops that column, because there is no per-employee contract
+in the spec and one concept is enough.
+
+`contract_end_alerts` finds active sites whose contract ends in 30, 20 or 10 days (calculated on the
+Cairo calendar day, not on UTC) and notifies the GM, the deputy and ops. The alert names the site
+and its code, because the site is the client work it covers; there is no separate client table.
+
+The new `scheduled_notifications` table (`job`, `dedupe_key`, `notification_id`, unique on the first
+two) lets each job claim its work before it sends: the claim is an `INSERT … ON CONFLICT DO NOTHING`,
+so a retried or overlapping cron run cannot send the same alert twice, and a second run at a later
+hour of the same alert day sends nothing.
+
+`punch_reminders` looks at every active employee with a shift assignment, works out whether the
+shift has started in the site's own timezone, and reminds the employee's own login once per work
+date if there is no attendance row for that day. The dedupe key is the employee and the work date,
+so the fifteen-minute cadence sends one reminder per shift rather than a nag every quarter hour.
