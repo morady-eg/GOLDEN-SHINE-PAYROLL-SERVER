@@ -103,29 +103,27 @@ before(async()=>{
  await applyMigration("migrations/0047_admin_expense_creator_decision.sql");
  await applyMigration("migrations/0048_deputy_first_approval.sql");
  await applyMigration("migrations/0049_base_salary_deduction_cap.sql");
-test("Ops can finish an admin-created expense for another employee without self-approval",async()=>{
- const request=new Request("https://local.test/admin/expenses",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
-  employee_id:employee2,amount_piasters:1000,description:"Admin adjustment",idempotency_key:"admin-expense-create-0001"
- })});
- const created=await createAdminExpense(request,env,ops);
- const createdBody=await created.json();
- assert.equal(created.status,201,JSON.stringify(createdBody));
- assert.equal(createdBody.status,"pending_ops");
- const origin=await db.prepare("SELECT admin_created,created_by_user_id FROM deduction_ledger WHERE id=?").bind(createdBody.deduction_id).first();
- assert.equal(origin.admin_created,1);
- assert.equal(origin.created_by_user_id,ops.userId);
- const decision=await decideDeduction(new Request("https://local.test/finance/deductions/decision",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
-  deduction_id:createdBody.deduction_id,decision:"approve"
- })}),env,ops);
- const decisionBody=await decision.json();
- assert.equal(decision.status,200,JSON.stringify(decisionBody));
- assert.equal(decisionBody.status,"approved");
- const selfAttempt=await createAdminExpense(new Request("https://local.test/admin/expenses",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
-  employee_id:employee2,amount_piasters:1000,description:"Self adjustment",idempotency_key:"admin-expense-self-0001"
- })}),env,selfOps);
- assert.equal(selfAttempt.status,403);
- assert.equal((await selfAttempt.json()).error,"SELF_APPROVAL_FORBIDDEN");
-});
+const adminCreate=await createAdminExpense(new Request("https://local.test/admin/expenses",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+ employee_id:employee2,amount_piasters:1000,description:"Admin adjustment",idempotency_key:"admin-expense-create-0001"
+})}),env,ops);
+const adminCreateBody=await adminCreate.json();
+assert.equal(adminCreate.status,201,JSON.stringify(adminCreateBody));
+assert.equal(adminCreateBody.status,"pending_ops");
+const adminOrigin=await db.prepare("SELECT admin_created,created_by_user_id FROM deduction_ledger WHERE id=?").bind(adminCreateBody.deduction_id).first();
+assert.equal(adminOrigin.admin_created,1);
+assert.equal(adminOrigin.created_by_user_id,ops.userId);
+const adminDecision=await decideDeduction(new Request("https://local.test/finance/deductions/decision",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+ deduction_id:adminCreateBody.deduction_id,decision:"approve"
+})}),env,ops);
+const adminDecisionBody=await adminDecision.json();
+assert.equal(adminDecision.status,200,JSON.stringify(adminDecisionBody));
+assert.equal(adminDecisionBody.status,"approved");
+const selfAttempt=await createAdminExpense(new Request("https://local.test/admin/expenses",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+ employee_id:employee2,amount_piasters:1000,description:"Self adjustment",idempotency_key:"admin-expense-self-0001"
+})}),env,selfOps);
+assert.equal(selfAttempt.status,403);
+assert.equal((await selfAttempt.json()).error,"SELF_APPROVAL_FORBIDDEN");
+
 
 });
 after(async()=>{await mf.dispose();});
@@ -154,6 +152,10 @@ test("D1 serializes concurrent monthly deduction reservations at the salary cap"
  const calcHash=await sha(calcJson);
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(capCalc,capPeriod,capPe,capEmployee,calcHash,calcJson).run();
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',2000,?,0,NULL)").bind(capLate,capPeriod,capPe,capEmployee,capCalc,calcHash).run();
+ const lateTrigger=await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='trg_payroll_lateness_cap_usage_insert'").first();
+ assert.ok(lateTrigger,"lateness cap usage trigger must be installed");
+ const lateRow=await db.prepare("SELECT status,amount_piasters FROM payroll_lateness_reservations WHERE id=?").bind(capLate).first();
+ assert.deepEqual([lateRow.status,lateRow.amount_piasters],["ready",2000]);
  const afterLateCap=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
  assert.equal(afterLateCap.reserved_amount_piasters,2000);
  const insert=(suffix,amount)=>db.prepare(`INSERT INTO deduction_ledger(
