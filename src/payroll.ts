@@ -562,9 +562,16 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
   if(!late||late.status!=="ready"||late.amount_piasters===null||late.source_hash!==calculation.source_hash)
    return json({error:"PAYROLL_LATENESS_RESERVATION_INVALID",employee_id:calculation.employee_id},409);
   const ledger=deductionsByEmployee.get(calculation.employee_id)||[];
-  if(ledger.some(x=>["pending_supervisor","pending_ops","approved"].includes(x.status)))
+  if(ledger.some(x=>["pending_supervisor","pending_ops"].includes(x.status)))
    return json({error:"PAYROLL_DEDUCTIONS_NOT_FINAL",employee_id:calculation.employee_id},409);
-  const deductions:FinalPayDeductionInput[]=ledger.filter(x=>x.status==="applied"&&x.category!=="lateness").map(x=>({
+  const approved=ledger.filter(x=>x.status==="approved");
+  if(actor.employeeId!==null&&approved.some(x=>x.employee_id===actor.employeeId))
+   return json({error:"SELF_APPROVAL_FORBIDDEN",employee_id:calculation.employee_id},403);
+  if(approved.some(x=>x.category==="expense")&&!(await permitted(env,actor,"expenses.decide")))
+   return json({error:"FORBIDDEN"},403);
+  if(approved.some(x=>x.category==="penalty")&&!(await permitted(env,actor,"penalties.decide")))
+   return json({error:"FORBIDDEN"},403);
+  const deductions:FinalPayDeductionInput[]=ledger.filter(x=>(x.status==="applied"||x.status==="approved")&&x.category!=="lateness").map(x=>({
    id:x.id,category:x.category as "expense"|"penalty",source_type:x.source_type,source_id:x.source_id,
    amount_piasters:x.amount_piasters,created_at:x.created_at
   }));
@@ -595,6 +602,10 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
  try{
   const statements=[
    env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
+   env.DB.prepare(`UPDATE deduction_ledger SET status='applied',last_actor_user_id=?,last_request_id=?,updated_at=?
+    WHERE payroll_period_id=? AND employee_id IN (${placeholders}) AND status='approved'
+     AND EXISTS(SELECT 1 FROM payroll_periods WHERE id=? AND status='open')`)
+    .bind(actor.userId,requestId,createdAt,periodId,...sortedIds,periodId),
    ...snapshots.map(x=>env.DB.prepare(`INSERT INTO payroll_final_pay_snapshots(
     id,payroll_period_id,payroll_period_employee_id,employee_id,base_pay_piasters,earnings_total_piasters,
     gross_entitlement_piasters,deductions_requested_piasters,deductions_withheld_piasters,
@@ -606,8 +617,10 @@ export async function createPayrollFinalPaySnapshots(req:Request,env:Env,actor:S
     .bind(JSON.stringify(response),createdAt,actor.userId,key,requestHash)
   ];
   const results=await env.DB.batch(statements);
-  // Final-pay INSERTs fire audit triggers; a valid statement may report more than one change.
-  if(results.some(x=>x.meta.changes<1))return json({error:"PAYROLL_FINAL_PAY_COMMIT_CONFLICT"},409);
+  // The deduction status update may affect zero rows when the period has no approved deductions.
+  // Every snapshot insert and both idempotency writes must still commit exactly once.
+  if(results[0].meta.changes!==1||results[results.length-1].meta.changes!==1||
+   results.slice(2,-1).some(x=>x.meta.changes<1))return json({error:"PAYROLL_FINAL_PAY_COMMIT_CONFLICT"},409);
   return json(response,201);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
