@@ -22,6 +22,13 @@ function dateOnly(v:unknown):v is string{return typeof v==="string"&&/^\d{4}-\d{
 
 export async function listSites(env:Env,session:Session){
  if(!(await allowed(env,session,"sites.read")))return json({error:"FORBIDDEN"},403);
+ if(session.role==="general_supervisor"){
+  const r=await env.DB.prepare(`SELECT s.id,s.code,s.name,s.is_active FROM sites s
+   WHERE EXISTS(SELECT 1 FROM employees e JOIN general_supervisor_assignments gsa ON gsa.employee_id=e.id
+    WHERE e.site_id=s.id AND gsa.supervisor_user_id=? AND gsa.is_active=1)
+   ORDER BY s.name LIMIT 500`).bind(session.userId).all();
+  return json({sites:r.results||[]});
+ }
  const r=await env.DB.prepare("SELECT id,code,name,is_active FROM sites ORDER BY name LIMIT 500").all();
  return json({sites:r.results||[]});
 }
