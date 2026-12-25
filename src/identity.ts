@@ -78,7 +78,9 @@ export async function login(request:Request,env:Env):Promise<Response>{
   else await env.DB.prepare("INSERT OR IGNORE INTO devices(id,user_id,device_fingerprint_hash,status) VALUES(?,?,?,'pending')").bind(id,user.id,fpHash).run();
   device=await env.DB.prepare("SELECT id,status FROM devices WHERE user_id=? AND device_fingerprint_hash=?").bind(user.id,fpHash).first<{id:string;status:string}>();
  }
- if(!device)return reply({error:"AUTH_UNAVAILABLE"},503);if(device.status==="blocked")return reply({error:"DEVICE_BLOCKED"},403);if(device.status!=="approved")return reply({error:"DEVICE_PENDING_APPROVAL"},403);
+ if(!device)return reply({error:"AUTH_UNAVAILABLE"},503);if(device.status==="blocked")return reply({error:"DEVICE_BLOCKED"},403);// A pending device is a state, not a permission: the credentials were right and the device is waiting
+ // for a decision, so the answer is 409 (the same rule as every other state conflict).
+ if(device.status!=="approved")return reply({error:"DEVICE_PENDING_APPROVAL"},409);
  const rawToken=b64(crypto.getRandomValues(new Uint8Array(32)).buffer);const tokenHash=await sha(rawToken);const sessionId=uuid();const created=now();const expires=new Date(Date.now()+SESSION_MAX_DAYS*86400000).toISOString();const requestId=uuid();
  await env.DB.batch([
  // Replace any still-active session for this device in the same atomic D1 batch.

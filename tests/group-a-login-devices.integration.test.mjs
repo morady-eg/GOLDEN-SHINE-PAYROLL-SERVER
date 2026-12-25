@@ -65,13 +65,13 @@ test("the first device signs in directly and every later device waits for Ops",a
  const devices=await db.prepare("SELECT status,approved_by FROM devices WHERE user_id=?").bind(employeeUser).all();
  assert.deepEqual(devices.results.map(x=>[x.status,x.approved_by]),[["approved",null]]);
  const second=await result(await login(post("/auth/login",{username:"employee1",password:"oldpass1",device_fingerprint:"second-device-fingerprint-0002"}),env));
- assert.equal(second.status,403);
+ assert.equal(second.status,409);
  assert.equal(second.body.error,"DEVICE_PENDING_APPROVAL");
 });
 
 test("an employee signs in with his mobile number",async()=>{
  const byMobile=await result(await login(post("/auth/login",{mobile,password:"oldpass1",device_fingerprint:"mobile-device-fingerprint-0003"}),env));
- assert.equal(byMobile.status,403,JSON.stringify(byMobile.body));
+ assert.equal(byMobile.status,409,JSON.stringify(byMobile.body));
  assert.equal(byMobile.body.error,"DEVICE_PENDING_APPROVAL");
  // The credentials were accepted (the only refusal is the new device), so the mobile login worked.
  const unknown=await result(await login(post("/auth/login",{mobile:"01099999999",password:"oldpass1",device_fingerprint:"unknown-device-fingerprint-0004"}),env));

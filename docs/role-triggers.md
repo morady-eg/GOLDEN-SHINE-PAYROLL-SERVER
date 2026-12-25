@@ -7,10 +7,10 @@
 بعد ما الهاندلر وافق. كل صف هنا إما اتحوّل لمفتاح (ميجريشن في العمود الأخير) أو لسه محتاج مراجعة.
 
 - ترجرات بتيجي في الملف ده: **62**
-- اتحوّلت لمفتاح أو بتقرا المفتاح: **5**
+- اتحوّلت لمفتاح أو بتقرا المفتاح: **6**
 - دور كحماية سلوكية (يفضل زي ما هو): **22**
 - تحقق سلامة بيانات (يفضل زي ما هو): **5**
-- دور كتحديد صلاحية (يتحوّل لمفتاح): **30**
+- دور كتحديد صلاحية (يتحوّل لمفتاح): **29**
 - مش مصنّف: **0**
 
 | الترجر | الميجريشن | الأدوار المذكورة | الحالة |
@@ -21,10 +21,10 @@
 | `trg_attendance_review_transition_guard` | 0054_attendance_review_immutability.sql | `general_supervisor`, `ops_manager` | دور كحماية سلوكية — يفضل |
 | `trg_bonus_award_insert_guard` | 0033_extra_shift_and_bonus_earnings.sql | `ops_manager` | دور كتحديد صلاحية — يتحول لمفتاح |
 | `trg_deduction_admin_origin_insert_guard` | 0047_admin_expense_creator_decision.sql | `ops_manager` | دور كتحديد صلاحية — يتحول لمفتاح |
-| `trg_deduction_decision_actor` | 0050_general_supervisor_self_approval_db_guards.sql | `general_supervisor`, `ops_manager` | دور كتحديد صلاحية — يتحول لمفتاح |
+| `trg_deduction_decision_actor` | 0082_deduction_final_expenses_direct_decision.sql | `general_supervisor`, `ops_manager` | بيقرا المفتاح |
 | `trg_deduction_initial_state_actor` | 0041_general_supervisor_assignments.sql | `employee`, `general_supervisor`, `ops_manager` | دور كحماية سلوكية — يفضل |
 | `trg_device_decision_guard` | 0060_device_decision_audit.sql | `ops_manager` | دور كتحديد صلاحية — يتحول لمفتاح |
-| `trg_employee_expense_approved_monthly_cap` | 0053_employee_monthly_approved_expense_cap.sql | `employee` | دور كحماية سلوكية — يفضل |
+| `trg_employee_expense_approved_monthly_cap` | 0082_deduction_final_expenses_direct_decision.sql | `employee` | دور كحماية سلوكية — يفضل |
 | `trg_employee_supervisor_valid_insert` | 0041_general_supervisor_assignments.sql | `general_supervisor` | دور كحماية سلوكية — يفضل |
 | `trg_employee_supervisor_valid_update` | 0041_general_supervisor_assignments.sql | `general_supervisor` | دور كحماية سلوكية — يفضل |
 | `trg_employee_user_link_insert` | 0042_payroll_cap_and_self_approval_guards.sql | `employee` | دور كحماية سلوكية — يفضل |

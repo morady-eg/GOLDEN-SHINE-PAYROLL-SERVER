@@ -21,7 +21,7 @@ async function perms(env:Env,actor:Session){return loadPermissions(env,actor);}
 
 // The final-approval rule, in one place: a key alone is not enough, the switch for that kind has to
 // be on as well, so ops can close the bypass again without editing anybody's permissions.
-export const FINAL_KINDS=["worktime","site_move","leave","attendance","extra_shifts"] as const;
+export const FINAL_KINDS=["worktime","site_move","leave","attendance","extra_shifts","expenses"] as const;
 export type FinalKind=typeof FINAL_KINDS[number];
 async function hasFinalKey(env:Env,actor:Session,kind:FinalKind){
  // Written out per kind, not built from the kind name: the key that guards a decision has to be
@@ -53,11 +53,13 @@ export async function saveFinalApprovalSetting(req:Request,env:Env,actor:Session
  const kind=d.kind,enabled=d.enabled,reason=typeof d.reason==="string"?d.reason.trim():"";
  if(!FINAL_KINDS.includes(String(kind) as FinalKind)||typeof enabled!=="boolean"||reason.length<5||reason.length>500)return json({error:"INVALID_REQUEST"},400);
  const at=now(),requestId=uuid();
+ // Upsert, not update: a kind that has no row yet must still open from this route, otherwise the
+ // key it belongs to promises a switch nobody can flip. The row is created closed and then set.
  const r=await env.DB.batch([
-  env.DB.prepare("UPDATE final_approval_settings SET enabled=?,updated_by_user_id=?,updated_at=? WHERE kind=?").bind(enabled?1:0,actor.userId,at,String(kind)),
-  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,reason,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"final_approval.updated","final_approval",String(kind),JSON.stringify({kind,enabled}),reason,requestId)
+  env.DB.prepare("INSERT INTO final_approval_settings(kind,enabled,updated_by_user_id,updated_at) VALUES(?,?,?,?) ON CONFLICT(kind) DO UPDATE SET enabled=excluded.enabled,updated_by_user_id=excluded.updated_by_user_id,updated_at=excluded.updated_at").bind(String(kind),enabled?1:0,actor.userId,at),
+  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,after_json,reason,request_id) VALUES(?,?,?,?,?,?,?,?,?)").bind(uuid(),actor.userId,actor.role,"final_approval.updated","final_approval",String(kind),JSON.stringify({kind,enabled}),reason,requestId)
  ]);
- if(!r[0].meta.changes)return json({error:"NOT_FOUND"},404);
+ if(!r[0].meta.changes&&!r[0].meta.changed_db&&r[0].meta.changes!==1)return json({error:"NOT_FOUND"},404);
  return json({ok:true,kind,enabled,request_id:requestId});
 }
 
