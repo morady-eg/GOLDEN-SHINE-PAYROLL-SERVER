@@ -20,7 +20,6 @@ type EmployeeRow = {
   job_title: string;
   site_id: string;
   site_name: string;
-  supervisor_employee_id: string | null;
   employment_status: string;
   hired_at: string | null;
   terminated_at: string | null;
@@ -68,7 +67,7 @@ export async function listEmployees(request: Request, env: Env, session: Session
 
   const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
   const sql = `SELECT e.id,e.employee_code,e.full_name,e.job_id,j.title AS job_title,
-      e.site_id,s.name AS site_name,e.supervisor_employee_id,
+      e.site_id,s.name AS site_name,
       e.employment_status,e.hired_at,e.terminated_at
     FROM employees e
     JOIN jobs j ON j.id=e.job_id

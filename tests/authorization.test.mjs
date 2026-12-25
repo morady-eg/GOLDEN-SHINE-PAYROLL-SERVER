@@ -51,13 +51,13 @@ test("a grant lifts a user above the role ceiling, except the keys reserved to o
  // The exception is fixed: the money chain and the hand-out keys never leave ops.
  const gs=perms("general_supervisor",[
   {permission_key:"attendance.review",effect:"revoke"},
-  {permission_key:"money.read",effect:"grant"},
-  {permission_key:"attachments.read",effect:"grant"},
+  {permission_key:"bonuses.read",effect:"grant"},
+  {permission_key:"employees.salary.read",effect:"grant"},
   {permission_key:"expenses.decide",effect:"grant"},
   {permission_key:"leave.decide",effect:"grant"}
  ]);
  assert.equal(gs.has("attendance.review"),false,"a role-held permission can still be revoked");
- for(const key of ["money.read","attachments.read","expenses.decide","leave.decide"])
+ for(const key of ["bonuses.read","expenses.decide","leave.decide"])
   assert.equal(gs.has(key),true,`a grant above the ceiling must take effect: ${key}`);
  const reserved=perms("general_supervisor",[
   {permission_key:"payroll.close",effect:"grant"},

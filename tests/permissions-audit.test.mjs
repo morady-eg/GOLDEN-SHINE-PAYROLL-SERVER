@@ -40,7 +40,7 @@ test("permission catalog exposes the role ceilings without allowing grants beyon
  assert.ok(!data.role_ceilings.employee.includes("permissions.manage"));
  assert.ok(data.role_ceilings.general_supervisor.includes("expenses.review"));
  assert.ok(data.role_ceilings.general_supervisor.includes("penalties.create"));
- assert.ok(!data.role_ceilings.general_supervisor.some(key=>["expenses.decide","expenses.admin","penalties.decide","penalties.manage","money.read","payroll.read","payroll.calculate","payroll.approve","payroll.close","attachments.read","audit.read"].includes(key)));
+ assert.ok(!data.role_ceilings.general_supervisor.some(key=>["expenses.decide","expenses.admin","penalties.decide","penalties.manage","employees.salary.read","employees.delete","payroll.read","payroll.calculate","payroll.approve","payroll.close","audit.read"].includes(key)));
 });
 
 test("permission overrides are idempotent, reasoned and role-ceiling constrained",async()=>{
