@@ -226,3 +226,18 @@ CORS). المشاكل المذكورة: مفيش إصدار للـ API، الج�
 - Tests: `tests/session-policy.test.mjs` (3), `tests/api-contract.test.mjs` (5),
   `tests/admin-routes-guarded.test.mjs` (2, which caught `GET /finance/audit` reading as open because
   the generator only understood `json(...)` guards, not `reply(...)` — both fixed).
+
+## Part two reviewed, and one error rule for the whole API
+
+`docs/review/02-identity.md`: login by mobile or username, the device fingerprint and the first-device
+rule, the session's checks, changing a password, self-service reset (mobile + national ID answers with
+a code on screen, two minutes, five a day), the device decisions, and the answer to "what does an
+employee who forgets his password do" — he can reset himself, but only if his national ID is on file,
+and there is no admin route to reset one.
+
+`docs/api-errors.md` is the one rule for error codes, generated from the code: 196 codes, each with a
+single HTTP status, grouped by 400/401/403/404/409/413/415/429/500/503/504. Three codes used to answer
+with two statuses; two of them were split by introducing `EMPLOYEE_NOT_ACTIVE` (409) and
+`INVALID_PUNCH_TIMES` (400) beside the shipped codes, and `SUPERVISOR_IDENTITY_REQUIRED` was corrected
+to 403. No shipped code was renamed. `tests/api-errors-table.test.mjs` fails when a code appears that
+is not in the table, or when one code returns two statuses.

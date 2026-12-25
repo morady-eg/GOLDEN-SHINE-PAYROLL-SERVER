@@ -7,6 +7,7 @@ Cloudflare Workers + D1 + TypeScript implementation of the Golden Shine payroll 
 ## Documentation
 
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — what each slice changed, why, its migration and its head commit.
+- [`docs/api-errors.md`](docs/api-errors.md) — the one rule for error codes: what each HTTP status means, every code in the server with its status, and the conflicts that were split.
 - [`docs/review/`](docs/review/) — مراجعة السيرفر مع محمد، جزء بجزء: اللي خلص، اللي ناقص، والمشاكل، بمراجع كود.
 - [`docs/migration-rules-diff.md`](docs/migration-rules-diff.md) — production's attendance rules, penalty catalogue, 57 permission keys and shifts against the code here, and what each difference costs.
 - [`docs/migration-rehearsal.md`](docs/migration-rehearsal.md) — how production data would move from the live Worker on D1 into this server: what is known, the read-only queries that size it, the rehearsal, and the checks that would fail loudly. Plan only; nothing has been run against production.

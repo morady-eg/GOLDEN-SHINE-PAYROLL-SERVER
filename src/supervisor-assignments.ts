@@ -48,7 +48,7 @@ export async function mutateGeneralSupervisorAssignment(req:Request,env:Env,acto
   const employeeRow=await env.DB.prepare("SELECT employment_status FROM employees WHERE id=?").bind(employee).first<{employment_status:string}>();
   if(employeeRow?.employment_status!=="suspended")return json({error:"EMPLOYEE_NOT_SUSPENDED"},409);
   const identity=await env.DB.prepare("SELECT employee_id FROM general_supervisor_identity WHERE supervisor_user_id=?").bind(supervisor).first<{employee_id:string}>();
-  if(!identity)return json({error:"SUPERVISOR_IDENTITY_REQUIRED"},409);
+  if(!identity)return json({error:"SUPERVISOR_IDENTITY_REQUIRED"},403);
   if(identity.employee_id===employee)return json({error:"SELF_ASSIGNMENT_FORBIDDEN"},403);
   if(current)return json({error:"ASSIGNMENT_ALREADY_RECORDED"},409);
   const id=uuid();

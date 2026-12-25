@@ -339,7 +339,7 @@ export async function editAttendance(req:Request,env:Env,actor:Session,attendanc
  const clockIn=d.clock_in_at===undefined?{ok:true,value:row.clock_in_at}:isoOrNull(d.clock_in_at);
  const clockOut=d.clock_out_at===undefined?{ok:true,value:row.clock_out_at}:isoOrNull(d.clock_out_at);
  if(!clockIn.ok||!clockOut.ok)return json({error:"INVALID_TIMESTAMP"},400);
- if(clockIn.value&&clockOut.value&&new Date(clockOut.value).getTime()<=new Date(clockIn.value).getTime())return json({error:"INVALID_PUNCH_ORDER"},400);
+ if(clockIn.value&&clockOut.value&&new Date(clockOut.value).getTime()<=new Date(clockIn.value).getTime())return json({error:"INVALID_PUNCH_TIMES"},400);
  if(status==="accepted"&&!clockIn.value)return json({error:"CLOCK_IN_REQUIRED"},409);
  if(status===row.status&&clockIn.value===row.clock_in_at&&clockOut.value===row.clock_out_at)return json({error:"NO_CHANGE"},400);
  const monthKey=row.work_date.slice(0,7);
