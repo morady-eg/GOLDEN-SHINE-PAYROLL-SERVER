@@ -9,7 +9,7 @@ Financial invariants:
 - Weekly rest is paid at most once.
 - Rejected attendance is unpaid.
 - Closed periods reject changes affecting that period.
-- Deductions include penalties, lateness, expenses and carryovers; total cannot exceed monthly base salary.
+- Deductions include same-month expenses, penalties and server-calculated lateness; their reserved total cannot exceed the monthly base salary. Uncollected deductions are informational only and never carry forward to another month.
 - Money is integer piastres; rounding is centralized.
 - Approved historical movements are corrected through reversal/adjustment events, not silent edits.
 
