@@ -1,4 +1,4 @@
-export interface Env { DB: D1Database }
+export interface Env { DB: D1Database; CORS_ALLOWED_ORIGINS?: string }
 type User = {id:string;username:string;password_hash:string;password_salt:string;role:string;employee_id:string|null;is_active:number;token_version:number;must_change_password:number};
 export type Session = {userId:string;role:string;employeeId:string|null;mustChangePassword:boolean;tokenVersion:number};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
@@ -19,6 +19,12 @@ export async function login(request:Request,env:Env):Promise<Response>{
  const username=typeof data.username==="string"?data.username.trim().toLowerCase():"";const password=typeof data.password==="string"?data.password:"";const fingerprint=typeof data.device_fingerprint==="string"?data.device_fingerprint:"";
  if(!/^[a-z0-9._@-]{3,100}$/.test(username)||password.length<1||password.length>256||fingerprint.length<16||fingerprint.length>512)return reply({error:"INVALID_CREDENTIALS"},401);
  const ip=clientIp(request);const rateKey=await sha(username+"|"+ip);const ipRateKey=await sha("ip|"+ip);const stamp=now();
+ try{
+  // Keep the rate-limit table bounded; the indexed cutoff preserves active windows.
+  await env.DB.prepare("DELETE FROM auth_rate_limits WHERE updated_at < datetime('now','-1 day')").run();
+ }catch(error){
+  console.warn(JSON.stringify({event:"auth.rate_limit_cleanup_failed",error:error instanceof Error?error.message:"unknown"}));
+ }
  const upsertRate=`INSERT INTO auth_rate_limits(rate_key,window_started_at,attempt_count,updated_at) VALUES(?,?,1,?)
  ON CONFLICT(rate_key) DO UPDATE SET
  attempt_count=CASE WHEN datetime(auth_rate_limits.window_started_at)<=datetime('now','-15 minutes') THEN 1 ELSE auth_rate_limits.attempt_count+1 END,
