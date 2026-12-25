@@ -96,6 +96,7 @@ before(async()=>{
  await db.prepare("INSERT INTO payroll_earnings VALUES(?,?,?,?,?,?,500)")
   .bind("bonus-final-0001",period,pe,employee,"bonus","bonus-source-1").run();
  await applyMigration("migrations/0043_payroll_deputy_approval.sql");
+ await applyMigration("migrations/0045_atomic_deduction_cap_reservations.sql");
  await applyMigration("migrations/0044_base_salary_deduction_cap.sql");
 });
 after(async()=>{await mf.dispose();});
@@ -234,22 +235,32 @@ test("D1 serializes concurrent monthly deduction reservations at the salary cap"
  const calcJson=JSON.stringify({employee_id:capEmployee,monthly_salary_piasters:10000,base_pay_piasters:10000,attendance:[]});
  const calcHash=await sha(calcJson);
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(capCalc,capPeriod,capPe,capEmployee,calcHash,calcJson).run();
- await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?,0,NULL)").bind(capLate,capPeriod,capPe,capEmployee,capCalc,calcHash).run();
+ await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?,2000,NULL)").bind(capLate,capPeriod,capPe,capEmployee,capCalc,calcHash).run();
  const insert=(suffix,amount)=>db.prepare(`INSERT INTO deduction_ledger(
   id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,
   amount_piasters,status,created_by_user_id
  ) VALUES(?,?,?,?,?,?,?,?,'pending_ops',?)`).bind(
   "cap-concurrent-"+suffix,capPeriod,capPe,capEmployee,"expense","expense","cap-source-"+suffix,amount,ops.userId
  ).run();
- const outcomes=await Promise.allSettled([insert("a",6000),insert("b",6000)]);
+ const outcomes=await Promise.allSettled([insert("a",5000),insert("b",5000)]);
  assert.equal(outcomes.filter(x=>x.status==="fulfilled").length,1,JSON.stringify(outcomes));
  assert.equal(outcomes.filter(x=>x.status==="rejected").length,1,JSON.stringify(outcomes));
  const rejected=outcomes.find(x=>x.status==="rejected");
  assert.match(String(rejected.reason?.message||rejected.reason),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
  const afterRace=await db.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(amount_piasters),0) AS total FROM deduction_ledger WHERE payroll_period_employee_id=? AND status IN ('pending_supervisor','pending_ops','approved','applied')").bind(capPe).first();
- assert.deepEqual([afterRace.n,afterRace.total],[1,6000]);
- await insert("boundary",4000);
- const atCap=await db.prepare("SELECT COALESCE(SUM(amount_piasters),0) AS total FROM deduction_ledger WHERE payroll_period_employee_id=? AND status IN ('pending_supervisor','pending_ops','approved','applied')").bind(capPe).first();
- assert.equal(atCap.total,10000);
+ assert.deepEqual([afterRace.n,afterRace.total],[1,5000]);
+ const afterRaceCap=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
+ assert.equal(afterRaceCap.reserved_amount_piasters,7000);
+ await insert("boundary",3000);
+ const atCap=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
+ assert.equal(atCap.reserved_amount_piasters,10000);
  await assert.rejects(()=>insert("over",1),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
+ await db.prepare(`UPDATE deduction_ledger SET status='cancelled',last_actor_user_id=?,last_request_id='cap-cancel-request-0001',
+  decision_reason='Cancel boundary test',updated_at=CURRENT_TIMESTAMP WHERE id='cap-concurrent-boundary'`).bind(ops.userId).run();
+ const afterCancel=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
+ assert.equal(afterCancel.reserved_amount_piasters,7000);
+ await insert("replenish",3000);
+ const afterReplenish=await db.prepare("SELECT reserved_amount_piasters FROM payroll_deduction_cap_usage WHERE payroll_period_employee_id=?").bind(capPe).first();
+ assert.equal(afterReplenish.reserved_amount_piasters,10000);
+ await assert.rejects(()=>insert("over-after-replenish",1),/DEDUCTION_CAP_OR_PERIOD_CLOSED/);
 });
