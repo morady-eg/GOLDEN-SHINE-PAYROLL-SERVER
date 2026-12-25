@@ -114,5 +114,65 @@ BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
 
 CREATE TRIGGER trg_payroll_approval_day_calc_insert
 BEFORE INSERT ON payroll_day_calculations
-WHEN EXISTS(SELECT 1 FROM payroll_approvals_dummy WHERE 0)
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+CREATE TRIGGER trg_payroll_approval_day_calc_update
+BEFORE UPDATE ON payroll_day_calculations
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=OLD.payroll_period_id OR a.payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+CREATE TRIGGER trg_payroll_approval_day_calc_delete
+BEFORE DELETE ON payroll_day_calculations
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=OLD.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+
+CREATE TRIGGER trg_payroll_approval_earning_insert
+BEFORE INSERT ON payroll_earnings
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+CREATE TRIGGER trg_payroll_approval_earning_update
+BEFORE UPDATE ON payroll_earnings
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=OLD.payroll_period_id OR a.payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+CREATE TRIGGER trg_payroll_approval_earning_delete
+BEFORE DELETE ON payroll_earnings
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=OLD.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+
+CREATE TRIGGER trg_payroll_approval_lateness_insert
+BEFORE INSERT ON payroll_lateness_reservations
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+CREATE TRIGGER trg_payroll_approval_lateness_update
+BEFORE UPDATE ON payroll_lateness_reservations
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=OLD.payroll_period_id OR a.payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+CREATE TRIGGER trg_payroll_approval_lateness_delete
+BEFORE DELETE ON payroll_lateness_reservations
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=OLD.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+
+CREATE TRIGGER trg_payroll_approval_deduction_insert
+BEFORE INSERT ON deduction_ledger
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+CREATE TRIGGER trg_payroll_approval_deduction_update
+BEFORE UPDATE ON deduction_ledger
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=OLD.payroll_period_id OR a.payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+CREATE TRIGGER trg_payroll_approval_deduction_delete
+BEFORE DELETE ON deduction_ledger
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=OLD.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+
+CREATE TRIGGER trg_payroll_approval_roster_manifest_insert
+BEFORE INSERT ON payroll_period_roster_manifests
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+CREATE TRIGGER trg_payroll_approval_roster_manifest_update
+BEFORE UPDATE ON payroll_period_roster_manifests
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=OLD.payroll_period_id OR a.payroll_period_id=NEW.payroll_period_id)
+BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
+CREATE TRIGGER trg_payroll_approval_roster_manifest_delete
+BEFORE DELETE ON payroll_period_roster_manifests
+WHEN EXISTS(SELECT 1 FROM payroll_period_approvals a WHERE a.payroll_period_id=OLD.payroll_period_id)
 BEGIN SELECT RAISE(ABORT,'PAYROLL_APPROVAL_FREEZES_PERIOD'); END;
