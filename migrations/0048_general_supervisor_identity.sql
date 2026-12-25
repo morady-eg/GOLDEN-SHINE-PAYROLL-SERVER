@@ -13,8 +13,7 @@ BEFORE INSERT ON general_supervisor_identity
 WHEN NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.supervisor_user_id AND u.role='general_supervisor' AND u.is_active=1)
  OR NOT EXISTS(SELECT 1 FROM employees e WHERE e.id=NEW.employee_id AND e.employment_status='active')
  OR NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.assigned_by_user_id AND u.role='ops_manager' AND u.is_active=1)
- OR EXISTS(SELECT 1 FROM general_supervisor_assignments a WHERE a.supervisor_user_id=NEW.supervisor_user_id AND a.is_active=1)
- OR EXISTS(SELECT 1 FROM general_supervisor_assignments a WHERE a.employee_id=NEW.employee_id AND a.is_active=1)
+ OR EXISTS(SELECT 1 FROM general_supervisor_assignments a WHERE a.supervisor_user_id=NEW.supervisor_user_id AND a.employee_id=NEW.employee_id AND a.is_active=1)
 BEGIN SELECT RAISE(ABORT,'INVALID_GENERAL_SUPERVISOR_IDENTITY'); END;
 
 CREATE TRIGGER trg_gs_identity_update_guard
