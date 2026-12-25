@@ -54,7 +54,7 @@ export async function createSalaryHistory(req:Request,env:Env,actor:Session):Pro
    env.DB.prepare("INSERT INTO employee_salary_history(id,employee_id,effective_from,monthly_salary_piasters,created_by_user_id,request_id) VALUES(?,?,?,?,?,?)").bind(id,employeeId,effectiveFrom,amount,actor.userId,requestId),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
-  if(result.some(x=>x.meta.changes!==1))return json({error:"SALARY_HISTORY_CREATE_CONFLICT"},409);
+  if(result.some(x=>x.meta.changes<1))return json({error:"SALARY_HISTORY_CREATE_CONFLICT"},409);
   return json(response,201);
  }catch{
   const duplicate=await replay(env,actor,key,requestHash);if(duplicate)return duplicate;
