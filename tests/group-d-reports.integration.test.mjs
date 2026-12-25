@@ -3,6 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Miniflare } from "miniflare";
 import { attendanceReport, payrollMonthReport, employeeReport } from "../src/reports.ts";
+import { attendanceReportPdf } from "../src/report-pdf.ts";
 
 // Group D item 1, 3 and 4 (the JSON reports). Nothing here recalculates money.
 
@@ -57,6 +58,21 @@ test("the attendance report groups by day and by employee",async()=>{
  const employeeTried=await result(await attendanceReport(new URL("https://local.test/reports/attendance?from=2026-12-01&to=2026-12-03"),env,employee));
  assert.equal(employeeTried.status,403);
  const badRange=await result(await attendanceReport(new URL("https://local.test/reports/attendance?from=2026-12-03&to=2026-12-01"),env,ops));
+ assert.equal(badRange.status,400);
+});
+
+test("the attendance report also comes back as a PDF built from the same rows",async()=>{
+ const response=await attendanceReportPdf(new URL("https://local.test/reports/attendance.pdf?from=2026-12-01&to=2026-12-03"),env,ops);
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get("content-type"),"application/pdf");
+ assert.match(response.headers.get("content-disposition")||"",/attendance-2026-12-01-2026-12-03\.pdf/);
+ const bytes=new Uint8Array(await response.arrayBuffer());
+ assert.equal(new TextDecoder("latin1").decode(bytes.subarray(0,5)),"%PDF-");
+ assert.ok(bytes.length>1000,"the PDF has content");
+ const employeeTried=await attendanceReportPdf(new URL("https://local.test/reports/attendance.pdf?from=2026-12-01&to=2026-12-03"),env,employee);
+ assert.equal(employeeTried.status,403);
+ assert.equal(employeeTried.headers.get("content-type"),"application/json; charset=utf-8");
+ const badRange=await attendanceReportPdf(new URL("https://local.test/reports/attendance.pdf?from=2026-12-03&to=2026-12-01"),env,ops);
  assert.equal(badRange.status,400);
 });
 

@@ -4,6 +4,7 @@ import { loadPermissions } from "./authorization.ts";
 import { listNotifications, markNotificationRead, markAllNotificationsRead } from "./notifications.ts";
 import { getDashboard } from "./dashboard.ts";
 import { attendanceReport, payrollMonthReport, employeeReport } from "./reports.ts";
+import { attendanceReportPdf } from "./report-pdf.ts";
 import { getAppVersion, reportAppUpdate, createAppRelease, listAppReleases, updateAppRelease } from "./app-releases.ts";
 import { listPermissionCatalog, listUserPermissions, setUserPermissionOverride } from "./permissions";
 import { listAuditEvents } from "./audit";
@@ -50,6 +51,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="PATCH"&&/^\/app\/releases\/[0-9a-f-]{36}$/i.test(url.pathname))return await updateAppRelease(request,env,session,url.pathname.split("/")[3]);
   if(request.method==="GET"&&/^\/employees\/[0-9a-f-]{36}\/salary-history$/i.test(url.pathname))return await getEmployeeSalaryHistory(url.pathname.split("/")[2],env,session);
   if(request.method==="GET"&&/^\/employees\/[0-9a-f-]{36}$/i.test(url.pathname))return await getEmployee(url.pathname.split("/")[2],env,session);
+  if(request.method==="GET"&&url.pathname==="/reports/attendance.pdf")return await attendanceReportPdf(url,env,session);
   if(request.method==="GET"&&url.pathname==="/reports/attendance")return await attendanceReport(url,env,session);
   if(request.method==="GET"&&/^\/reports\/payroll\/\d{4}-(0[1-9]|1[0-2])$/.test(url.pathname))return await payrollMonthReport(url.pathname.split("/")[3],env,session);
   if(request.method==="GET"&&/^\/reports\/employee\/[0-9a-f-]{36}$/i.test(url.pathname))return await employeeReport(url.pathname.split("/")[3],env,session);
