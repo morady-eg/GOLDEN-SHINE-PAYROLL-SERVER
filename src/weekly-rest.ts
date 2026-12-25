@@ -23,6 +23,9 @@ export async function requestWeeklyRest(req:Request,env:Env,actor:Session){
   employeeId=actor.employeeId;
  }else if(actor.role==="general_supervisor"){
   if(!idOk(target))return json({error:"INVALID_EMPLOYEE"},400);
+  const identity=await env.DB.prepare("SELECT employee_id FROM general_supervisor_identity WHERE supervisor_user_id=?").bind(actor.userId).first<{employee_id:string}>();
+  if(!identity)return json({error:"SUPERVISOR_IDENTITY_REQUIRED"},403);
+  if(identity.employee_id===target)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
   const direct=await env.DB.prepare("SELECT 1 FROM general_supervisor_assignments WHERE supervisor_user_id=? AND employee_id=? AND is_active=1").bind(actor.userId,target).first();
   if(!direct)return json({error:"FORBIDDEN"},403);
   employeeId=target;
