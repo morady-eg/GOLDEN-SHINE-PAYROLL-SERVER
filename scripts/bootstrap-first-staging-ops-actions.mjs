@@ -98,8 +98,17 @@ async function main() {
       sql(JSON.stringify({username,role:"ops_manager",must_change_password:true})) + ",'One-time bootstrap on isolated Staging'," + sql(requestId) + "," + sql(at) +
       " WHERE changes()=1";
     const results = await d1Batch([insert, audit]);
-    if (Number(results[0]?.meta?.changes) !== 1 || Number(results[1]?.meta?.changes) !== 1) {
-      throw new Error("Atomic create/audit batch did not confirm exactly one row each. Inspect Staging; do not rerun blindly.");
+    // D1 counts trigger-inserted rows in meta.changes, so a bare "== 1" check can be
+    // wrong in either direction. Require at least one change from each statement and
+    // then read the stored rows back, which is what actually has to be true.
+    if (Number(results[0]?.meta?.changes) < 1 || Number(results[1]?.meta?.changes) < 1) {
+      throw new Error("Atomic create/audit batch did not report the user and its audit row. Inspect Staging; do not rerun blindly.");
+    }
+    const verifyOut = run(["d1","execute",DB_NAME,"--remote","--json","--command",
+      "SELECT u.id user_id,u.username,u.role,u.must_change_password FROM users u WHERE u.id=" + sql(userId) + " AND u.role='ops_manager' AND u.is_active=1 AND u.must_change_password=1 AND EXISTS(SELECT 1 FROM audit_events a WHERE a.target_id=" + sql(userId) + " AND a.action='bootstrap.first_ops_created')"], true);
+    const verified = walk(verifyOut, x => Object.hasOwn(x,"user_id") && Object.hasOwn(x,"username"));
+    if (!verified || verified.username !== username || Number(verified.must_change_password) !== 1) {
+      throw new Error("The bootstrap user did not persist as expected. Inspect Staging; do not rerun blindly.");
     }
     console.log("STAGING: first Ops account and audit event created atomically. Initial password change is required.");
     console.log("Username: " + username + " | User ID: " + userId);
@@ -127,8 +136,16 @@ async function main() {
     ",'Bootstrap approval: the first Ops account approved its own first device on isolated Staging'," + sql(requestId) + "," + sql(at) +
     " WHERE changes()=1";
   const results = await d1Batch([update, audit]);
-  if (Number(results[0]?.meta?.changes) !== 1 || Number(results[1]?.meta?.changes) !== 1) {
-    throw new Error("Atomic device/audit batch did not confirm exactly one row each. Inspect Staging; do not rerun blindly.");
+  // The device UPDATE fires 0060's decision audit trigger, and D1 counts trigger rows
+  // in meta.changes, so this checks "at least one" and then verifies the stored state.
+  if (Number(results[0]?.meta?.changes) < 1 || Number(results[1]?.meta?.changes) < 1) {
+    throw new Error("Atomic device/audit batch did not report the device update and its audit row. Inspect Staging; do not rerun blindly.");
+  }
+  const verifyOut = run(["d1","execute",DB_NAME,"--remote","--json","--command",
+    "SELECT d.status,u.id user_id FROM devices d JOIN users u ON u.id=d.user_id WHERE d.id=" + sql(d.device_id) + " AND d.status='approved' AND d.approved_by=u.id AND EXISTS(SELECT 1 FROM audit_events a WHERE a.target_id=" + sql(d.device_id) + " AND a.action='bootstrap.first_ops_device_approved')"], true);
+  const verified = walk(verifyOut, x => Object.hasOwn(x,"status") && Object.hasOwn(x,"user_id"));
+  if (!verified || verified.status !== "approved" || verified.user_id !== d.user_id) {
+    throw new Error("The device approval did not persist as expected. Inspect Staging; do not rerun blindly.");
   }
   console.log("STAGING: exactly one pending device approved and audited atomically for " + username + " (approved_by = the bootstrapped Ops account itself).");
 }
