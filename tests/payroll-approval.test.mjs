@@ -17,7 +17,7 @@ const finalPay=JSON.stringify({
   lateness_reservation_id:"late-1",lateness_source_hash:calculationHash,earnings:[],deductions:[]}
 });
 const finalPayHash=hash(finalPay);
-function makeEnv({ready=true}={}){
+function makeEnv({ready=true,approvalChanges=1}={}){
  const calls=[];
  const DB={
   prepare(sql){return {sql,params:[],bind(...params){this.params=params;return this;},
@@ -50,7 +50,7 @@ function makeEnv({ready=true}={}){
     return {results:[]};
    }
   };},
-  async batch(statements){calls.push(statements);return statements.map(()=>({meta:{changes:1}}));}
+  async batch(statements){calls.push(statements);return statements.map((_,i)=>({meta:{changes:i===1?approvalChanges:1}}));}
  };
  return {env:{DB},calls};
 }
@@ -72,6 +72,15 @@ test("deputy approves only a fully reconciled immutable final-pay roster",async(
  assert.equal(calls.length,1);
  assert.equal(calls[0].length,3);
  assert.match(calls[0][1].sql,/INSERT INTO payroll_period_approvals/);
+ assert.match(calls[0][2].sql,/EXISTS\\(SELECT 1 FROM payroll_period_approvals WHERE id=\\? AND payroll_period_id=\\?\\)/);
+});
+
+test("idempotency cannot report approval success when the D1 approval insert changes no row",async()=>{
+ const {env,calls}=makeEnv({approvalChanges:0});
+ const response=await approvePayrollPeriod(request(),env,actor);
+ assert.equal(response.status,409);
+ assert.equal((await response.json()).error,"PAYROLL_APPROVAL_COMMIT_CONFLICT");
+ assert.match(calls[0][2].sql,/THEN 'completed' ELSE 'failed'/);
 });
 
 test("approval is blocked while final-pay coverage is incomplete",async()=>{
