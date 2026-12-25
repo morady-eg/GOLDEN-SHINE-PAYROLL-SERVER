@@ -54,7 +54,7 @@ export async function closePayrollPeriod(req:Request,env:Env,actor:Session):Prom
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'")
     .bind(JSON.stringify(response),closedAt,actor.userId,key,requestHash)
   ]);
-  if(results.some(x=>x.meta.changes!==1)){
+  if(results.some(x=>x.meta.changes<1)){
    const raced=await replay(env,actor,key,requestHash);
    if(raced)return raced;
    return json({error:"PAYROLL_PERIOD_CLOSE_CONFLICT"},409);
