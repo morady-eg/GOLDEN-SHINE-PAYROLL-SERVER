@@ -59,3 +59,14 @@ takes over; restoring puts the row back with its own effective date. Both are re
 the row takes effect in has been calculated or closed. Migration `0069` adds the two cancellation
 columns and narrows the 0024/0062 row freeze to allow this one update, with the money guard in the
 database.
+
+## Push notifications (migration `0070`)
+
+`POST /push/register` and `POST /push/unregister` store one FCM token per device and replace it when
+it rotates. `src/push.ts` sends through FCM HTTP v1 with the service account bound as the `FCM_SA`
+Worker secret (project id read from it, never hardcoded), removes a token FCM rejects, and never
+throws into the caller: `queuePush` hands the work to `waitUntil` and logs any failure.
+`notifications.notify()` writes the feed row first and queues the push behind it, so the table stays
+the record and the push stays a channel. The device decision is the first caller: the owner is told
+on the phone bar when his device is approved, blocked or unblocked, and a failing push does not fail
+the decision.

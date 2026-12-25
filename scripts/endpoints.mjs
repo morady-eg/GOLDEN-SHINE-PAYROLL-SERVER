@@ -38,7 +38,10 @@ const who = (guard) => {
   for (const role of guard.matchAll(/actor\.role(?:!==|===)"(\w+)"/g)) parts.push(`role \`${role[1]}\``);
   for (const permission of guard.matchAll(/"([a-z_.]+)"\)\)/g)) parts.push(`\`${permission[1]}\``);
   for (const permission of guard.matchAll(/has\(env,actor,"([a-z_.]+)"\)/g)) parts.push(`\`${permission[1]}\``);
-  return [...new Set(parts)].join(" + ") || guard.slice(0, 120);
+  const named = [...new Set(parts)].join(" + ");
+  if (named) return named;
+  // A guard that is really an input check, not a permission check, means any session may call it.
+  return guard.length > 80 || guard.includes("INVALID_") ? "any signed-in session" : guard.slice(0, 120);
 };
 
 const lines = [

@@ -1,4 +1,5 @@
 import { loadPermissions } from "./authorization.ts";
+import { notify } from "./notifications.ts";
 
 export interface Env { DB: D1Database; CORS_ALLOWED_ORIGINS?: string }
 type User = {id:string;username:string;password_hash:string;password_salt:string;role:string;employee_id:string|null;is_active:number;token_version:number;must_change_password:number};
@@ -121,7 +122,7 @@ export async function listDevices(env:Env,actor:Session):Promise<Response>{
  const rows=await env.DB.prepare("SELECT d.id,d.user_id,u.username,d.status,d.created_at,d.approved_at,d.blocked_at FROM devices d JOIN users u ON u.id=d.user_id ORDER BY CASE d.status WHEN 'pending' THEN 0 WHEN 'blocked' THEN 1 ELSE 2 END,d.created_at DESC LIMIT 200").all();
  return reply({devices:rows.results||[]});
 }
-export async function decideDevice(request:Request,env:Env,actor:Session):Promise<Response>{
+export async function decideDevice(request:Request,env:Env,actor:Session,background?:{waitUntil(promise:Promise<unknown>):void}|null):Promise<Response>{
  if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("devices.manage"))return reply({error:"FORBIDDEN"},403);
  let data:Record<string,unknown>;try{data=await body(request)}catch{return reply({error:"INVALID_REQUEST"},400)}
  const deviceId=typeof data.device_id==="string"?data.device_id:"";const decision=data.decision;
@@ -140,6 +141,14 @@ export async function decideDevice(request:Request,env:Env,actor:Session):Promis
  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(auditId,actor.userId,actor.role,"device."+decision,"device",deviceId,JSON.stringify({status:device.status}),JSON.stringify({status}),requestId),
  env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM devices WHERE id=? AND status=? AND "+proofColumn+"=? AND "+(decision==="block"?"blocked_by":"approved_by")+"=?)").bind(at,deviceId,deviceId,status,at,actor.userId)]);
  if(!results[0].meta.changes)return reply({error:"CONCURRENT_UPDATE"},409);
+ // The owner hears about the decision on the phone bar; a failed push never fails the decision.
+ await notify(env,background,{
+  userId:device.user_id,
+  kind:"device."+decision,
+  title:decision==="approve"?"تم اعتماد الجهاز":decision==="block"?"تم حظر الجهاز":"تم رفع الحظر عن الجهاز",
+  body:"",
+  payload:{device_id:deviceId,status},
+ });
  return reply({ok:true,device_id:deviceId,status});
 }
 
