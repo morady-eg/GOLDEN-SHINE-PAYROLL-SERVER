@@ -30,14 +30,16 @@
 - [ ] Password change requires current password, rotates token_version, revokes all sessions and audits atomically.
 - [ ] Device fingerprint spoofing is not considered prevented until platform attestation is integrated.
 
-- [ ] Ops Manager receives every permission in the current server catalog.
-- [ ] General supervisor receives no financial or attachment permissions.
-- [ ] User permission overrides cannot elevate outside the role ceiling.
+- [x] Ops Manager receives every permission in the current server catalog (role-ceiling unit test).
+- [x] General supervisor receives no financial or attachment permissions (role-ceiling unit test).
+- [x] User permission overrides cannot elevate outside the role ceiling; overrides are revocation-only, require an Ops actor and reason, and cannot edit the actor's own account (API + D1 trigger tests).
 - [ ] User creation requires valid role, unique username, unique employee link and strong initial password.
 - [ ] Newly created accounts are forced to change password.
 - [ ] User role/status changes rotate token_version and revoke all sessions.
 - [ ] An operator cannot change their own role or deactivate their own account.
 - [ ] User create/update audit entries exist only after successful state changes.
+- [x] Permission catalog, per-user effective permission listing, and Ops-only revocation API are wired to Worker routes; D1 writes create append-only before/after audit events.
+- [x] GM/deputy audit reads mask actor user IDs and names; Ops audit reads retain actor identity (audit API tests).
 - [ ] Every future business endpoint enforces permission AND row/site scope; returning a permission list alone is not authorization.
 
 - [ ] An account cannot be linked to a non-existent employee; the database rejects the link.
