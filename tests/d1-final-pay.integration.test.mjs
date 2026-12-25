@@ -70,10 +70,10 @@ before(async()=>{
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,NULL)").bind(ops.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'deputy_accounts',1,NULL)").bind(deputy.userId).run();
  await db.prepare("INSERT INTO users VALUES(?,'general_supervisor',1,NULL)").bind(gs.userId).run();
+ await db.prepare("INSERT INTO employees(id) VALUES(?)").bind(employee).run();
+ await db.prepare("INSERT INTO employees(id) VALUES(?)").bind(employee2).run();
  await db.prepare("INSERT INTO users VALUES(?,'employee',1,?)").bind(employeeSession.userId,employeeSession.employeeId).run();
  await db.prepare("INSERT INTO users VALUES(?,'ops_manager',1,?)").bind(selfOps.userId,selfOps.employeeId).run();
- await db.prepare("INSERT INTO employees VALUES(?)").bind(employee).run();
- await db.prepare("INSERT INTO employees VALUES(?)").bind(employee2).run();
  await db.prepare("INSERT INTO payroll_periods(id,month_key,status) VALUES(?,'2026-12','open')").bind(period).run();
  await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(pe,period,employee).run();
  await db.prepare("INSERT INTO payroll_period_employees VALUES(?,?,?,10000)").bind(pe2,period,employee2).run();
