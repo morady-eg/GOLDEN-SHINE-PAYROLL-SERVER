@@ -368,7 +368,7 @@ VALUES('linked-self-exp','pe3','emp',100,'Linked self-approval test','ops','link
 INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id)
 VALUES('linked-self-deduction','p3','pe3','emp','expense','expense','linked-self-exp',100,'pending_ops','ops','linked-self-exp-0001');
 INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status)
-VALUES('linked-self-rest','emp','2099-01-06','2099-01-05','employee_user','employee','pending_ops');
+VALUES('linked-self-rest','emp','2098-01-06','2098-01-05','employee_user','employee','pending_ops');
 UPDATE users SET role='gm',employee_id=NULL WHERE id='employee_user';
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
 VALUES('ops-linked-employee','ops-linked-employee','x','x','ops_manager','emp',1);
