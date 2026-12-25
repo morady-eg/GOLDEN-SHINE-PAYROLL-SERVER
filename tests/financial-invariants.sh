@@ -361,27 +361,32 @@ SET status='approved',last_actor_user_id='ops',last_request_id='self-approve-000
 WHERE id='self-approval';
 "
 
-# An Ops account linked to the target employee cannot approve a request created by a different account.
+# A separate Ops account linked to the same employee is still the employee for self-approval purposes.
 sql "
-INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
-VALUES('ops-linked-employee','ops-linked-employee','x','x','ops_manager','emp',1);
 INSERT INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id)
 VALUES('linked-self-exp','pe3','emp',100,'Linked self-approval test','employee_user','linked-self-exp-0001');
 INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id)
 VALUES('linked-self-deduction','p3','pe3','emp','expense','expense','linked-self-exp',100,'pending_supervisor','employee_user','linked-self-create-0001');
 UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='linked-self-handoff-0001',updated_at=CURRENT_TIMESTAMP
 WHERE id='linked-self-deduction';
+INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status)
+VALUES('linked-self-rest','emp','2099-01-06','2099-01-05','employee_user','employee','pending_ops');
+UPDATE users SET role='gm',employee_id=NULL WHERE id='employee_user';
+INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
+VALUES('ops-linked-employee','ops-linked-employee','x','x','ops_manager','emp',1);
 "
 expect_fail "DEDUCTION_DECISION_ACTOR_OR_REASON_INVALID" "
 UPDATE deduction_ledger SET status='approved',last_actor_user_id='ops-linked-employee',last_request_id='linked-self-approve-0001',updated_at=CURRENT_TIMESTAMP
 WHERE id='linked-self-deduction';
 "
 expect_fail "WEEKLY_REST_OPS_DECISION_REQUIRED" "
-INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status)
-VALUES('linked-self-rest','emp','2099-01-06','2099-01-05','employee_user','employee','pending_ops');
 UPDATE weekly_rest_requests
 SET status='approved',decided_by_user_id='ops-linked-employee',decided_at=CURRENT_TIMESTAMP
 WHERE id='linked-self-rest';
+"
+sql "
+UPDATE users SET employee_id=NULL WHERE id='ops-linked-employee';
+UPDATE users SET role='employee',employee_id='emp' WHERE id='employee_user';
 "
 expect_fail "EMPLOYEE_USER_ACTIVE_LINK_REQUIRED" "
 INSERT INTO users(id,username,password_hash,password_salt,role,employee_id,is_active)
