@@ -70,3 +70,14 @@ throws into the caller: `queuePush` hands the work to `waitUntil` and logs any f
 the record and the push stays a channel. The device decision is the first caller: the owner is told
 on the phone bar when his device is approved, blocked or unblocked, and a failing push does not fail
 the decision.
+
+## The employee's own money (no migration)
+
+`GET /me/payslip/{month}` and `GET /me/money` in `src/me.ts`. The payslip reads the month's stored
+base salary, the day calculation, the earnings and deduction rows and, when it exists, the final-pay
+snapshot, and returns finished money objects (`piasters`, `amount`, `currency: "EGP"`,
+`unit: "piaster"`). A month that is not calculated says so instead of estimating; a month that is
+calculated but not approved carries `approved: false` and `net_pay: null` so the app can label it.
+The running summary reports what has been earned to date, what is pending, what is deducted and what
+is withheld, all from the same tables. Only the caller's own employee row is ever read: another
+employee's id answers `403`.
