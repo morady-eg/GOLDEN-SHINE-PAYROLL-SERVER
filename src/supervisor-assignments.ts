@@ -59,7 +59,7 @@ export async function mutateGeneralSupervisorAssignment(req:Request,env:Env,acto
      .bind(uuid(),actor.userId,actor.role,"general_supervisor.assignment.preserved_for_reactivation","general_supervisor_assignment",id,JSON.stringify({supervisor_user_id:supervisor,employee_id:employee,is_active:false}),requestId)
    ]);
    if(!result[0].meta.changes)return json({error:"ASSIGNMENT_PRESERVE_FAILED"},409);
-   return json({ok:true,assignment_id:id,is_active:false,restoration_state:"pending_reactivation",request_id},201);
+   return json({ok:true,assignment_id:id,is_active:false,restoration_state:"pending_reactivation",request_id:requestId},201);
   }catch{return json({error:"ASSIGNMENT_PRESERVE_CONFLICT"},409)}
  }
  if(action==="assign"){
@@ -72,7 +72,7 @@ export async function mutateGeneralSupervisorAssignment(req:Request,env:Env,acto
       .bind(uuid(),actor.userId,actor.role,"general_supervisor.assignment.restored","general_supervisor_assignment",current.id,JSON.stringify({is_active:false}),JSON.stringify({is_active:true}),requestId)
     ]);
     if(!result[0].meta.changes)return json({error:"ASSIGNMENT_RESTORE_FAILED"},409);
-    return json({ok:true,assignment_id:current.id,is_active:true,restored:true,request_id},200);
+    return json({ok:true,assignment_id:current.id,is_active:true,restored:true,request_id:requestId},200);
    }catch{return json({error:"EMPLOYEE_MUST_BE_ACTIVE_TO_RESTORE"},409)}
   }
   const id=uuid();
