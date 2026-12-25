@@ -2,7 +2,7 @@ import { loadPermissions } from "./authorization.ts";
 import type { Env, Session } from "./identity.ts";
 
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
-const idOk=(v:unknown):v is string=>typeof v==="string"&&(/^[0-9a-f]{32}$/i.test(v)||/^[0-9a-f-]{36}$/i.test(v));
+const idOk=(v:unknown):v is string=>typeof v==="string"&&(/^[0-9a-f]{32}$/i.test(v)||/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v));
 const filterOk=(v:string,max=128)=>v.length<=max&&/^[A-Za-z0-9._:@/-]*$/.test(v);
 const dateOk=(v:string)=>v===""||(Number.isFinite(Date.parse(v))&&/^\d{4}-\d{2}-\d{2}(?:[ T].*)?$/.test(v));
 function parseJson(value:string|null){if(!value)return null;try{return JSON.parse(value);}catch{return null;}}
