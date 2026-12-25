@@ -73,7 +73,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_permission_override_insert_guard", "trg_permission_override_update_guard",
       "trg_permission_override_no_delete", "trg_permission_override_insert_audit",
       "trg_permission_override_update_audit",
-      "trg_payroll_lateness_cap_usage_insert", "trg_deduction_cap_release",
+      "trg_payroll_period_employee_cap_usage_insert", "trg_payroll_lateness_cap_usage_insert", "trg_deduction_cap_release",
       "trg_deduction_cap_usage_identity_immutable", "trg_deduction_cap_usage_no_delete"
     ];
     const capUsageTable = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='payroll_deduction_cap_usage'").first();
