@@ -366,7 +366,7 @@ sql "
 INSERT INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id)
 VALUES('linked-self-exp','pe3','emp',100,'Linked self-approval test','employee_user','linked-self-exp-0001');
 INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id)
-VALUES('linked-self-deduction','p3','pe3','emp','expense','expense','linked-self-exp',100,'pending_supervisor','employee_user','linked-self-create-0001');
+VALUES('linked-self-deduction','p3','pe3','emp','expense','expense','linked-self-exp',100,'pending_supervisor','employee_user','linked-self-exp-0001');
 UPDATE deduction_ledger SET status='pending_ops',last_actor_user_id='sup_user',last_request_id='linked-self-handoff-0001',updated_at=CURRENT_TIMESTAMP
 WHERE id='linked-self-deduction';
 INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status)
