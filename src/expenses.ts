@@ -41,7 +41,7 @@ export async function createExpense(req:Request,env:Env,actor:Session):Promise<R
   const result=await env.DB.batch([
    env.DB.prepare("INSERT INTO idempotency_keys(id,actor_user_id,idempotency_key,request_hash,status) VALUES(?,?,?,?,'processing')").bind(uuid(),actor.userId,key,requestHash),
    env.DB.prepare("INSERT INTO expense_requests(id,payroll_period_employee_id,employee_id,amount_piasters,description,created_by_user_id,request_id) VALUES(?,?,?,?,?,?,?)").bind(sourceId,target.period_employee_id,target.employee_id,amount,description,actor.userId,requestId),
-   env.DB.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id,updated_at) VALUES(?,?,?,?,'expense','expense',?,?,'pending_supervisor',?,?,?)").bind(deductionId,target.period_id,target.period_employee_id,target.employee_id,sourceId,amount,actor.userId,requestId,at),
+   env.DB.prepare("INSERT INTO deduction_ledger(id,payroll_period_id,payroll_period_employee_id,employee_id,category,source_type,source_id,amount_piasters,status,created_by_user_id,last_request_id,updated_at,admin_created) VALUES(?,?,?,?,'expense','expense',?,?,'pending_ops',?,?,?,1) VALUES(?,?,?,?,'expense','expense',?,?,'pending_supervisor',?,?,?)").bind(deductionId,target.period_id,target.period_employee_id,target.employee_id,sourceId,amount,actor.userId,requestId,at),
    env.DB.prepare("UPDATE idempotency_keys SET status='completed',response_json=?,completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'").bind(JSON.stringify(response),at,actor.userId,key,requestHash)
   ]);
   if(result.some(x=>x.meta.changes!==1))return json({error:"EXPENSE_CREATE_CONFLICT"},409);
@@ -115,7 +115,7 @@ export async function decideDeduction(req:Request,env:Env,actor:Session):Promise
   if(decision==="handoff")return json({error:"FORBIDDEN"},403);
   if(row.status==="pending_supervisor")return json({error:"SUPERVISOR_REVIEW_REQUIRED"},409);
   if(row.status!=="pending_ops"&&!(decision==="cancel"&&row.status==="approved"))return json({error:"INVALID_STATE"},409);
-  if(row.created_by_user_id===actor.userId||actor.employeeId===row.employee_id)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
+  if(actor.employeeId!==null&&actor.employeeId===row.employee_id)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  }else return json({error:"FORBIDDEN"},403);
  const next=decision==="handoff"?"pending_ops":decision==="approve"?"approved":decision==="reject"?"rejected":"cancelled";
  const requestId=uuid(),at=now();
@@ -133,6 +133,7 @@ export async function createAdminExpense(req:Request,env:Env,actor:Session):Prom
  const employeeId=d.employee_id,amount=d.amount_piasters,description=typeof d.description==="string"?d.description.trim():"";
  const key=typeof d.idempotency_key==="string"?d.idempotency_key.trim():"";
  if(!idOk(employeeId)||!Number.isSafeInteger(amount)||Number(amount)<1||Number(amount)>9000000000000000||description.length<3||description.length>500||!/^[A-Za-z0-9._:-]{8,128}$/.test(key))return json({error:"INVALID_REQUEST"},400);
+ if(actor.employeeId!==null&&actor.employeeId===employeeId)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  const requestHash=await sha256(JSON.stringify({employee_id:employeeId,amount_piasters:amount,description}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
  const target=await env.DB.prepare("SELECT p.id AS period_id,pe.id AS period_employee_id,pe.employee_id FROM payroll_periods p JOIN payroll_period_employees pe ON pe.payroll_period_id=p.id JOIN employees e ON e.id=pe.employee_id JOIN users u ON u.id=? AND u.is_active=1 AND u.role='ops_manager' WHERE p.month_key=? AND p.status='open' AND pe.employee_id=? AND e.employment_status='active' LIMIT 1").bind(actor.userId,cairoMonth(),employeeId).first<{period_id:string;period_employee_id:string;employee_id:string}>();
