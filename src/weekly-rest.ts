@@ -65,13 +65,24 @@ export async function decideWeeklyRest(req:Request,env:Env,actor:Session){
  const row=await env.DB.prepare("SELECT id,employee_id,requested_by_user_id,status,rest_date,week_start FROM weekly_rest_requests WHERE id=?").bind(id).first<{id:string;employee_id:string;requested_by_user_id:string;status:string;rest_date:string;week_start:string}>();
  if(!row)return json({error:"NOT_FOUND"},404);
  if(row.status!=="pending_ops")return json({error:"INVALID_STATE"},409);
+ if(decision==="approve"){
+  const alreadyApproved=await env.DB.prepare("SELECT id FROM weekly_rest_requests WHERE employee_id=? AND week_start=? AND status='approved' AND id<>? LIMIT 1")
+   .bind(row.employee_id,row.week_start,id).first<{id:string}>();
+  if(alreadyApproved)return json({error:"WEEKLY_REST_ALREADY_APPROVED"},409);
+ }
  if(row.requested_by_user_id===actor.userId||actor.employeeId===row.employee_id)return json({error:"SELF_APPROVAL_FORBIDDEN"},403);
  if(row.rest_date<cairoToday())return json({error:"REST_DATE_PASSED"},409);
  const status=decision==="approve"?"approved":"rejected",at=now(),requestId=uuid();
- const result=await env.DB.batch([
-  env.DB.prepare("UPDATE weekly_rest_requests SET status=?,decision_reason=?,decided_by_user_id=?,decided_at=?,updated_at=? WHERE id=? AND status='pending_ops'").bind(status,reason||null,actor.userId,at,at,id),
-  env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"weekly_rest."+decision,"weekly_rest",id,JSON.stringify({status:"pending_ops"}),JSON.stringify({status,reason:reason||null}),requestId)
- ]);
+ let result;
+ try{
+  result=await env.DB.batch([
+   env.DB.prepare("UPDATE weekly_rest_requests SET status=?,decision_reason=?,decided_by_user_id=?,decided_at=?,updated_at=? WHERE id=? AND status='pending_ops'").bind(status,reason||null,actor.userId,at,at,id),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_user_id,actor_role,action,target_type,target_id,before_json,after_json,request_id) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()>0").bind(uuid(),actor.userId,actor.role,"weekly_rest."+decision,"weekly_rest",id,JSON.stringify({status:"pending_ops"}),JSON.stringify({status,reason:reason||null}),requestId)
+  ]);
+ }catch{
+  if(decision==="approve")return json({error:"WEEKLY_REST_ALREADY_APPROVED"},409);
+  return json({error:"WEEKLY_REST_DECISION_CONFLICT"},409);
+ }
  if(!result[0].meta.changes)return json({error:"CONCURRENT_DECISION"},409);
  return json({ok:true,request_id:id,status});
 }
