@@ -48,12 +48,14 @@ export async function setUserPermissionOverride(req:Request,env:Env,actor:Sessio
  let data:Record<string,unknown>;try{data=await read(req)}catch{return reply({error:"INVALID_REQUEST"},400)}
  const userId=data.user_id,permissionKey=data.permission_key,effect=data.effect,reason=typeof data.reason==="string"?data.reason.trim():"",key=data.idempotency_key;
  if(!idOk(userId)||userId===actor.userId||typeof permissionKey!=="string"||!(PERMISSIONS as readonly string[]).includes(permissionKey)||
-  effect!=="revoke"||!textOk(reason,5,500)||!keyOk(key))return reply({error:"INVALID_REQUEST"},400);
+  (effect!=="revoke"&&effect!=="grant")||!textOk(reason,5,500)||!keyOk(key))return reply({error:"INVALID_REQUEST"},400);
  const target=await env.DB.prepare("SELECT id,role,is_active FROM users WHERE id=?").bind(userId).first<{id:string;role:string;is_active:number}>();
  if(!target)return reply({error:"USER_NOT_FOUND"},404);
  if(target.is_active!==1)return reply({error:"USER_INACTIVE"},409);
  if(!roleAllowsPermission(target.role,permissionKey))return reply({error:"PERMISSION_OUTSIDE_ROLE_CEILING"},409);
  const current=await env.DB.prepare("SELECT permission_key,effect,reason,changed_by,created_at,request_id FROM user_permission_overrides WHERE user_id=?").bind(userId).all<OverrideRow>();
+ const existing=(current.results||[]).find(x=>x.permission_key===permissionKey);
+ if(effect==="grant"&&existing?.effect!=="revoke")return reply({error:"NO_REVOCATION_TO_RESTORE"},409);
  const requestHash=await sha256(JSON.stringify({user_id:userId,permission_key:permissionKey,effect,reason}));
  const prior=await replay(env,actor,key,requestHash);if(prior)return prior;
  const nextOverrides=(current.results||[]).filter(x=>x.permission_key!==permissionKey).concat([{permission_key:permissionKey,effect:effect as string,reason,changed_by:actor.userId,created_at:now(),request_id:null}]);
