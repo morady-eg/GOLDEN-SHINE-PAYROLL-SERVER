@@ -7,8 +7,8 @@
 - [ ] GM and deputy accounts do not receive approver identity.
 - [x] Financial ledger self-approval is rejected by a database trigger (SQLite behavior test).
 - [ ] Duplicate concurrent approval applies exactly once.
-- [ ] Carryover expenses count toward the target month's deduction cap.
-- [ ] Deductions cannot exceed base salary.
+- [ ] Uncollected deductions remain informational and are never carried forward to another month.
+- [x] Same-month expense, penalty and lateness reservations cannot exceed the monthly base salary (migration 0042; financial invariant test).
 - [ ] Weekly rest cannot be paid twice; rejected attendance is unpaid.
 - [ ] Closed payroll period rejects financial mutations.
 - [ ] Password reset does not unblock a blocked device.
@@ -20,7 +20,7 @@
 - [ ] New devices remain pending until ops_manager approval.
 - [ ] Blocked devices cannot log in; blocking revokes all their active sessions.
 - [ ] Only ops_manager can list or decide device states.
-- [ ] An approver cannot approve/block/unblock their own account or linked employee account.
+- [x] An approver cannot approve/block/unblock their own account or linked employee account (identity and financial DB guards).
 - [ ] Concurrent device decisions cannot produce duplicate or misleading audit events.
 - [ ] Forced password change blocks protected routes except password change and logout.
 - [ ] Password change requires current password, rotates token_version, revokes all sessions and audits atomically.
@@ -59,12 +59,12 @@
 - [ ] A supervisor account cannot be demoted/deactivated/unlinked while active employees report to it.
 - [ ] A site/job cannot be deactivated while active employees reference it.
 
-- [ ] General supervisor cannot list or search employees outside the supervisor's own site, including when direct report IDs are forged.
-- [ ] General supervisor site list contains only the supervisor's own active site.
-- [ ] API and D1 reject assigning a report to a supervisor from another site.
-- [ ] A supervisor cannot change site or become inactive while active direct reports remain assigned.
+- [ ] General supervisor list/search is restricted to explicit active assignments, across any number of sites.
+- [ ] A site filter can narrow assigned employees but cannot widen the assignment scope.
+- [ ] API and D1 reject assignments to inactive supervisors/employees and enforce one active GS per employee.
+- [ ] Only Ops can deactivate assignments; direct DELETE is rejected.
 
-- [ ] General-supervisor accounts cannot be created or changed without an active linked employee.
+- [x] General-supervisor accounts have no employee link; employee login accounts require an active employee link.
 - [ ] A suspended/terminated employee cannot log in, and an existing session is denied on its next request.
 
 ## Attendance release gates
@@ -77,7 +77,7 @@
 - [ ] Work date and late minutes are correct around midnight, overnight shifts, grace boundaries and DST/timezone transitions.
 - [ ] One employee cannot create two attendance rows for one work date, including concurrent punches.
 - [ ] Concurrent clock-out requests apply at most once; clock-out must be after clock-in.
-- [ ] Supervisor attendance listing and review are limited to direct reports in the supervisor's active site.
+- [ ] Supervisor attendance listing and review are limited to explicitly assigned employees across sites.
 - [ ] GM/deputy attendance responses never expose reviewer identity.
 - [ ] Self-review is rejected; only pending_review rows can be reviewed; rejection requires a reason.
 - [ ] Review and attendance mutations write audit records atomically.
@@ -90,7 +90,7 @@
 
 ## Weekly rest workflow gates
 - [ ] Employees can request only their own future rest date.
-- [ ] General supervisors can request only for active direct reports in their own active site.
+- [ ] General supervisors can request only for active employees explicitly assigned to them, across sites.
 - [ ] Non-ops roles cannot approve or reject weekly rest requests, even with forged permission overrides.
 - [ ] A rest request can be approved only once; concurrent decisions produce one result and one audit event.
 - [ ] An employee cannot have two pending/approved weekly-rest requests in the same week.
@@ -105,7 +105,7 @@
 - [x] A deduction reservation is counted while pending_supervisor, pending_ops, approved, or applied (SQLite behavior test).
 - [x] A one-piastre-over-cap insert is rejected; amount/source identity updates are immutable (SQLite behavior test).
 - [x] Rejected entries release the reservation; applied entries remain counted (SQLite behavior test).
-- [ ] Concurrent reservations cannot exceed the employee's monthly base salary cap.
+- [ ] Concurrent reservations cannot exceed the employee's monthly base salary cap (must also be verified against actual D1 concurrency).
 - [ ] Deductions cannot be moved to another employee/month or have source identity rewritten.
 - [x] Deleting ledger entries is rejected; corrections use explicit compensating entries in a later reviewed design (SQLite behavior test).
 - [x] Closed payroll periods reject new deductions and all deduction updates (SQLite behavior test).
@@ -122,7 +122,7 @@
 ## Remote D1 / staging isolation gates
 - [ ] A dedicated disposable Cloudflare D1 database exists for this repository's new schema; it is not the existing payroll production database or a legacy test Worker binding.
 - [ ] The staging Worker is bound only to that disposable D1 database; verify the deployed binding through the Cloudflare API before any write test.
-- [ ] Apply migrations 0001–0040 to the disposable remote D1 database and verify the complete schema plus `PRAGMA foreign_key_check`.
+- [ ] Apply migrations 0001–0042 to the disposable remote D1 database and verify the complete schema plus `PRAGMA foreign_key_check`.
 - [ ] Exercise Worker endpoints against that staging binding: payroll period creation, roster freeze, salary snapshots, day calculation, lateness reservation, final-pay snapshot, reconciliation and close.
 - [ ] Verify D1 batch rollback with a deliberately failing statement in a disposable transaction/batch and confirm no earlier statement committed.
 - [ ] Verify concurrent duplicate requests and concurrent financial approvals against the same staging D1 database; assert exactly one durable state transition and one audit event.
