@@ -481,3 +481,18 @@ touches zero rows and no trigger fires. `tests/migrations-on-populated-db.test.m
 up to the newest two migrations, seeds a row in every table they touch, then applies them, and a second
 test fails if a pending migration `UPDATE`s or `DELETE`s a table that carries a no-update/no-delete
 trigger. Both were checked against the old backfill: the first one fails on it and passes without it.
+
+## Lateness grace validation and one auto-checkout constant (no migration)
+
+`lateness_settings.grace_minutes` is money: a negative grace charges minutes that were never late, and
+a value the reader silently replaces lets someone believe a setting took effect when it did not. The
+reader now refuses a stored grace outside 0–180 by name (`LATENESS_SETTINGS_INVALID`, with the field
+and the offending value) and the payroll engine stops with 409 instead of calculating. The writer
+accepts the same 0–180; it used to accept up to 240, and the table's own CHECK allows 240, so the
+181–240 window was storable and silently used. The four cases (negative, 500, text, 20) are proven on
+both sides in `tests/lateness-settings.integration.test.mjs`, and the table's CHECK is proven to stop
+the three impossible values before they land.
+
+`AUTO_CHECKOUT_MINUTES` was written twice, in `src/attendance.ts` and `src/scheduled.ts`. It now lives
+in `src/attendance-constants.ts`, so a change cannot land in the punch path but not in the nightly job.
+No migration, no behaviour change other than the refusal above.

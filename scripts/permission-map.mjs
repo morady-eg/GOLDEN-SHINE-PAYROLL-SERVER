@@ -48,12 +48,41 @@ for (const file of files) {
   });
 }
 
-const dead = keys.filter((key) => !gates.has(key));
+// A key can be guarded by a trigger instead of a handler. `payroll.write` is the first: six triggers
+// refuse the write unless the key resolves, which is a stronger guard than a line in src/. Read the
+// live trigger definitions (last CREATE TRIGGER for a name wins) and count a key as guarded when a
+// trigger names it.
+const triggerGates = new Map(); // key -> [trigger]
+{
+  const { readdirSync } = await import("node:fs");
+  const { readFileSync } = await import("node:fs");
+  const dirUrl = new URL("../migrations/", import.meta.url);
+  const sqlFiles = readdirSync(dirUrl).filter((f) => f.endsWith(".sql")).sort();
+  const live = new Map();
+  for (const f of sqlFiles) {
+    const src = readFileSync(new URL(f, dirUrl), "utf8");
+    for (const m of src.matchAll(/CREATE TRIGGER (?:IF NOT EXISTS )?([a-z0-9_]+)/g)) {
+      const end = src.indexOf("END;", m.index);
+      live.set(m[1], src.slice(m.index, end + 4));
+    }
+  }
+  for (const [name, body] of live) {
+    for (const m of body.matchAll(/permission_key\s*=\s*'([a-z_.]+)'/g)) {
+      if (!keys.includes(m[1])) continue;
+      if (!triggerGates.has(m[1])) triggerGates.set(m[1], []);
+      triggerGates.get(m[1]).push(name);
+    }
+  }
+}
+
+const dead = keys.filter((key) => !gates.has(key) && !triggerGates.has(key));
 const withRoleCheck = allGateLines.filter((g) => g.roleCheck);
 const rows = keys.slice().sort().map((key) => {
   const sites = gates.get(key) ?? [];
   const handlers = [...new Set(sites.map((s) => `${s.fn} (${s.file}:${s.line})`))];
-  return `| \`${key}\` | ${nonGrantable.has(key) ? "محجوز" : "قابل للمنح"} | ${handlers.length ? handlers.join("<br>") : "**مفيش حارس**"} |`;
+  const triggers = [...new Set(triggerGates.get(key) ?? [])].map((t) => `trigger \`${t}\``);
+  const all = [...handlers, ...triggers];
+  return `| \`${key}\` | ${nonGrantable.has(key) ? "محجوز" : "قابل للمنح"} | ${all.length ? all.join("<br>") : "**مفيش حارس**"} |`;
 });
 
 const out = `# خريطة الصلاحيات — مفتاح ← المسارات اللي بيحرسها
@@ -63,7 +92,8 @@ const out = `# خريطة الصلاحيات — مفتاح ← المسارات
 حاجة، أو لو حارس صلاحية جنبه فحص دور مكتوب بالإيد.
 
 - المفاتيح في القايمة: **${keys.length}**
-- مفاتيح ليها حارس واحد على الأقل: **${gates.size}**
+- مفاتيح ليها حارس في الكود: **${gates.size}**
+- مفاتيح ليها حارس في تريجر: **${triggerGates.size}**${triggerGates.size ? " — " + [...triggerGates].map(([k, t]) => `\`${k}\` (${[...new Set(t)].length} ترجر)`).join(", ") : ""}
 - مفاتيح من غير أي حارس: **${dead.length}**${dead.length ? " — " + dead.map((k) => "`" + k + "`").join(", ") : ""}
 - حراسات جنبها فحص دور: **${withRoleCheck.length}**${withRoleCheck.length ? " — " + withRoleCheck.map((g) => `${g.fn} (${g.file}:${g.line})`).join(", ") : ""}
 
