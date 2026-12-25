@@ -1,4 +1,5 @@
 import { fromB64Url, type Env, type Session } from "./identity.ts";
+import { loadPermissions } from "./authorization.ts";
 
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 const uuid=()=>crypto.randomUUID(),now=()=>new Date().toISOString();
@@ -20,11 +21,13 @@ async function read(req:Request):Promise<Record<string,unknown>>{
 const idOk=(value:unknown):value is string=>typeof value==="string"&&/^[0-9a-f-]{36}$/i.test(value);
 const passOk=(value:unknown):value is string=>typeof value==="string"&&value.length>=12&&value.length<=128&&/[a-z]/.test(value)&&/[A-Z]/.test(value)&&/[0-9]/.test(value);
 
-export async function listUsers(env:Env){
+export async function listUsers(env:Env,actor:Session){
+ if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("users.read"))return reply({error:"FORBIDDEN"},403);
  const rows=await env.DB.prepare("SELECT id,username,role,employee_id,is_active,must_change_password,created_at,updated_at FROM users ORDER BY created_at DESC LIMIT 500").all();
  return reply({users:rows.results||[]});
 }
 export async function createUser(req:Request,env:Env,actor:Session){
+ if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("users.manage"))return reply({error:"FORBIDDEN"},403);
  let data:Record<string,unknown>;try{data=await read(req)}catch{return reply({error:"INVALID_REQUEST"},400)}
  const username=typeof data.username==="string"?data.username.trim().toLowerCase():"";
  const role=typeof data.role==="string"?data.role:"";
@@ -42,6 +45,7 @@ export async function createUser(req:Request,env:Env,actor:Session){
  }catch{return reply({error:"USER_CONFLICT"},409)}
 }
 export async function updateUser(req:Request,env:Env,actor:Session){
+ if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("users.manage"))return reply({error:"FORBIDDEN"},403);
  let data:Record<string,unknown>;try{data=await read(req)}catch{return reply({error:"INVALID_REQUEST"},400)}
  const userId=data.user_id,role=data.role,active=data.is_active;
  if(!idOk(userId)||userId===actor.userId||(role===undefined&&active===undefined&&data.employee_id===undefined)||
