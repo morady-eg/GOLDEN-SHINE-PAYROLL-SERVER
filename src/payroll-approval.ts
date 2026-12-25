@@ -8,7 +8,7 @@ const now=()=>new Date().toISOString();
 const idOk=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f-]{36}$/i.test(v);
 const keyOk=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z0-9._:-]{8,128}$/.test(v);
 const textOk=(v:unknown):v is string=>typeof v==="string"&&v.length>0&&v.length<=256;
-const moneyOk=(v:unknown)=>typeof v==="number"?Number.isSafeInteger(v)&&v>=0:typeof v==="string"&&/^\\d+$/.test(v);
+const moneyOk=(v:unknown)=>typeof v==="number"?Number.isSafeInteger(v)&&v>=0:typeof v==="string"&&/^\d+$/.test(v);
 async function permitted(env:Env,actor:Session,key:string){return (await loadPermissions(env,actor)).includes(key);}
 async function sha256(value:string){const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");}
 async function body(req:Request):Promise<Record<string,unknown>>{
