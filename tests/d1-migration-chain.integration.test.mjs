@@ -68,6 +68,7 @@ test("all repository migrations apply in order to a clean local D1 database", as
       "trg_gs_assignment_no_delete",
       "trg_employee_user_link_insert",
       "trg_payroll_close_requires_deputy_approval", "trg_payroll_approval_insert_guard",
+      "trg_payroll_approval_period_identity_update",
       "trg_payroll_approval_roster_insert", "trg_payroll_approval_deduction_update"
     ];
     for (const name of requiredTriggers) {
