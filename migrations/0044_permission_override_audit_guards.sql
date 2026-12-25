@@ -5,6 +5,7 @@ CREATE TRIGGER trg_permission_override_insert_guard
 BEFORE INSERT ON user_permission_overrides
 WHEN NEW.user_id=NEW.changed_by
  OR NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.changed_by AND u.role='ops_manager' AND u.is_active=1)
+ OR EXISTS(SELECT 1 FROM user_permission_overrides o WHERE o.user_id=NEW.changed_by AND o.permission_key='permissions.manage' AND o.effect='revoke')
  OR NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.user_id AND u.is_active=1)
 BEGIN SELECT RAISE(ABORT,'PERMISSION_OVERRIDE_ACTOR_OR_TARGET_INVALID'); END;
 
@@ -12,6 +13,7 @@ CREATE TRIGGER trg_permission_override_update_guard
 BEFORE UPDATE ON user_permission_overrides
 WHEN NEW.user_id=NEW.changed_by
  OR NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.changed_by AND u.role='ops_manager' AND u.is_active=1)
+ OR EXISTS(SELECT 1 FROM user_permission_overrides o WHERE o.user_id=NEW.changed_by AND o.permission_key='permissions.manage' AND o.effect='revoke')
  OR NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.user_id AND u.is_active=1)
 BEGIN SELECT RAISE(ABORT,'PERMISSION_OVERRIDE_ACTOR_OR_TARGET_INVALID'); END;
 
