@@ -1,6 +1,8 @@
 import { login, logout, requireSession, changePassword, listDevices, decideDevice, requestPasswordReset, completePasswordReset, type Env } from "./identity.ts";
 import { withCors, preflightResponse } from "./cors";
 import { loadPermissions } from "./authorization.ts";
+import { listNotifications, markNotificationRead, markAllNotificationsRead } from "./notifications.ts";
+import { getDashboard } from "./dashboard.ts";
 import { getAppVersion, reportAppUpdate, createAppRelease, listAppReleases, updateAppRelease } from "./app-releases.ts";
 import { listPermissionCatalog, listUserPermissions, setUserPermissionOverride } from "./permissions";
 import { listAuditEvents } from "./audit";
@@ -47,6 +49,10 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(request.method==="PATCH"&&/^\/app\/releases\/[0-9a-f-]{36}$/i.test(url.pathname))return await updateAppRelease(request,env,session,url.pathname.split("/")[3]);
   if(request.method==="GET"&&/^\/employees\/[0-9a-f-]{36}\/salary-history$/i.test(url.pathname))return await getEmployeeSalaryHistory(url.pathname.split("/")[2],env,session);
   if(request.method==="GET"&&/^\/employees\/[0-9a-f-]{36}$/i.test(url.pathname))return await getEmployee(url.pathname.split("/")[2],env,session);
+  if(request.method==="GET"&&url.pathname==="/notifications")return await listNotifications(url,env,session);
+  if(request.method==="POST"&&url.pathname==="/notifications/read-all")return await markAllNotificationsRead(env,session);
+  if(request.method==="POST"&&/^\/notifications\/[0-9a-f-]{36}\/read$/i.test(url.pathname))return await markNotificationRead(request,env,session,url.pathname.split("/")[2]);
+  if(request.method==="GET"&&url.pathname==="/admin/dashboard")return await getDashboard(env,session);
   if(request.method==="GET"&&url.pathname==="/auth/permissions")return json({permissions:await loadPermissions(env,session)});
   if(session.mustChangePassword)return json({error:"PASSWORD_CHANGE_REQUIRED"},403);
   if(request.method==="GET"&&url.pathname==="/employees")return await listEmployees(request,env,session);
