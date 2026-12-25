@@ -66,6 +66,14 @@ export async function approvePayrollPeriod(req:Request,env:Env,actor:Session):Pr
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
  if(period.created_by_user_id===actor.userId)return json({error:"PAYROLL_SELF_APPROVAL_FORBIDDEN"},403);
+ const snapshotResult=await env.DB.prepare(`SELECT id,employee_id,created_by_user_id,base_pay_piasters,earnings_total_piasters,
+  gross_entitlement_piasters,deductions_requested_piasters,deductions_withheld_piasters,
+  deductions_uncollected_piasters,net_pay_piasters,source_hash,calculation_json
+  FROM payroll_final_pay_snapshots WHERE payroll_period_id=? ORDER BY employee_id`)
+  .bind(periodId).all<FinalPayRow>();
+ const snapshots=snapshotResult.results||[];
+ if(snapshots.some(row=>row.created_by_user_id===actor.userId||(actor.employeeId!==null&&actor.employeeId===row.employee_id)))
+  return json({error:"PAYROLL_SELF_APPROVAL_FORBIDDEN"},403);
  const reconciliationResponse=await getPayrollReconciliation(
   new URL("https://internal.invalid/admin/payroll-periods/reconciliation?period_id="+encodeURIComponent(periodId)),env,actor
  );
@@ -77,19 +85,14 @@ export async function approvePayrollPeriod(req:Request,env:Env,actor:Session):Pr
  if(reconciliation.final_net_pay_ready!==true)return json({
   error:"PAYROLL_NOT_READY_FOR_APPROVAL",blockers:reconciliation.final_net_pay_blockers||[]
  },409);
- const result=await env.DB.prepare(`SELECT id,employee_id,created_by_user_id,base_pay_piasters,earnings_total_piasters,
-  gross_entitlement_piasters,deductions_requested_piasters,deductions_withheld_piasters,
-  deductions_uncollected_piasters,net_pay_piasters,source_hash,calculation_json
-  FROM payroll_final_pay_snapshots WHERE payroll_period_id=? ORDER BY employee_id`)
-  .bind(periodId).all<FinalPayRow>();
- const snapshots=result.results||[];
+
  const expectedCount=reconciliation.coverage?.roster_count;
  if(!Number.isSafeInteger(expectedCount)||expectedCount!<=0||snapshots.length!==expectedCount)
   return json({error:"PAYROLL_FINAL_PAY_SNAPSHOTS_INCOMPLETE"},409);
  let gross=0n,withheld=0n,uncollected=0n,net=0n;
  const manifest=[];
  for(const row of snapshots){
-  if(!idOk(row.employee_id)||row.created_by_user_id===actor.userId||(actor.employeeId!==null&&actor.employeeId===row.employee_id)||!Number.isSafeInteger(row.gross_entitlement_piasters)||
+  if(!idOk(row.employee_id)||!Number.isSafeInteger(row.gross_entitlement_piasters)||
    !Number.isSafeInteger(row.deductions_withheld_piasters)||!Number.isSafeInteger(row.deductions_uncollected_piasters)||
    !Number.isSafeInteger(row.net_pay_piasters)||row.gross_entitlement_piasters<0||
    row.deductions_withheld_piasters<0||row.deductions_uncollected_piasters<0||row.net_pay_piasters<0||
