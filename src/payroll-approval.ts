@@ -99,6 +99,10 @@ export async function approvePayrollPeriod(req:Request,env:Env,actor:Session):Pr
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_CLOSED"},409);
  if(period.created_by_user_id===actor.userId)return json({error:"PAYROLL_SELF_APPROVAL_FORBIDDEN"},403);
+ if(actor.role==="ops_manager"){
+  const activeDeputy=await env.DB.prepare("SELECT id FROM users WHERE role='deputy_accounts' AND is_active=1 LIMIT 1").first<{id:string}>();
+  if(activeDeputy)return json({error:"DEPUTY_APPROVAL_REQUIRED"},403);
+ }
  const snapshotResult=await env.DB.prepare(`SELECT id,employee_id,created_by_user_id,base_pay_piasters,earnings_total_piasters,
   gross_entitlement_piasters,deductions_requested_piasters,deductions_withheld_piasters,
   deductions_uncollected_piasters,net_pay_piasters,source_hash,calculation_json
@@ -142,8 +146,10 @@ export async function approvePayrollPeriod(req:Request,env:Env,actor:Session):Pr
    net_pay_piasters:String(row.net_pay_piasters)});
  }
  const snapshotHash=await sha256(JSON.stringify({version:"payroll-approval-v1",period_id:periodId,month_key:period.month_key,snapshots:manifest}));
+ const approvalMode=actor.role==="deputy_accounts"?"deputy_accounts":"ops_fallback_no_active_deputy";
+ const approvalReconciliation={...reconciliation,approval_mode:approvalMode};
  const requestId=uuid(),approvedAt=now(),approvalId=uuid();
- const response={ok:true,period_id:periodId,month_key:period.month_key,approved:true,approved_at:approvedAt,
+ const response={ok:true,period_id:periodId,month_key:period.month_key,approved:true,approval_mode:approvalMode,approved_at:approvedAt,
   employee_count:snapshots.length,snapshot_hash:snapshotHash,gross_total_piasters:gross.toString(),
   deductions_withheld_total_piasters:withheld.toString(),deductions_uncollected_total_piasters:uncollected.toString(),
   net_total_piasters:net.toString(),request_id:requestId};
@@ -157,7 +163,7 @@ export async function approvePayrollPeriod(req:Request,env:Env,actor:Session):Pr
     reconciliation_json,request_id
    ) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM payroll_periods WHERE id=? AND status='open')`)
     .bind(approvalId,periodId,actor.userId,snapshotHash,snapshots.length,gross.toString(),withheld.toString(),
-     uncollected.toString(),net.toString(),JSON.stringify(reconciliation),requestId,periodId),
+     uncollected.toString(),net.toString(),JSON.stringify(approvalReconciliation),requestId,periodId),
    env.DB.prepare(`UPDATE idempotency_keys SET
      status=CASE WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE id=? AND payroll_period_id=?) THEN 'completed' ELSE 'failed' END,
      response_json=CASE WHEN EXISTS(SELECT 1 FROM payroll_period_approvals WHERE id=? AND payroll_period_id=?) THEN ? ELSE '{"error":"PAYROLL_APPROVAL_COMMIT_CONFLICT"}' END,
