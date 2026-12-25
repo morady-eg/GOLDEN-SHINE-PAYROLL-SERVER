@@ -25,6 +25,7 @@ WHEN NEW.status=OLD.status
    WHERE actor_user.id=NEW.last_actor_user_id
     AND actor_user.employee_id=NEW.employee_id
  )
+ OR EXISTS(SELECT 1 FROM general_supervisor_identity i WHERE i.supervisor_user_id=NEW.last_actor_user_id AND i.employee_id=NEW.employee_id)
  OR NOT EXISTS(
    SELECT 1 FROM users u
    WHERE u.id=NEW.last_actor_user_id AND u.is_active=1
@@ -37,6 +38,7 @@ WHEN NEW.status=OLD.status
      FROM users u
      JOIN employees target ON target.id=NEW.employee_id
      JOIN general_supervisor_assignments gsa ON gsa.supervisor_user_id=u.id AND gsa.employee_id=target.id AND gsa.is_active=1
+     JOIN general_supervisor_identity gsi ON gsi.supervisor_user_id=u.id AND gsi.employee_id<>target.id
      WHERE u.id=NEW.last_actor_user_id AND u.role='general_supervisor' AND u.is_active=1
        AND target.employment_status='active'
    )
