@@ -1,6 +1,5 @@
--- Serialize monthly deduction-cap reservations at a single D1 row per payroll employee.
--- The previous SUM-based trigger could let concurrent writers observe the same
--- pre-insert total. This counter is updated atomically by SQLite UPSERT predicates.
+-- Serialize monthly deduction-cap reservations through one pre-created counter row
+-- per payroll-period employee. UPDATE predicates on this unique row are the atomic gate.
 
 CREATE TABLE payroll_deduction_cap_usage (
  payroll_period_employee_id TEXT PRIMARY KEY,
@@ -15,7 +14,8 @@ CREATE TABLE payroll_deduction_cap_usage (
   REFERENCES payroll_period_employees(id,employee_id,payroll_period_id) ON UPDATE RESTRICT ON DELETE RESTRICT
 );
 
--- Rebuild the counter from authoritative ledger and lateness rows before enabling it.
+-- Backfill every existing payroll employee, including rows with no current deductions.
+-- Existing over-cap totals remain visible in the counter and therefore block new reservations.
 INSERT INTO payroll_deduction_cap_usage(
  payroll_period_employee_id,payroll_period_id,employee_id,base_salary_piasters,reserved_amount_piasters
 )
@@ -25,11 +25,16 @@ SELECT pe.id,pe.payroll_period_id,pe.employee_id,pe.base_salary_piasters,
    AND d.status IN ('pending_supervisor','pending_ops','approved','applied')),0)
  + COALESCE((SELECT r.amount_piasters FROM payroll_lateness_reservations r
   WHERE r.payroll_period_employee_id=pe.id AND r.status='ready'),0)
-FROM payroll_period_employees pe
-WHERE EXISTS(SELECT 1 FROM deduction_ledger d WHERE d.payroll_period_employee_id=pe.id
- AND d.status IN ('pending_supervisor','pending_ops','approved','applied'))
- OR EXISTS(SELECT 1 FROM payroll_lateness_reservations r WHERE r.payroll_period_employee_id=pe.id
- AND r.status='ready' AND r.amount_piasters>0);
+FROM payroll_period_employees pe;
+
+-- New payroll employees always have a counter row before any later request can reserve against it.
+CREATE TRIGGER trg_payroll_period_employee_cap_usage_insert
+AFTER INSERT ON payroll_period_employees
+BEGIN
+ INSERT INTO payroll_deduction_cap_usage(
+  payroll_period_employee_id,payroll_period_id,employee_id,base_salary_piasters,reserved_amount_piasters
+ ) VALUES(NEW.id,NEW.payroll_period_id,NEW.employee_id,NEW.base_salary_piasters,0);
+END;
 
 DROP TRIGGER IF EXISTS trg_deduction_cap_insert;
 CREATE TRIGGER trg_deduction_cap_insert
@@ -49,68 +54,41 @@ BEGIN
    WHERE r.payroll_period_employee_id=NEW.payroll_period_employee_id AND r.status<>'ready')
  THEN RAISE(ABORT,'DEDUCTION_CAP_OR_PERIOD_CLOSED') END;
 
- INSERT INTO payroll_deduction_cap_usage(
-  payroll_period_employee_id,payroll_period_id,employee_id,base_salary_piasters,reserved_amount_piasters
- )
- SELECT pe.id,pe.payroll_period_id,pe.employee_id,pe.base_salary_piasters,
-  NEW.amount_piasters+COALESCE((SELECT r.amount_piasters FROM payroll_lateness_reservations r
-   WHERE r.payroll_period_employee_id=pe.id AND r.status='ready'),0)
- FROM payroll_period_employees pe
- WHERE pe.id=NEW.payroll_period_employee_id
-  AND pe.employee_id=NEW.employee_id
-  AND pe.payroll_period_id=NEW.payroll_period_id
-  AND NEW.amount_piasters+COALESCE((SELECT r.amount_piasters FROM payroll_lateness_reservations r
-   WHERE r.payroll_period_employee_id=pe.id AND r.status='ready'),0)<=pe.base_salary_piasters
- ON CONFLICT(payroll_period_employee_id) DO UPDATE SET
-  reserved_amount_piasters=payroll_deduction_cap_usage.reserved_amount_piasters+NEW.amount_piasters,
+ UPDATE payroll_deduction_cap_usage
+ SET reserved_amount_piasters=reserved_amount_piasters+NEW.amount_piasters,
   updated_at=CURRENT_TIMESTAMP
- WHERE payroll_deduction_cap_usage.payroll_period_id=NEW.payroll_period_id
-  AND payroll_deduction_cap_usage.employee_id=NEW.employee_id
-  AND payroll_deduction_cap_usage.base_salary_piasters=(
+ WHERE payroll_period_employee_id=NEW.payroll_period_employee_id
+  AND payroll_period_id=NEW.payroll_period_id
+  AND employee_id=NEW.employee_id
+  AND base_salary_piasters=(
    SELECT pe.base_salary_piasters FROM payroll_period_employees pe
    WHERE pe.id=NEW.payroll_period_employee_id AND pe.employee_id=NEW.employee_id
     AND pe.payroll_period_id=NEW.payroll_period_id
   )
-  AND payroll_deduction_cap_usage.reserved_amount_piasters+NEW.amount_piasters
-   <= payroll_deduction_cap_usage.base_salary_piasters;
+  AND reserved_amount_piasters+NEW.amount_piasters<=base_salary_piasters;
 
- SELECT CASE WHEN changes()=0 THEN RAISE(ABORT,'DEDUCTION_CAP_OR_PERIOD_CLOSED') END;
+ SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'DEDUCTION_CAP_OR_PERIOD_CLOSED') END;
 END;
 
--- A lateness reservation may be created after employee expense/penalty requests.
--- It must claim its amount through the same atomic counter before becoming ready.
+-- Lateness may be calculated after expenses/penalties were requested; reserve it atomically too.
 CREATE TRIGGER trg_payroll_lateness_cap_usage_insert
 BEFORE INSERT ON payroll_lateness_reservations
-WHEN NEW.status='ready'
+WHEN NEW.status='ready' AND NEW.amount_piasters>0
 BEGIN
- INSERT INTO payroll_deduction_cap_usage(
-  payroll_period_employee_id,payroll_period_id,employee_id,base_salary_piasters,reserved_amount_piasters
- )
- SELECT pe.id,pe.payroll_period_id,pe.employee_id,pe.base_salary_piasters,
-  NEW.amount_piasters+COALESCE((SELECT SUM(d.amount_piasters) FROM deduction_ledger d
-   WHERE d.payroll_period_employee_id=pe.id
-    AND d.status IN ('pending_supervisor','pending_ops','approved','applied')),0)
- FROM payroll_period_employees pe
- WHERE pe.id=NEW.payroll_period_employee_id
-  AND pe.employee_id=NEW.employee_id
-  AND pe.payroll_period_id=NEW.payroll_period_id
-  AND NEW.amount_piasters+COALESCE((SELECT SUM(d.amount_piasters) FROM deduction_ledger d
-   WHERE d.payroll_period_employee_id=pe.id
-    AND d.status IN ('pending_supervisor','pending_ops','approved','applied')),0)<=pe.base_salary_piasters
- ON CONFLICT(payroll_period_employee_id) DO UPDATE SET
-  reserved_amount_piasters=payroll_deduction_cap_usage.reserved_amount_piasters+NEW.amount_piasters,
+ UPDATE payroll_deduction_cap_usage
+ SET reserved_amount_piasters=reserved_amount_piasters+NEW.amount_piasters,
   updated_at=CURRENT_TIMESTAMP
- WHERE payroll_deduction_cap_usage.payroll_period_id=NEW.payroll_period_id
-  AND payroll_deduction_cap_usage.employee_id=NEW.employee_id
-  AND payroll_deduction_cap_usage.base_salary_piasters=(
+ WHERE payroll_period_employee_id=NEW.payroll_period_employee_id
+  AND payroll_period_id=NEW.payroll_period_id
+  AND employee_id=NEW.employee_id
+  AND base_salary_piasters=(
    SELECT pe.base_salary_piasters FROM payroll_period_employees pe
    WHERE pe.id=NEW.payroll_period_employee_id AND pe.employee_id=NEW.employee_id
     AND pe.payroll_period_id=NEW.payroll_period_id
   )
-  AND payroll_deduction_cap_usage.reserved_amount_piasters+NEW.amount_piasters
-   <= payroll_deduction_cap_usage.base_salary_piasters;
+  AND reserved_amount_piasters+NEW.amount_piasters<=base_salary_piasters;
 
- SELECT CASE WHEN changes()=0 THEN RAISE(ABORT,'PAYROLL_LATENESS_RESERVATION_INVALID_OR_CAP_EXCEEDED') END;
+ SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'PAYROLL_LATENESS_RESERVATION_INVALID_OR_CAP_EXCEEDED') END;
 END;
 
 -- Release only the amount that leaves the reserved status set (rejection/cancellation).
