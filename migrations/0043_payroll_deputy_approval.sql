@@ -20,13 +20,14 @@ CREATE TABLE payroll_period_approvals (
 CREATE TRIGGER trg_payroll_approval_insert_guard
 BEFORE INSERT ON payroll_period_approvals
 WHEN NOT EXISTS(SELECT 1 FROM payroll_periods p WHERE p.id=NEW.payroll_period_id AND p.status='open')
- OR NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.approved_by_user_id AND u.role='deputy_accounts' AND u.is_active=1)
+ OR NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.approved_by_user_id AND u.role IN ('deputy_accounts','ops_manager') AND u.is_active=1)
  OR EXISTS(
   SELECT 1 FROM payroll_period_roster r
   JOIN users u ON u.id=NEW.approved_by_user_id AND u.employee_id=r.employee_id
   WHERE r.payroll_period_id=NEW.payroll_period_id
  )
  OR EXISTS(SELECT 1 FROM payroll_periods p WHERE p.id=NEW.payroll_period_id AND p.created_by_user_id=NEW.approved_by_user_id)
+ OR EXISTS(SELECT 1 FROM payroll_final_pay_snapshots f WHERE f.payroll_period_id=NEW.payroll_period_id AND f.created_by_user_id=NEW.approved_by_user_id)
  OR json_extract(NEW.reconciliation_json,'$.final_net_pay_ready') IS NOT 1
  OR COALESCE(json_array_length(json_extract(NEW.reconciliation_json,'$.final_net_pay_blockers')),-1)<>0
  OR NOT EXISTS(
