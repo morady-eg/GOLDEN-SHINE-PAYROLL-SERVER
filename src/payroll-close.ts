@@ -35,6 +35,8 @@ export async function closePayrollPeriod(req:Request,env:Env,actor:Session):Prom
   .first<{id:string;month_key:string;status:string}>();
  if(!period)return json({error:"PAYROLL_PERIOD_NOT_FOUND"},404);
  if(period.status!=="open")return json({error:"PAYROLL_PERIOD_ALREADY_CLOSED"},409);
+ const approval=await env.DB.prepare("SELECT id FROM payroll_period_approvals WHERE payroll_period_id=?").bind(periodId).first<{id:string}>();
+ if(!approval)return json({error:"PAYROLL_DEPUTY_APPROVAL_REQUIRED"},409);
  const closedAt=now(),requestId=uuid();
  const response={ok:true,period:{id:period.id,month_key:period.month_key,status:"closed",closed_at:closedAt},request_id:requestId};
  try{
