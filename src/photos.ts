@@ -108,7 +108,7 @@ export async function myPhoto(request:Request,env:Env,actor:Session,method:"GET"
 
 // Ops sets or replaces any employee's photo; the employee still only reads his own.
 export async function adminPhoto(request:Request,env:Env,actor:Session,employeeId:string){
- if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("employees.manage"))return json({error:"FORBIDDEN"},403);
+ if(!(await loadPermissions(env,actor)).includes("employees.manage"))return json({error:"FORBIDDEN"},403);
  const employee=await env.DB.prepare("SELECT id FROM employees WHERE id=?").bind(employeeId).first<{id:string}>();
  if(!employee)return json({error:"EMPLOYEE_NOT_FOUND"},404);
  return await savePhoto(env,employeeId,actor,request);

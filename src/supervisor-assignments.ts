@@ -13,7 +13,7 @@ async function read(req:Request):Promise<Record<string,unknown>>{
  const value=JSON.parse(new TextDecoder().decode(bytes));if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("JSON");return value as Record<string,unknown>;
 }
 export async function listGeneralSupervisorAssignments(env:Env,actor:Session){
- if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("users.read"))return json({error:"FORBIDDEN"},403);
+ if(!(await loadPermissions(env,actor)).includes("users.read"))return json({error:"FORBIDDEN"},403);
  const rows=await env.DB.prepare(`SELECT a.id,a.supervisor_user_id,s.username AS supervisor_username,a.employee_id,e.employee_code,e.full_name,site.name AS site_name,a.is_active,a.created_at,a.updated_at,
  i.employee_id AS identity_employee_id,identity_employee.employee_code AS identity_employee_code,identity_employee.full_name AS identity_employee_name
  FROM general_supervisor_assignments a JOIN users s ON s.id=a.supervisor_user_id
@@ -24,7 +24,7 @@ export async function listGeneralSupervisorAssignments(env:Env,actor:Session){
  return json({assignments:rows.results||[]});
 }
 export async function mutateGeneralSupervisorAssignment(req:Request,env:Env,actor:Session){
- if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("users.manage"))return json({error:"FORBIDDEN"},403);
+ if(!(await loadPermissions(env,actor)).includes("users.manage"))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await read(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const action=d.action,supervisor=d.supervisor_user_id,employee=d.employee_id;
  if(!["assign","remove","set_identity","preserve_suspended"].includes(String(action))||!idOk(supervisor)||!idOk(employee))return json({error:"INVALID_REQUEST"},400);

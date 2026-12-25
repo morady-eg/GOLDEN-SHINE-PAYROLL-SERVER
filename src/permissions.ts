@@ -27,12 +27,12 @@ async function replay(env:Env,actor:Session,key:string,hash:string){
 }
 
 export async function listPermissionCatalog(env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await allowed(env,actor,"permissions.read")))return reply({error:"FORBIDDEN"},403);
+ if(!(await allowed(env,actor,"permissions.read")))return reply({error:"FORBIDDEN"},403);
  return reply({permissions:PERMISSIONS,role_ceilings:Object.fromEntries(Object.entries(ROLE_CEILINGS).map(([role,keys])=>[role,[...keys].sort()]))});
 }
 
 export async function listUserPermissions(url:URL,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await allowed(env,actor,"permissions.read")))return reply({error:"FORBIDDEN"},403);
+ if(!(await allowed(env,actor,"permissions.read")))return reply({error:"FORBIDDEN"},403);
  const userId=url.searchParams.get("user_id")||"";
  if(!idOk(userId))return reply({error:"INVALID_USER_ID"},400);
  const target=await env.DB.prepare("SELECT id,role,is_active FROM users WHERE id=?").bind(userId).first<{id:string;role:string;is_active:number}>();
@@ -45,7 +45,7 @@ export async function listUserPermissions(url:URL,env:Env,actor:Session):Promise
 }
 
 export async function setUserPermissionOverride(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await allowed(env,actor,"permissions.manage")))return reply({error:"FORBIDDEN"},403);
+ if(!(await allowed(env,actor,"permissions.manage")))return reply({error:"FORBIDDEN"},403);
  let data:Record<string,unknown>;try{data=await read(req)}catch{return reply({error:"INVALID_REQUEST"},400)}
  const userId=data.user_id,permissionKey=data.permission_key,effect=data.effect,reason=typeof data.reason==="string"?data.reason.trim():"",key=data.idempotency_key;
  if(!idOk(userId)||userId===actor.userId||typeof permissionKey!=="string"||!(PERMISSIONS as readonly string[]).includes(permissionKey)||

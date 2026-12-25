@@ -48,9 +48,9 @@ export async function listEmployees(request: Request, env: Env, session: Session
   if (session.role === "general_supervisor") {
     conditions.push("EXISTS (SELECT 1 FROM general_supervisor_assignments gsa WHERE gsa.supervisor_user_id = ? AND gsa.employee_id = e.id AND gsa.is_active = 1)");
     bindings.push(session.userId);
-  } else if (session.role !== "ops_manager" && session.role !== "gm" && session.role !== "deputy_accounts") {
-    return reply({ error: "FORBIDDEN" }, 403);
   }
+  // Any other role reaches this list only through employees.read, which is the whole test: a granted
+  // key opens the route, and a role name does not add a second lock the key cannot open.
 
   const siteId = url.searchParams.get("site_id");
   if (siteId) {

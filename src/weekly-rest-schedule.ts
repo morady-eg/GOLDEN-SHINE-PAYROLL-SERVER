@@ -28,7 +28,7 @@ async function replay(env:Env,actor:Session,key:string,requestHash:string){
 function keyOk(v:unknown):v is string{return typeof v==="string"&&/^[A-Za-z0-9._:-]{8,128}$/.test(v);}
 
 export async function listEmployeeWeeklyRest(url:URL,env:Env,actor:Session){
- if(actor.role!=="ops_manager"||!(await permitted(env,actor)))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor)))return json({error:"FORBIDDEN"},403);
  const employeeId=url.searchParams.get("employee_id")||"";
  if(!idOk(employeeId))return json({error:"INVALID_EMPLOYEE"},400);
  const employee=await env.DB.prepare("SELECT id,employee_code,full_name,employment_status,hired_at FROM employees WHERE id=?").bind(employeeId).first();
@@ -40,7 +40,7 @@ export async function listEmployeeWeeklyRest(url:URL,env:Env,actor:Session){
 }
 
 export async function deleteEmployeeWeeklyRest(req:Request,env:Env,actor:Session){
- if(actor.role!=="ops_manager"||!(await permitted(env,actor)))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor)))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const scheduleId=d.schedule_id,key=d.idempotency_key;
  if(!idOk(scheduleId)||!keyOk(key))return json({error:"INVALID_REQUEST"},400);
@@ -76,7 +76,7 @@ export async function deleteEmployeeWeeklyRest(req:Request,env:Env,actor:Session
 }
 
 export async function setEmployeeWeeklyRest(req:Request,env:Env,actor:Session){
- if(actor.role!=="ops_manager"||!(await permitted(env,actor)))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor)))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const employeeId=d.employee_id,day=d.day_of_week,effective=d.effective_from,key=d.idempotency_key;
  if(!idOk(employeeId)||!Number.isInteger(day)||Number(day)<0||Number(day)>6||!dateOnly(effective)||!keyOk(key))return json({error:"INVALID_REQUEST"},400);

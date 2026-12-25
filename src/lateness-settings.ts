@@ -112,7 +112,9 @@ export async function getLatenessSettings(env:Env,actor:Session):Promise<Respons
 }
 
 export async function saveLatenessSettings(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await allowed(env,actor,"attendance.edit")))return json({error:"FORBIDDEN"},403);
+ // The lateness switch is the deduction itself. It is a reserved key (attendance.rules): only ops
+ // can ever hold it, and the reservation — not a role check in the handler — is what keeps it there.
+ if(!(await allowed(env,actor,"attendance.rules")))return json({error:"FORBIDDEN"},403);
  let body:Record<string,unknown>;
  try{body=await read(req);}catch{return json({error:"INVALID_BODY"},400);}
  const reason=typeof body.reason==="string"?body.reason.trim():"";

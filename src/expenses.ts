@@ -132,7 +132,7 @@ export async function decideDeduction(req:Request,env:Env,actor:Session):Promise
 
 
 export async function createAdminExpense(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await permitted(env,actor,"expenses.admin")))return json({error:"FORBIDDEN"},403);
+ if(!(await permitted(env,actor,"expenses.admin")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const employeeId=d.employee_id,amount=d.amount_piasters,description=typeof d.description==="string"?d.description.trim():"";
  const key=typeof d.idempotency_key==="string"?d.idempotency_key.trim():"";

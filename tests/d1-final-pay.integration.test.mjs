@@ -307,9 +307,15 @@ test("closed payroll period rejects direct D1 writes, updates, deletes, and reop
  await assert.rejects(()=>db.prepare("INSERT INTO payroll_period_roster_manifests VALUES(?,2,'2026-12-31T00:00:00.000Z')").bind(period).run(),/PAYROLL_PERIOD_CLOSED_IMMUTABLE|PAYROLL_APPROVAL_FREEZES_PERIOD/);
 });
  
-test("final-pay endpoint is Ops-only and rejects closed periods",async()=>{
- const denied=await result(await createPayrollFinalPaySnapshots(req("deputy-final-pay-key-0001"),env,deputy));
- assert.equal(denied.status,403);
+test("final-pay takes the reserved payroll.approve and rejects closed periods",async()=>{
+ // payroll.approve is reserved (it can never be granted) but it is in the deputy GM's role ceiling:
+ // month-end approval is his by the user's rule. The gate is the key, so he passes it and meets the
+ // closed-period rule; a caller without the key does not get past the gate at all.
+ const withoutKey=await result(await createPayrollFinalPaySnapshots(req("employee-final-pay-key-0001"),env,employeeSession));
+ assert.equal(withoutKey.status,403);
+ const deputyPastTheGate=await result(await createPayrollFinalPaySnapshots(req("deputy-final-pay-key-0001"),env,deputy));
+ assert.equal(deputyPastTheGate.status,409);
+ assert.equal(deputyPastTheGate.body.error,"PAYROLL_PERIOD_CLOSED");
  const closedPeriod=await db.prepare("SELECT status FROM payroll_periods WHERE id=?").bind(period).first();
  assert.equal(closedPeriod.status,"closed");
  const closed=await result(await createPayrollFinalPaySnapshots(req("closed-final-pay-key-0001"),env,ops));

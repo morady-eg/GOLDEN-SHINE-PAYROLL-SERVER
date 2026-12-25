@@ -80,7 +80,7 @@ export async function reportAppUpdate(req:Request,env:Env,actor:Session):Promise
 }
 
 export async function createAppRelease(req:Request,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("employees.manage"))return json({error:"FORBIDDEN"},403);
+ if(!(await loadPermissions(env,actor)).includes("app.releases"))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await readBody(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const app=d.app,versionCode=d.version_code,versionName=text(d.version_name,40),apkUrl=text(d.apk_url,500),sha256=text(d.sha256,64).toLowerCase(),notes=text(d.notes,2000),required=d.required,mandatoryAt=d.mandatory_at===null||d.mandatory_at===undefined?"":text(d.mandatory_at,40);
  if(!validApp(app)||!Number.isSafeInteger(versionCode)||Number(versionCode)<1||!versionName||!validApkUrl(apkUrl)||!validSha(sha256)||typeof required!=="boolean"||(required&&!mandatoryAt)|| (mandatoryAt&&Number.isNaN(Date.parse(mandatoryAt))))return json({error:"INVALID_RELEASE"},400);
@@ -97,7 +97,7 @@ export async function createAppRelease(req:Request,env:Env,actor:Session):Promis
 }
 
 export async function listAppReleases(url:URL,env:Env,actor:Session):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("employees.manage"))return json({error:"FORBIDDEN"},403);
+ if(!(await loadPermissions(env,actor)).includes("app.releases"))return json({error:"FORBIDDEN"},403);
  const app=url.searchParams.get("app")||"";
  if(app&&!validApp(app))return json({error:"INVALID_APP_VERSION_QUERY"},400);
  const rows=await env.DB.prepare("SELECT id,app,version_code,version_name,apk_url,sha256,notes,is_required,mandatory_at,created_at FROM app_releases WHERE (?='' OR app=?) ORDER BY app,version_code DESC LIMIT 100").bind(app,app).all();
@@ -105,7 +105,7 @@ export async function listAppReleases(url:URL,env:Env,actor:Session):Promise<Res
 }
 
 export async function updateAppRelease(req:Request,env:Env,actor:Session,releaseId:string):Promise<Response>{
- if(actor.role!=="ops_manager"||!(await loadPermissions(env,actor)).includes("employees.manage"))return json({error:"FORBIDDEN"},403);
+ if(!(await loadPermissions(env,actor)).includes("app.releases"))return json({error:"FORBIDDEN"},403);
  if(!/^[0-9a-f-]{36}$/i.test(releaseId))return json({error:"INVALID_RELEASE"},400);
  let d:Record<string,unknown>;try{d=await readBody(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const notes=d.notes===undefined?undefined:text(d.notes,2000);
