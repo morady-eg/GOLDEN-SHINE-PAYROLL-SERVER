@@ -132,7 +132,7 @@ export function derivePayableDays(input: PayableDaysInput): PayableDaysResult {
       }
       if (row.status === "approved") {
         approvedRest.add(row.rest_date);
-        approvedRestWeeks.add(mondayOf(row.rest_date));
+        if (!attendance.has(row.rest_date)) approvedRestWeeks.add(mondayOf(row.rest_date));
       }
     }
     const scheduleDates = new Set<string>();
