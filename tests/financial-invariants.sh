@@ -143,7 +143,7 @@ expect_fail "PERMISSION_OVERRIDE_ACTOR_OR_TARGET_INVALID" "INSERT INTO user_perm
 expect_fail "PERMISSION_OVERRIDE_ACTOR_OR_TARGET_INVALID" "INSERT INTO user_permission_overrides(user_id,permission_key,effect,changed_by,reason,request_id) VALUES('deputy_user','employees.read','revoke','gm_user','Non Ops actor','permission-override-nonops-0001');"
 expect_fail "PERMISSION_OVERRIDE_ACTOR_OR_TARGET_INVALID" "INSERT INTO user_permission_overrides(user_id,permission_key,effect,changed_by,reason,request_id) VALUES('deputy_user','employees.read','grant','ops','Ineffective grant','permission-override-grant-0001');"
 expect_fail "PERMISSION_OVERRIDE_DELETE_FORBIDDEN" "DELETE FROM user_permission_overrides WHERE user_id='deputy_user' AND permission_key='employees.read';"
-sql "UPDATE user_permission_overrides SET effect='revoke',changed_by='ops',reason='Update restriction',request_id='permission-override-restore-0001' WHERE user_id='deputy_user' AND permission_key='employees.read';"
+sql "UPDATE user_permission_overrides SET effect='grant',changed_by='ops',reason='Restore role default',request_id='permission-override-restore-0001' WHERE user_id='deputy_user' AND permission_key='employees.read';"
 [ "$(sql "SELECT COUNT(*) FROM audit_events WHERE action IN ('user_permission_override.created','user_permission_override.updated') AND target_id='deputy_user:employees.read';")" = "2" ] || fail "permission override changes were not audited"
 
 sql "
