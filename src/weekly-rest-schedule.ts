@@ -50,14 +50,21 @@ export async function setEmployeeWeeklyRest(req:Request,env:Env,actor:Session){
  if(employee.employment_status!=="active"||!employee.hired_at)return json({error:"ACTIVE_EMPLOYEE_WITH_HIRE_DATE_REQUIRED"},409);
  if(effective<employee.hired_at.slice(0,10))return json({error:"EFFECTIVE_DATE_BEFORE_HIRE"},400);
  const activity=await env.DB.prepare("SELECT MAX(a.work_date) AS last_attendance,(SELECT MAX(w.rest_date) FROM weekly_rest_requests w WHERE w.employee_id=?) AS last_rest FROM attendance_days a WHERE a.employee_id=?").bind(employeeId,employeeId).first<{last_attendance:string|null;last_rest:string|null}>();
- const lastActivity=[activity?.last_attendance,activity?.last_rest].filter((x):x is string=>!!x).sort().at(-1);
- if(lastActivity&&(effective<=lastActivity||effective<cairoToday()))return json({error:"SCHEDULE_WOULD_REWRITE_ATTENDANCE_OR_REST"},409);
  const latest=await env.DB.prepare("SELECT effective_from,day_of_week FROM employee_weekly_rest_schedules WHERE employee_id=? ORDER BY effective_from DESC LIMIT 1").bind(employeeId).first<{effective_from:string;day_of_week:number}>();
  if(latest){
+  const lastActivity=[activity?.last_attendance,activity?.last_rest].filter((x):x is string=>!!x).sort().at(-1);
+  if(lastActivity&&(effective<=lastActivity||effective<cairoToday()))return json({error:"SCHEDULE_WOULD_REWRITE_ATTENDANCE_OR_REST"},409);
   if(effective<cairoToday())return json({error:"PAST_SCHEDULE_CHANGE_FORBIDDEN"},400);
   if(effective<=latest.effective_from)return json({error:"SCHEDULE_MUST_BE_CHRONOLOGICAL"},409);
   if(Number(latest.day_of_week)===Number(day))return json({error:"SAME_WEEKLY_REST_DAY"},409);
  }else{
+  // First schedule for this employee. It may start on the hire date even when that date
+  // is in the past and the employee has already worked: without it the month can never be
+  // calculated. It still may not contradict days already recorded, so the new rest day
+  // must not be a day the employee already worked, and must not contradict a rest day
+  // already requested, at or after the effective date.
+  const conflict=await env.DB.prepare("SELECT 1 FROM attendance_days a WHERE a.employee_id=? AND a.work_date>=? AND CAST(strftime('%w',a.work_date) AS INTEGER)=? UNION ALL SELECT 1 FROM weekly_rest_requests w WHERE w.employee_id=? AND w.rest_date>=? AND w.status IN ('pending_ops','approved') AND CAST(strftime('%w',w.rest_date) AS INTEGER)<>? LIMIT 1").bind(employeeId,effective,day,employeeId,effective,day).first();
+  if(conflict)return json({error:"SCHEDULE_WOULD_REWRITE_ATTENDANCE_OR_REST"},409);
   const snap=await env.DB.prepare("SELECT 1 FROM payroll_period_employees pe JOIN payroll_periods p ON p.id=pe.payroll_period_id WHERE pe.employee_id=? AND ?<=date(p.month_key||'-01','+1 month','-1 day') LIMIT 1").bind(employeeId,effective).first();
   if(snap)return json({error:"SCHEDULE_WOULD_REWRITE_PAYROLL_SNAPSHOT"},409);
  }

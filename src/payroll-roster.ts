@@ -46,7 +46,7 @@ export async function freezePayrollRoster(req:Request,env:Env,actor:Session):Pro
     WHERE e.employment_status IN ('active','suspended','terminated')
      AND e.hired_at<=? AND (e.employment_status<>'terminated' OR e.terminated_at>=?)
     ORDER BY e.id`).bind(periodId,last,first),
-   env.DB.prepare("INSERT INTO payroll_period_roster_manifests(payroll_period_id,roster_frozen_at,roster_employee_count,roster_request_id,created_by_user_id) SELECT ?,?,(SELECT COUNT(*) FROM payroll_period_roster WHERE payroll_period_id=?),?,?,? WHERE EXISTS(SELECT 1 FROM payroll_periods WHERE id=? AND status='open')").bind(periodId,at,periodId,requestId,actor.userId,periodId),
+   env.DB.prepare("INSERT INTO payroll_period_roster_manifests(payroll_period_id,roster_frozen_at,roster_employee_count,roster_request_id,created_by_user_id) SELECT ?,?,(SELECT COUNT(*) FROM payroll_period_roster WHERE payroll_period_id=?),?,? WHERE EXISTS(SELECT 1 FROM payroll_periods WHERE id=? AND status='open')").bind(periodId,at,periodId,requestId,actor.userId,periodId),
    env.DB.prepare(`UPDATE idempotency_keys SET status='completed',response_json=${responseSql},completed_at=? WHERE actor_user_id=? AND idempotency_key=? AND request_hash=? AND status='processing'`).bind(periodId,period.month_key,periodId,at,requestId,at,actor.userId,key,requestHash)
   ]);
   if(results[0].meta.changes<1||results[2].meta.changes<1||results[3].meta.changes<1)throw new Error("ROSTER_FREEZE_CONFLICT");
