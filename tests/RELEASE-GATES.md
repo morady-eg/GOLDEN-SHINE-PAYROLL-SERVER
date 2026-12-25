@@ -16,7 +16,8 @@
 - [ ] Password reset does not unblock a blocked device.
 - [x] Financial creation/decision audit rows are written in the same SQLite transaction; append-only audit tables reject update/delete (SQLite behavior test).
 - [ ] Payroll is deterministic and matches the reference engine.
-- [ ] Verify deputy approval digest and approval/close sequence against actual D1 with concurrent requests.
+- [x] Local Miniflare D1 verifies the approval digest/close sequence, immutable approval and period identity, and concurrent monthly deduction-cap writes.
+- [ ] Verify remote Cloudflare D1 batch rollback and concurrent duplicate Worker requests on Staging before production.
 
 - [ ] Login rejects unknown users and wrong passwords without revealing which field failed.
 - [ ] Login rate limit persists across Worker instances and fails closed on D1 errors.
