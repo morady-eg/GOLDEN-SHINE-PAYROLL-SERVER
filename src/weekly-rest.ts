@@ -27,17 +27,27 @@ export async function requestWeeklyRest(req:Request,env:Env,actor:Session){
  if(!(await permitted(env,actor,"requests.add")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
  const target=d.employee_id;
- // Two ways in: an explicit rest_date (kept working), or week_start + weekday, which the server turns
- // into the date. The weekday form is the one the screen uses.
  let day:string;
- if(d.week_start!==undefined||d.weekday!==undefined){
-  const weekStart=d.week_start,weekday=weekdayIndex(d.weekday);
-  if(!dateOnly(weekStart))return json({error:"INVALID_WEEK_START"},400);
-  if(mondayOf(weekStart)!==weekStart)return json({error:"WEEK_START_NOT_MONDAY"},400);
-  if(weekday===null)return json({error:"INVALID_WEEKDAY"},400);
-  day=addDays(weekStart,weekday);
-  if(day.slice(0,7)!==weekStart.slice(0,7))return json({error:"REST_DATE_OUTSIDE_MONTH",rest_date:day,week_start:weekStart},400);
-  if(day<cairoToday())return json({error:"REST_DATE_PASSED",rest_date:day},409);
+ // Three ways in. `week_start` + `weekday` is the explicit form. `weekday` alone is the screen's form:
+ // it picks a weekday and has no week in mind, so the server takes the NEAREST UPCOMING date for that
+ // weekday from today in Cairo - today included. It never falls back to "the current week", because
+ // that can land in the past and turn a clear request into a refusal. `rest_date` is the old form.
+ const hasWeekStart=d.week_start!==undefined&&d.week_start!==null;
+ const weekday=weekdayIndex(d.weekday);
+ if(hasWeekStart||d.weekday!==undefined){
+  if(hasWeekStart){
+   const weekStart=d.week_start;
+   if(!dateOnly(weekStart))return json({error:"INVALID_WEEK_START"},400);
+   if(mondayOf(weekStart)!==weekStart)return json({error:"WEEK_START_NOT_MONDAY"},400);
+   if(weekday===null)return json({error:"INVALID_WEEKDAY"},400);
+   day=addDays(weekStart,weekday);
+   if(day.slice(0,7)!==weekStart.slice(0,7))return json({error:"REST_DATE_OUTSIDE_MONTH",rest_date:day,week_start:weekStart},400);
+   if(day<cairoToday())return json({error:"REST_DATE_PASSED",rest_date:day},409);
+  }else{
+   if(weekday===null)return json({error:"INVALID_WEEKDAY"},400);
+   const today=cairoToday();
+   day=addDays(today,(weekday-weekdayOf(today)+7)%7);
+  }
  }else{
   if(!dateOnly(d.rest_date))return json({error:"INVALID_REST_DATE"},400);
   day=d.rest_date as string;

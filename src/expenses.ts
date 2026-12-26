@@ -3,7 +3,7 @@ import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
 import { validMonthFilter } from "./month-filter.ts";
 import { withMoneyView, monthStatusMap } from "./money-view.ts";
-import { deductionLabel, earningLabel } from "./money-labels.ts";
+import { deductionLabel, earningLabel, statusLabel } from "./money-labels.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -200,26 +200,85 @@ export async function cancelExpense(req:Request,env:Env,actor:Session,expenseId:
  return json({ok:true,expense_request_id:expenseId,deduction_id:row.deduction_id,status:"cancelled",request_id:requestId});
 }
 
+// The log tabs, in the order the screen shows them.
+const MOVEMENT_GROUPS=["extra_shifts","bonuses","expenses","penalties"] as const;
 // GET /me/movements?month=: every money movement of the month in one list, so the month screen does
-// not stitch four routes together. Every amount carries its ready EGP string.
+// not stitch four routes together. Each row says what it is (`label_ar`, `group`), which way the money
+// moved (`kind` plus a signed amount), when it happened (`date`, `at`), where it stands (`status`,
+// `status_label_ar`) and why (`description`). The whole month comes back in one answer: no paging.
 export async function myMovements(url:URL,env:Env,actor:Session){
  if(!(await permitted(env,actor,"self.payroll.read")))return json({error:"FORBIDDEN"},403);
  if(!actor.employeeId)return json({error:"NOT_AN_EMPLOYEE"},403);
  const month=url.searchParams.get("month")||cairoMonth();
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return json({error:"INVALID_MONTH"},400);
  const period=await env.DB.prepare("SELECT id,status FROM payroll_periods WHERE month_key=?").bind(month).first<{id:string;status:string}>();
- const base={month,month_status:period?period.status:"open",currency:"EGP",unit:"piaster",movements:[] as Array<Record<string,unknown>>};
+ const emptyByGroup:Record<string,{piasters:number;egp:string}>={};
+ for(const group of MOVEMENT_GROUPS)emptyByGroup[group]={piasters:0,egp:egp(0)};
+ const base={month,month_status:period?period.status:"open",currency:"EGP",unit:"piaster",count:0,totals:{earnings_piasters:0,deductions_piasters:0,net_piasters:0,by_group:emptyByGroup},movements:[] as Array<Record<string,unknown>>};
  if(!period)return json(base);
  const pe=await env.DB.prepare("SELECT id FROM payroll_period_employees WHERE payroll_period_id=? AND employee_id=?").bind(period.id,actor.employeeId).first<{id:string}>();
  if(!pe)return json(base);
- const deductions=await env.DB.prepare("SELECT d.id,d.category,d.amount_piasters,d.status,d.created_at,d.source_id,x.description FROM deduction_ledger d LEFT JOIN expense_requests x ON x.id=d.source_id AND d.category='expense' WHERE d.payroll_period_employee_id=? AND d.status NOT IN ('cancelled') ORDER BY d.created_at DESC").bind(pe.id).all<{id:string;category:string;amount_piasters:number;status:string;created_at:string;source_id:string;description:string|null}>();
- const earnings=await env.DB.prepare("SELECT id,earning_type,amount_piasters,description,created_at FROM payroll_earnings WHERE payroll_period_employee_id=? ORDER BY created_at DESC").bind(pe.id).all<{id:string;earning_type:string;amount_piasters:number;description:string;created_at:string}>();
+ type DeductionRow={id:string;category:string;amount_piasters:number;status:string;created_at:string;source_id:string;expense_description:string|null;penalty_reason:string|null;incident_date:string|null};
+ const deductions=await env.DB.prepare(`SELECT d.id,d.category,d.amount_piasters,d.status,d.created_at,d.source_id,
+  x.description AS expense_description,p.reason AS penalty_reason,p.incident_date
+  FROM deduction_ledger d
+  LEFT JOIN expense_requests x ON x.id=d.source_id AND d.category='expense'
+  LEFT JOIN penalty_requests p ON p.id=d.source_id AND d.category='penalty'
+  WHERE d.payroll_period_employee_id=? AND d.status NOT IN ('cancelled') ORDER BY d.created_at DESC`).bind(pe.id).all<DeductionRow>();
+ type EarningRow={id:string;earning_type:string;amount_piasters:number;description:string;created_at:string;source_id:string;shift_date:string|null;bonus_reason:string|null};
+ const earnings=await env.DB.prepare(`SELECT e.id,e.earning_type,e.amount_piasters,e.description,e.created_at,e.source_id,
+  s.application_date AS shift_date,b.reason AS bonus_reason
+  FROM payroll_earnings e
+  LEFT JOIN extra_shift_requests s ON e.earning_type='extra_shift' AND s.id=e.source_id
+  LEFT JOIN bonus_awards b ON e.earning_type='bonus' AND b.id=e.source_id
+  WHERE e.payroll_period_employee_id=? ORDER BY e.created_at DESC`).bind(pe.id).all<EarningRow>();
+ // A lateness charge is not a ledger row: the engine keeps it in its own reservation, so the month
+ // screen has to read it from there or it would be the one charge the employee never sees.
+ type LatenessRow={id:string;status:string;chargeable_late_minutes:number|null;amount_piasters:number|null;created_at:string};
+ const lateness=await env.DB.prepare("SELECT id,status,chargeable_late_minutes,amount_piasters,created_at FROM payroll_lateness_reservations WHERE payroll_period_employee_id=? AND amount_piasters IS NOT NULL AND amount_piasters>0").bind(pe.id).all<LatenessRow>();
+ const day=(at:string)=>String(at).slice(0,10);
+ // SQLite writes `YYYY-MM-DD HH:MM:SS` and some rows are written as ISO; the app gets one shape.
+ const isoAt=(value:string)=>/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(String(value))?`${String(value).replace(" ","T")}Z`:String(value);
  const movements=[
   // One sign rule: money leaving the employee is negative, money added is positive.
-  ...(deductions.results||[]).map(row=>({id:row.id,type:row.category,...deductionLabel(row.category),date:row.created_at,amount_piasters:-row.amount_piasters,amount_egp:egp(-row.amount_piasters),status:row.status,description:row.description??null,source_id:row.source_id})),
-  ...(earnings.results||[]).map(row=>({id:row.id,type:row.earning_type,...earningLabel(row.earning_type),date:row.created_at,amount_piasters:row.amount_piasters,amount_egp:egp(row.amount_piasters),status:"approved",description:row.description,source_id:null}))
- ].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
- return json({...base,movements});
+  ...(deductions.results||[]).map(row=>({
+   id:row.id,kind:"deduction",type:row.category,...deductionLabel(row.category),
+   date:row.incident_date??day(row.created_at),at:isoAt(row.created_at),
+   amount_piasters:-row.amount_piasters,amount_egp:egp(-row.amount_piasters),
+   status:row.status,status_label_ar:statusLabel(row.status),
+   description:row.category==="penalty"?row.penalty_reason:row.expense_description,
+   site:null,source_id:row.source_id,
+  })),
+  ...(lateness.results||[]).map(row=>({
+   id:row.id,kind:"deduction",type:"lateness",...deductionLabel("lateness"),
+   date:day(row.created_at),at:isoAt(row.created_at),
+   amount_piasters:-Number(row.amount_piasters??0),amount_egp:egp(-Number(row.amount_piasters??0)),
+   status:row.status,status_label_ar:statusLabel(row.status),
+   description:row.chargeable_late_minutes===null?null:`تأخير ${row.chargeable_late_minutes} دقيقة`,
+   site:null,source_id:null,
+  })),
+  ...(earnings.results||[]).map(row=>({
+   id:row.id,kind:"earning",type:row.earning_type,...earningLabel(row.earning_type),
+   date:row.shift_date??day(row.created_at),at:isoAt(row.created_at),
+   amount_piasters:row.amount_piasters,amount_egp:egp(row.amount_piasters),
+   status:"approved",status_label_ar:statusLabel("approved"),
+   description:row.earning_type==="bonus"?(row.bonus_reason??row.description):row.description,
+   site:null,source_id:row.source_id,
+  }))
+ ].sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+ const earningsTotal=movements.filter(x=>x.kind==="earning").reduce((sum,x)=>sum+Number(x.amount_piasters),0);
+ const deductionsTotal=movements.filter(x=>x.kind==="deduction").reduce((sum,x)=>sum+Number(x.amount_piasters),0);
+ // The log tabs each show their own total, so the server sums per group. All four groups are always
+ // present, zero included: an empty tab shows "0.00", not a dash.
+ const byGroup:Record<string,{piasters:number;egp:string}>={};
+ for(const group of MOVEMENT_GROUPS)byGroup[group]={piasters:0,egp:egp(0)};
+ for(const row of movements){
+  const group=String(row.group??"");
+  if(!byGroup[group])continue;
+  byGroup[group].piasters+=Number(row.amount_piasters);
+ }
+ for(const group of MOVEMENT_GROUPS)byGroup[group].egp=egp(byGroup[group].piasters);
+ return json({...base,count:movements.length,totals:{earnings_piasters:earningsTotal,deductions_piasters:deductionsTotal,net_piasters:earningsTotal+deductionsTotal,by_group:byGroup},movements});
 }
 
 type ExpenseCap={cap_piasters:number;used_piasters:number;remaining_piasters:number;amount_piasters:number};

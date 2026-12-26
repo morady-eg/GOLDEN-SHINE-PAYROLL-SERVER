@@ -127,6 +127,45 @@ test("an employee with no rest day on record gets no invented day and no budget"
  assert.equal(body.month_used,0);
 });
 
+test("weekday alone books the nearest upcoming that weekday, never the current week",async()=>{
+ const today=cairoToday(),todayWeekday=weekdayOf(today);
+ // A weekday that is not today: the next time it comes round.
+ const other=(todayWeekday+2)%7;
+ const res=await requestWeeklyRest(post("/leave/weekly-rest",{weekday:other}),env,emp2Session);
+ assert.equal(res.status,200);
+ const body=await res.json();
+ const expected=addDays(today,(other-todayWeekday+7)%7);
+ assert.equal(body.rest_date,expected,"the nearest upcoming weekday, not the one that already passed");
+ assert.ok(body.rest_date>=today);
+ assert.equal(body.week_start,mondayOf(body.rest_date));
+});
+
+test("weekday alone with today's own weekday books today",async()=>{
+ const today=cairoToday();
+ const res=await requestWeeklyRest(post("/leave/weekly-rest",{weekday:weekdayOf(today)}),env,emp2Session);
+ assert.equal(res.status,200);
+ const body=await res.json();
+ assert.equal(body.rest_date,today,"today is upcoming, so it is allowed");
+ assert.equal(body.week_start,mondayOf(today));
+});
+
+test("an explicit week_start in the past is still refused, even with a weekday",async()=>{
+ const before=await countRequests();
+ // A past week whose Monday and Wednesday sit in the same month, so the refusal under test is the
+ // past date and not the month rule.
+ const today=cairoToday();
+ let pastMonday=null;
+ for(let k=1;k<=8;k+=1){
+  const candidate=mondayOf(addDays(today,-7*k));
+  if(addDays(candidate,3).slice(0,7)===candidate.slice(0,7)&&addDays(candidate,3)<today){pastMonday=candidate;break;}
+ }
+ assert.ok(pastMonday,"a past week inside one month");
+ const res=await requestWeeklyRest(post("/leave/weekly-rest",{week_start:pastMonday,weekday:3}),env,emp2Session);
+ assert.equal(res.status,409);
+ assert.equal((await res.json()).error,"REST_DATE_PASSED");
+ assert.equal(await countRequests(),before);
+});
+
 test("an unknown month is refused instead of guessed",async()=>{
  const res=await listWeeklyRest(new URL("https://local.test/leave/mine?month=2026-13"),env,empSession);
  assert.equal(res.status,400);
