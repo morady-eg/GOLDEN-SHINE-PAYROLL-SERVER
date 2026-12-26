@@ -1,6 +1,7 @@
 import type { Env, Session } from "./identity.ts";
 import { formatPiasters } from "./pdf-report.ts";
 import { loadPermissions, appAccess } from "./authorization.ts";
+import { deductionLabel, earningLabel } from "./money-labels.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const monthOk=(v:string)=>monthOkPattern.test(v);
@@ -37,7 +38,9 @@ export async function authMe(env:Env,session:Session){
 }
 
 export function money(piasters:number|null|undefined):Money{
- const value=Math.trunc(Number(piasters??0));
+ // `-0` is normalised to `0`: a deduction of nothing is zero, not a negative zero the app would have
+ // to special-case.
+ const value=Math.trunc(Number(piasters??0))||0;
  // `egp` is the string the app shows as-is: no division anywhere in the client, and the piasters
  // stay for exactness.
  return {piasters:value,amount:formatPiasters(value),egp:formatPiasters(value),currency:CURRENCY,unit:"piaster"};
@@ -95,15 +98,17 @@ export async function myPayslip(env:Env,actor:Session,month:string,requestedEmpl
   base_pay:money(final?final.base_pay_piasters:calculation.base_pay_piasters),
   earnings:{
    total:money(final?final.earnings_total_piasters:earningsTotal),
-   items:(earnings.results||[]).map(row=>({type:row.earning_type,amount:money(row.amount_piasters),description:row.description,at:row.created_at})),
+   items:(earnings.results||[]).map(row=>({type:row.earning_type,...earningLabel(row.earning_type),amount:money(row.amount_piasters),description:row.description,at:row.created_at})),
   },
   deductions:{
-   requested:money(final?final.deductions_requested_piasters:0),
-   withheld:money(final?final.deductions_withheld_piasters:0),
-   uncollected:money(final?final.deductions_uncollected_piasters:0),
-   items:(deductions.results||[]).map(row=>({category:row.category,amount:money(row.amount_piasters),status:row.status,at:row.created_at})),
+   // One sign rule: a deduction is a negative amount in piasters and in the ready EGP string, so the
+   // app never flips a sign and net = base + earnings + withheld.
+   requested:money(-(final?final.deductions_requested_piasters:0)),
+   withheld:money(-(final?final.deductions_withheld_piasters:0)),
+   uncollected:money(-(final?final.deductions_uncollected_piasters:0)),
+   items:(deductions.results||[]).map(row=>({category:row.category,...deductionLabel(row.category),amount:money(-row.amount_piasters),status:row.status,at:row.created_at})),
   },
-  lateness:lateness?{status:lateness.status,chargeable_minutes:lateness.chargeable_late_minutes,amount:money(lateness.amount_piasters),blocker:lateness.blocker_code}:null,
+  lateness:lateness?{status:lateness.status,chargeable_minutes:lateness.chargeable_late_minutes,...deductionLabel("lateness"),amount:money(lateness.amount_piasters===null?null:-lateness.amount_piasters),blocker:lateness.blocker_code}:null,
   gross_entitlement:final?money(final.gross_entitlement_piasters):null,
   net_pay:final?money(final.net_pay_piasters):null,
   source:final?"payroll_final_pay_snapshots":"payroll_day_calculations",

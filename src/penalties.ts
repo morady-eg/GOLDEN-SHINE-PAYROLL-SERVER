@@ -1,6 +1,7 @@
 import { MAX_BODY_BYTES } from "./api.ts";
 import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
+import { deductionLabel } from "./money-labels.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -98,7 +99,13 @@ export async function listPenalties(url:URL,env:Env,actor:Session):Promise<Respo
  sql+=" ORDER BY d.created_at DESC,d.id DESC LIMIT ?";
  binds.push(limitRaw);
  const rows=await env.DB.prepare(sql).bind(...binds).all();
- return json({penalties:rows.results||[]});
+ // A penalty row is money leaving the employee: negative, like every other deduction, and labelled
+ // by the server. The rule's own price on /finance/penalty-rules stays a positive price.
+ return json({penalties:((rows.results||[]) as Array<Record<string,unknown>>).map(row=>({
+  ...row,
+  ...deductionLabel("penalty"),
+  amount_piasters:-Math.abs(Number(row.amount_piasters??0)),
+ }))});
 }
 
 export async function decidePenalty(req:Request,env:Env,actor:Session):Promise<Response>{

@@ -8,6 +8,16 @@ const uuid=()=>crypto.randomUUID();
 const now=()=>new Date().toISOString();
 const dateOnly=(v:unknown):v is string=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 function cairoToday(){const p=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${p.year}-${p.month}-${p.day}`;}
+const WEEKDAY_NAMES=["sunday","monday","tuesday","wednesday","thursday","friday","saturday"];
+// The app picks a weekday, not a date: the server turns it into the date, so a wrong week start or a
+// timezone slip cannot book a paid day in the wrong place.
+function weekdayIndex(value:unknown):number|null{
+ if(typeof value==="number"&&Number.isInteger(value)&&value>=0&&value<=6)return value;
+ if(typeof value==="string"){const index=WEEKDAY_NAMES.indexOf(value.trim().toLowerCase());if(index>=0)return index;}
+ return null;
+}
+function addDays(date:string,days:number){const d=new Date(date+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
+function weekdayOf(date:string){return new Date(date+"T12:00:00Z").getUTCDay();}
 function mondayOf(date:string){const d=new Date(date+"T12:00:00Z");const day=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-day);return d.toISOString().slice(0,10);}
 async function body(req:Request){const len=Number(req.headers.get("content-length")||0);if(len> MAX_BODY_BYTES||!req.body)throw new Error("BODY");const reader=req.body.getReader();const chunks:Uint8Array[]=[];let n=0;while(true){const x=await reader.read();if(x.done)break;n+=x.value.byteLength;if(n> MAX_BODY_BYTES){await reader.cancel();throw new Error("SIZE");}chunks.push(x.value);}const bytes=new Uint8Array(n);let p=0;for(const c of chunks){bytes.set(c,p);p+=c.length;}const v=JSON.parse(new TextDecoder().decode(bytes));if(!v||typeof v!=="object"||Array.isArray(v))throw new Error("JSON");return v as Record<string,unknown>;}
 function idOk(v:unknown):v is string{return typeof v==="string"&&/^[0-9a-f-]{36}$/i.test(v);}
@@ -16,8 +26,23 @@ async function permitted(env:Env,s:Session,key:string){return (await loadPermiss
 export async function requestWeeklyRest(req:Request,env:Env,actor:Session){
  if(!(await permitted(env,actor,"requests.add")))return json({error:"FORBIDDEN"},403);
  let d:Record<string,unknown>;try{d=await body(req)}catch{return json({error:"INVALID_REQUEST"},400)}
- const day=d.rest_date,target=d.employee_id;
- if(!dateOnly(day)||day<cairoToday())return json({error:"INVALID_REST_DATE"},400);
+ const target=d.employee_id;
+ // Two ways in: an explicit rest_date (kept working), or week_start + weekday, which the server turns
+ // into the date. The weekday form is the one the screen uses.
+ let day:string;
+ if(d.week_start!==undefined||d.weekday!==undefined){
+  const weekStart=d.week_start,weekday=weekdayIndex(d.weekday);
+  if(!dateOnly(weekStart))return json({error:"INVALID_WEEK_START"},400);
+  if(mondayOf(weekStart)!==weekStart)return json({error:"WEEK_START_NOT_MONDAY"},400);
+  if(weekday===null)return json({error:"INVALID_WEEKDAY"},400);
+  day=addDays(weekStart,weekday);
+  if(day.slice(0,7)!==weekStart.slice(0,7))return json({error:"REST_DATE_OUTSIDE_MONTH",rest_date:day,week_start:weekStart},400);
+  if(day<cairoToday())return json({error:"REST_DATE_PASSED",rest_date:day},409);
+ }else{
+  if(!dateOnly(d.rest_date))return json({error:"INVALID_REST_DATE"},400);
+  day=d.rest_date as string;
+  if(day<cairoToday())return json({error:"REST_DATE_PASSED",rest_date:day},409);
+ }
  let employeeId:string;
  if(actor.role==="employee"){
   if(!actor.employeeId)return json({error:"EMPLOYEE_LINK_REQUIRED"},403);
@@ -49,7 +74,49 @@ export async function listWeeklyRest(url:URL,env:Env,actor:Session){
  if(mine){
   if(!actor.employeeId)return json({requests:[]});
   const r=await env.DB.prepare("SELECT id,rest_date,week_start,status,decision_reason,created_at,decided_at FROM weekly_rest_requests WHERE employee_id=? ORDER BY rest_date DESC LIMIT 90").bind(actor.employeeId).all();
-  return json({requests:r.results||[]});
+  // The chip on the screen: the fixed rest day, and how many rest days the month gives him
+  // against how many alternate days he has actually used. Both numbers come from the same sources
+  // the payroll engine reads (the rest schedule the salary snapshot froze, and the approved
+  // weekly-rest requests) - not from a fresh count invented here.
+  const today=cairoToday();
+  const month=(url.searchParams.get("month")||today.slice(0,7));
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return json({error:"INVALID_MONTH"},400);
+  const monthEnd=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).toISOString().slice(0,10);
+  let fixedDayOfWeek:number|null=null,fixedDaySource:"salary_snapshot"|"rest_schedule"|null=null;
+  const snapshot=await env.DB.prepare("SELECT pe.salary_snapshot_json AS json FROM payroll_period_employees pe JOIN payroll_periods p ON p.id=pe.payroll_period_id WHERE pe.employee_id=? AND p.month_key=? LIMIT 1").bind(actor.employeeId,month).first<{json:string}>();
+  if(snapshot){
+   try{
+    const parsed=JSON.parse(snapshot.json) as {weekly_rest_schedule?:unknown};
+    const rows=Array.isArray(parsed.weekly_rest_schedule)?parsed.weekly_rest_schedule as {effective_from?:unknown;day_of_week?:unknown}[]:[];
+    let best:{effective_from:string;day_of_week:number}|null=null;
+    for(const row of rows){
+     if(!dateOnly(row.effective_from)||row.effective_from>monthEnd)continue;
+     const day=weekdayIndex(row.day_of_week);
+     if(day===null)continue;
+     if(!best||row.effective_from>best.effective_from)best={effective_from:row.effective_from,day_of_week:day};
+    }
+    if(best){fixedDayOfWeek=best.day_of_week;fixedDaySource="salary_snapshot";}
+   }catch{}
+  }
+  if(fixedDayOfWeek===null){
+   const live=await env.DB.prepare("SELECT day_of_week FROM employee_weekly_rest_schedules WHERE employee_id=? AND cancelled_at IS NULL AND effective_from<=? ORDER BY effective_from DESC LIMIT 1").bind(actor.employeeId,monthEnd).first<{day_of_week:number}>();
+   if(live){fixedDayOfWeek=Number(live.day_of_week);fixedDaySource="rest_schedule";}
+  }
+  // The owner's rule, stated in the spec (attendance-payroll.md, 16 Dec): at most one paid rest
+  // day a week and four in a month. Four is the rule, not the calendar: a month that holds five
+  // Fridays still has a limit of four. No rest day on record means no budget to report.
+  const monthLimit=fixedDayOfWeek===null?null:4;
+  // Used = approved alternate days in the month. An approved rest day that lands on the fixed
+  // weekday is the fixed day itself, so it does not spend one of the alternates.
+  const approved=await env.DB.prepare("SELECT rest_date FROM weekly_rest_requests WHERE employee_id=? AND status='approved' AND substr(rest_date,1,7)=?").bind(actor.employeeId,month).all<{rest_date:string}>();
+  const monthUsed=(approved.results||[]).filter(x=>fixedDayOfWeek===null||weekdayOf(x.rest_date)!==fixedDayOfWeek).length;
+  return json({
+   requests:r.results||[],
+   month,
+   fixed_day:fixedDayOfWeek===null?null:{weekday:fixedDayOfWeek,name:WEEKDAY_NAMES[fixedDayOfWeek],source:fixedDaySource},
+   month_used:monthUsed,
+   month_limit:monthLimit,
+  });
  }
  const from=url.searchParams.get("from")||"",to=url.searchParams.get("to")||"";
  if(!dateOnly(from)||!dateOnly(to)||to<from||Date.parse(to+"T00:00:00Z")-Date.parse(from+"T00:00:00Z")>31*86400000)return json({error:"INVALID_DATE_RANGE"},400);
