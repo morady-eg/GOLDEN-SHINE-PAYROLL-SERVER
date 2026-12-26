@@ -208,7 +208,8 @@ export async function myMovements(url:URL,env:Env,actor:Session){
  const deductions=await env.DB.prepare("SELECT d.id,d.category,d.amount_piasters,d.status,d.created_at,d.source_id,x.description FROM deduction_ledger d LEFT JOIN expense_requests x ON x.id=d.source_id AND d.category='expense' WHERE d.payroll_period_employee_id=? AND d.status NOT IN ('cancelled') ORDER BY d.created_at DESC").bind(pe.id).all<{id:string;category:string;amount_piasters:number;status:string;created_at:string;source_id:string;description:string|null}>();
  const earnings=await env.DB.prepare("SELECT id,earning_type,amount_piasters,description,created_at FROM payroll_earnings WHERE payroll_period_employee_id=? ORDER BY created_at DESC").bind(pe.id).all<{id:string;earning_type:string;amount_piasters:number;description:string;created_at:string}>();
  const movements=[
-  ...(deductions.results||[]).map(row=>({id:row.id,type:row.category,date:row.created_at,amount_piasters:row.amount_piasters,amount_egp:egp(row.amount_piasters),status:row.status,description:row.description??null,source_id:row.source_id})),
+  // One sign rule: money leaving the employee is negative, money added is positive.
+  ...(deductions.results||[]).map(row=>({id:row.id,type:row.category,date:row.created_at,amount_piasters:-row.amount_piasters,amount_egp:egp(-row.amount_piasters),status:row.status,description:row.description??null,source_id:row.source_id})),
   ...(earnings.results||[]).map(row=>({id:row.id,type:row.earning_type,date:row.created_at,amount_piasters:row.amount_piasters,amount_egp:egp(row.amount_piasters),status:"approved",description:row.description,source_id:null}))
  ].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
  return json({...base,movements});

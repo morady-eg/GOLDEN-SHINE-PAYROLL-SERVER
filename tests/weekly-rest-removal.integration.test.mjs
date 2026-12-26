@@ -114,15 +114,18 @@ test("a correction that would rewrite recorded work or rest is still refused",as
 });
 
 test("an established schedule keeps its existing protection",async()=>{
+ // The removal rule is "the first schedule or a future one", so these dates are relative to today:
+ // a hardcoded date that is in the future when written stops being future the next day.
+ const day=(offset)=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10);
  const first=await rest(empEstablished,5,"2026-12-01","rest-established-0001");
  assert.equal(first.status,201,JSON.stringify(first.body));
- const second=await rest(empEstablished,6,"2026-12-26","rest-established-0002");
+ const second=await rest(empEstablished,6,day(1),"rest-established-0002");
  assert.equal(second.status,201,JSON.stringify(second.body));
  // An ordinary edit is still impossible: only the deletion stamp may change a row.
  const edited=await db.prepare("UPDATE employee_weekly_rest_schedules SET day_of_week=2 WHERE id=?").bind(first.body.schedule.id).run().then(()=>null,error=>error);
  assert.match(String(edited?.message),/WEEKLY_REST_SCHEDULE_IMMUTABLE/);
  // A retroactive change to the established schedule is still refused.
- const retro=await rest(empEstablished,2,"2026-12-05","rest-established-0003");
+ const retro=await rest(empEstablished,2,day(-5),"rest-established-0003");
  assert.equal(retro.status,400,JSON.stringify(retro.body));
  assert.equal(retro.body.error,"PAST_SCHEDULE_CHANGE_FORBIDDEN");
  // The future row carries nothing yet, so it can be removed without touching the first one.

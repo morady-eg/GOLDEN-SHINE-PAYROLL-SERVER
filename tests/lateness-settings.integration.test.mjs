@@ -42,7 +42,7 @@ test("the seeded settings are production's: every band off, grace 15",async()=>{
  assert.equal(read.body.grace_minutes,15);
  assert.equal(read.body.bands.length,3);
  assert.ok(read.body.bands.every(band=>band.enabled===false),"every band starts disabled");
- assert.deepEqual(read.body.bands.map(band=>[band.id,band.from_minute,band.to_minute,band.value_kind,band.value]),[["b1",16,30,"fraction_day",25],["b2",31,60,"fraction_day",50],["b3",61,null,"fraction_day",100]]);
+ assert.deepEqual(read.body.bands.map(band=>[band.id,band.from_minute,band.to_minute,band.value_kind,band.value]),[["b1",1,30,"fraction_day",25],["b2",31,60,"fraction_day",50],["b3",61,null,"fraction_day",100]]);
  assert.equal(read.body.money_effect,"none");
 });
 
@@ -59,7 +59,7 @@ test("with the seeded settings the payroll engine deducts exactly zero for a lat
 
 test("an ops change saves, audits the old and new values, and switches the money on",async()=>{
  const current=await result(await getLatenessSettings(env,opsSession));
- const bands=current.body.bands.map(band=>band.from_minute===16?{...band,enabled:true}:band);
+ const bands=current.body.bands.map(band=>band.from_minute===1?{...band,enabled:true}:band);
  const saved=await result(await saveLatenessSettings(post({enabled:true,grace_minutes:15,bands,expected_updated_at:current.body.updated_at,reason:"تفعيل شريحة التأخير على النظام القديم"}),env,opsSession));
  assert.equal(saved.status,200,JSON.stringify(saved.body));
  assert.equal(saved.body.money_effect,"banded");
@@ -88,7 +88,7 @@ test("a stale expected_updated_at is refused instead of overwriting someone else
 
 test("a gap, a bad grace or a missing reason is refused",async()=>{
  const current=await result(await getLatenessSettings(env,opsSession));
- const gap=[{id:"b1",from_minute:16,to_minute:30,enabled:true,value_kind:"none",value:0},{id:"b2",from_minute:32,to_minute:null,enabled:true,value_kind:"none",value:0}];
+ const gap=[{id:"b1",from_minute:1,to_minute:30,enabled:true,value_kind:"none",value:0},{id:"b2",from_minute:32,to_minute:null,enabled:true,value_kind:"none",value:0}];
  assert.equal((await result(await saveLatenessSettings(post({enabled:true,grace_minutes:15,bands:gap,expected_updated_at:current.body.updated_at,reason:"فجوة"}),env,opsSession))).body.error,"INVALID_BANDS");
  assert.equal((await result(await saveLatenessSettings(post({enabled:true,grace_minutes:300,bands:current.body.bands,expected_updated_at:current.body.updated_at,reason:"سماحية كبيرة"}),env,opsSession))).body.error,"INVALID_GRACE");
  assert.equal((await result(await saveLatenessSettings(post({enabled:true,grace_minutes:15,bands:current.body.bands,expected_updated_at:current.body.updated_at}),env,opsSession))).body.error,"REASON_REQUIRED");
@@ -146,8 +146,8 @@ test("the writer refuses the same three values and accepts 20",async()=>{
  }
  const stored=await db.prepare("SELECT grace_minutes FROM lateness_settings WHERE id='default'").first();
  assert.equal(stored.grace_minutes,15,"nothing was written by the refused attempts");
- // The bands must still start one minute after the grace, so a grace of 20 shifts them by five.
- const shifted=[{...bands[0],from_minute:21,to_minute:35},{...bands[1],from_minute:36,to_minute:65},{...bands[2],from_minute:66,to_minute:null}];
+ // The bands are measured on chargeable minutes, so changing the grace does not move them.
+ const shifted=bands;
  const saved=await result(await saveLatenessSettings(post({enabled:false,grace_minutes:20,bands:shifted,expected_updated_at:current.body.updated_at,reason:"سماحية عشرين دقيقة بعد الاختبار"}),env,opsSession));
  assert.equal(saved.status,200,JSON.stringify(saved.body));
  assert.equal(saved.body.grace_minutes,20);

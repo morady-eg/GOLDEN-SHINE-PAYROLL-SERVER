@@ -1,4 +1,7 @@
 import { AUTO_CHECKOUT_MINUTES } from "./attendance-constants.ts";
+import { calculateMonthlyLatenessReservation } from "./payroll-lateness.ts";
+import { loadLatenessPolicy } from "./lateness-settings.ts";
+import { egpText } from "./money-view.ts";
 import { MAX_BODY_BYTES } from "./api.ts";
 import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
@@ -86,7 +89,7 @@ async function nearestShift(env:Env,minuteOfDay:number){
 // The grace rule in force is the newest row whose effective_from has arrived, per scope: one
 // global rule and one rule per site. The admin app reads this to show what applies today.
 export async function getAttendanceGrace(url:URL,env:Env,actor:Session){
- if(!(await has(env,actor,"attendance.edit")))return json({error:"FORBIDDEN"},403);
+ if(!(await has(env,actor,"attendance.rules.read")))return json({error:"FORBIDDEN"},403);
  const asOfRaw=url.searchParams.get("as_of")||"";
  const asOf=asOfRaw||now().slice(0,10);
  if(!/^\d{4}-\d{2}-\d{2}$/.test(asOf))return json({error:"INVALID_DATE"},400);
@@ -276,6 +279,20 @@ export async function punch(req:Request,env:Env,actor:Session){
   return await finish({ok:true,action:"clock_out",work_date:workDate,status:outStatus});
  }catch{return json({error:"DUPLICATE_OR_INVALID_PUNCH"},409)}
 }
+// The day row the app reads: what the table holds, plus the money the server works out. The type is
+// declared once so nothing downstream has to cast to reach a column.
+type AttendanceDayBase={
+ id:string|null;work_date:string;shift_start_snapshot:string|null;shift_end_snapshot:string|null;
+ clock_in_at:string|null;clock_out_at:string|null;late_minutes:number;grace_minutes_snapshot:number|null;
+ status:string;review_reason:string|null;distance_in_m:number|null;site_id:string|null;site_name:string|null;
+};
+type AttendanceDayRow=AttendanceDayBase&{
+ day_value_piasters:number|null;day_value_egp:string|null;
+ lateness_deduction_piasters:number;lateness_deduction_egp:string;
+ day_net_piasters:number|null;day_net_egp:string|null;
+ can_object:boolean;
+};
+
 export async function myAttendance(url:URL,env:Env,actor:Session){
  if(!(await has(env,actor,"self.attendance.read")))return json({error:"FORBIDDEN"},403);
  if(!actor.employeeId)return json({attendance:[]});
@@ -283,11 +300,85 @@ export async function myAttendance(url:URL,env:Env,actor:Session){
  if(month!==""&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return json({error:"INVALID_MONTH"},400);
  // `id` is what the objection route addresses; without it the app cannot point at a day at all.
  const rows=await env.DB.prepare(`SELECT d.id,d.work_date,d.shift_start_snapshot,d.shift_end_snapshot,d.clock_in_at,d.clock_out_at,
-  d.late_minutes,d.status,d.review_reason,d.distance_in_m,d.site_id,s.name AS site_name
+  d.late_minutes,d.grace_minutes_snapshot,d.status,d.review_reason,d.distance_in_m,d.site_id,s.name AS site_name
   FROM attendance_days d LEFT JOIN sites s ON s.id=d.site_id
   WHERE d.employee_id=? AND (?='' OR substr(d.work_date,1,7)=?)
-  ORDER BY d.work_date DESC LIMIT 90`).bind(actor.employeeId,month,month).all();
- return json({attendance:rows.results||[],month:month||null});
+  ORDER BY d.work_date DESC LIMIT 90`).bind(actor.employeeId,month,month).all<AttendanceDayBase>();
+ // The money on the day row comes from the same numbers the payslip uses: the day is one thirtieth of
+ // the frozen base salary, and the lateness charge is what the engine charges for that day's minutes
+ // under the policy in force. Nothing is recalculated here.
+ const salaries=await env.DB.prepare(`SELECT p.month_key,pe.base_salary_piasters FROM payroll_period_employees pe
+  JOIN payroll_periods p ON p.id=pe.payroll_period_id WHERE pe.employee_id=?`).bind(actor.employeeId).all<{month_key:string;base_salary_piasters:number}>();
+ const salaryByMonth=new Map((salaries.results||[]).map(x=>[x.month_key,x.base_salary_piasters]));
+ // Whether the employee may object to a day is the objection route's own rule, decided here so the app
+ // does not read it off `id === null`: the day must be a real row, its month must be open, and no
+ // objection may already be open on it.
+ const openObjections=new Set(((await env.DB.prepare("SELECT attendance_day_id FROM attendance_objections WHERE employee_id=? AND status='open'").bind(actor.employeeId).all<{attendance_day_id:string}>()).results||[]).map(x=>x.attendance_day_id));
+ const monthRowsStatus=new Map(((await env.DB.prepare("SELECT month_key,status FROM payroll_periods").all<{month_key:string;status:string}>()).results||[]).map(x=>[x.month_key,x.status]));
+ const canObject=(dayId:string|null,workDate:string)=>dayId!==null&&monthRowsStatus.get(workDate.slice(0,7))!=="closed"&&!openObjections.has(dayId);
+ const policy=await loadLatenessPolicy(env);
+ const policyValue=policy.ok?policy.policy:null;
+ const attendance:AttendanceDayRow[]=(rows.results||[]).map((row)=>{
+  const base=salaryByMonth.get(row.work_date.slice(0,7))??null;
+  const dayValue=base===null?null:Math.floor((base+15)/30);
+  let lateness=0;
+  const lateMinutes=Number(row.late_minutes??0);
+  if(base!==null&&row.status==="accepted"&&Number.isInteger(lateMinutes)&&lateMinutes>0){
+   const charge=calculateMonthlyLatenessReservation(base,[{status:"accepted",late_minutes:lateMinutes,grace_minutes_snapshot:Number(row.grace_minutes_snapshot??0)}],policyValue);
+   if(charge.ready)lateness=Number(charge.deduction_piasters);
+  }
+  const net=dayValue===null?null:Math.max(0,dayValue-lateness);
+  // Flat, like every other money row the app reads: `amount_piasters` next to a ready `amount_egp`.
+  // A day with no payroll snapshot for its month carries nulls rather than zeros, so the screen can
+  // say "not calculated yet" instead of showing a day worth nothing.
+  return {
+   ...row,
+   day_value_piasters:dayValue,
+   day_value_egp:dayValue===null?null:egpText(dayValue),
+   // One sign rule everywhere: a deduction is negative, an addition is positive, and the net is the
+   // plain sum of the two. The app prints the strings and never flips a sign.
+   lateness_deduction_piasters:-lateness,
+   lateness_deduction_egp:egpText(-lateness),
+   day_net_piasters:net,
+   day_net_egp:net===null?null:egpText(net),
+   can_object:canObject(row.id,row.work_date),
+  };
+ });
+ // Absence days come from the same source the payroll engine uses: the day calculation's snapshot.
+ // A day of absence has no attendance row, so without this the month log would hide it.
+ const summaryMonth=month||new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit"}).format(new Date());
+ const calculation=await env.DB.prepare(`SELECT c.source_snapshot_json,c.base_pay_piasters,c.payroll_period_employee_id
+  FROM payroll_day_calculations c JOIN payroll_periods p ON p.id=c.payroll_period_id
+  WHERE c.employee_id=? AND p.month_key=?`).bind(actor.employeeId,summaryMonth).first<{source_snapshot_json:string;base_pay_piasters:number;payroll_period_employee_id:string}>();
+ const known=new Set(attendance.map(row=>row.work_date));
+ const absenceRows:AttendanceDayRow[]=[];
+ if(calculation){
+  let absenceDates:string[]=[];
+  try{const parsed=JSON.parse(calculation.source_snapshot_json) as {derivation?:{absence_dates?:unknown}};
+   if(Array.isArray(parsed.derivation?.absence_dates))absenceDates=parsed.derivation!.absence_dates.filter((d):d is string=>typeof d==="string");}catch{absenceDates=[];}
+  for(const workDate of absenceDates){
+   if(known.has(workDate))continue;
+   absenceRows.push({id:null,work_date:workDate,shift_start_snapshot:null,shift_end_snapshot:null,
+    clock_in_at:null,clock_out_at:null,late_minutes:0,grace_minutes_snapshot:null,status:"absent",review_reason:null,
+    distance_in_m:null,site_id:null,site_name:null,
+    day_value_piasters:0,day_value_egp:"0.00",lateness_deduction_piasters:0,lateness_deduction_egp:"0.00",
+    day_net_piasters:0,day_net_egp:"0.00",can_object:false});
+  }
+ }
+ const withAbsence=[...attendance,...absenceRows].sort((a,b)=>b.work_date.localeCompare(a.work_date));
+ // The month totals are the payslip's own figures, not a second sum: the base pay the engine computed
+ // for the month, and the lateness the engine reserved. Absence is already inside the base pay through
+ // payable days, so it must not be subtracted twice.
+ const reservation=calculation
+  ? await env.DB.prepare("SELECT amount_piasters FROM payroll_lateness_reservations WHERE payroll_period_employee_id=? AND status='ready'").bind(calculation.payroll_period_employee_id).first<{amount_piasters:number|null}>()
+  : null;
+ const priced=calculation?{value:calculation.base_pay_piasters,late:-(reservation?.amount_piasters??0)}:null;
+ const totals=priced===null
+  ? {day_value_piasters:null,day_value_egp:null,lateness_deduction_piasters:null,lateness_deduction_egp:null,day_net_piasters:null,day_net_egp:null}
+  : {day_value_piasters:priced.value,day_value_egp:egpText(priced.value),
+     lateness_deduction_piasters:priced.late,lateness_deduction_egp:egpText(priced.late),
+     day_net_piasters:priced.value+priced.late,day_net_egp:egpText(priced.value+priced.late)};
+ return json({attendance:withAbsence,month:month||null,summary:{month:summaryMonth,days_counted:absenceRows.length+attendance.filter(r=>r.day_value_piasters!==null).length,...totals}});
 }
 
 // Everything the punch screen shows before the punch, computed with the same helpers the punch uses.

@@ -8,21 +8,23 @@ test("15 minutes late is fully covered by the grace period", () => {
   });
 });
 
-test("16 minutes late charges all 16 minutes, including the first 15", () => {
+test("16 minutes late charges one minute: the grace is applied once, at the punch", () => {
+  // The old server stored max(0, raw - grace) and charged exactly that. A second subtraction here
+  // charged nothing until 31 minutes late, which is not what the old server did.
   assert.deepEqual(deriveChargeableLateMinutes(1, 15), {
-    ready: true, actual_late_minutes: 16, chargeable_late_minutes: 16
+    ready: true, actual_late_minutes: 16, chargeable_late_minutes: 1
   });
 });
 
-test("30 minutes late charges all 30 minutes", () => {
+test("30 minutes late charges 15 minutes, the excess beyond the grace", () => {
   assert.deepEqual(deriveChargeableLateMinutes(15, 15), {
-    ready: true, actual_late_minutes: 30, chargeable_late_minutes: 30
+    ready: true, actual_late_minutes: 30, chargeable_late_minutes: 15
   });
 });
 
-test("a shift with less than 15 configured grace still honors the 15-minute company threshold", () => {
+test("a shift with less than 15 configured grace charges the minutes beyond that shift grace", () => {
   assert.deepEqual(deriveChargeableLateMinutes(2, 10), {
-    ready: true, actual_late_minutes: 12, chargeable_late_minutes: 0
+    ready: true, actual_late_minutes: 12, chargeable_late_minutes: 2
   });
 });
 
@@ -53,7 +55,7 @@ test("monthly lateness reservation excludes rejected days and rounds once", () =
     { status: "rejected", late_minutes: 60, grace_minutes_snapshot: 15 }
   ]);
   assert.deepEqual(result, {
-    ready: true, chargeable_late_minutes: 16n, deduction_piasters: 667n
+    ready: true, chargeable_late_minutes: 1n, deduction_piasters: 42n
   });
 });
 

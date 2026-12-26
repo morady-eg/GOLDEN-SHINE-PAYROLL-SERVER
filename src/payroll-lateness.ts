@@ -36,7 +36,10 @@ export function deriveChargeableLateMinutes(
 
   const actual = lateMinutesAfterGrace + capturedGraceMinutes;
   if (!Number.isSafeInteger(actual)) return { ready: false, reason: "INVALID_INPUT" };
-  return { ready: true, actual_late_minutes: actual, chargeable_late_minutes: actual > PAYROLL_GRACE_MINUTES ? actual : 0 };
+  // Grace is applied once, at the punch: `late_minutes` is already the minutes beyond the shift's
+  // captured grace. Subtracting a second grace here charged only the minutes past twice the grace,
+  // which is not what the old server did. `actual` stays for reporting, `chargeable` is what is charged.
+  return { ready: true, actual_late_minutes: actual, chargeable_late_minutes: lateMinutesAfterGrace };
 }
 
 /** Rejected attendance is an unpaid absence, not a second lateness deduction. */
@@ -86,7 +89,8 @@ export function calculateMonthlyLatenessReservation(
     }
     chargeableMinutes += BigInt(result.chargeable_late_minutes);
     if (policy && bandsOn && result.actual_late_minutes !== null) {
-      const chargeable = Math.max(0, result.actual_late_minutes - policy.grace_minutes);
+      // The same rule as the charge above: the minutes beyond the shift grace, with no second grace.
+      const chargeable = result.chargeable_late_minutes;
       if (chargeable > 0) {
         const band = bandForChargeableMinutes(policy, chargeable);
         if (band) dayCharges.push({ band, chargeable_minutes: chargeable });

@@ -496,3 +496,38 @@ the three impossible values before they land.
 `AUTO_CHECKOUT_MINUTES` was written twice, in `src/attendance.ts` and `src/scheduled.ts`. It now lives
 in `src/attendance-constants.ts`, so a change cannot land in the punch path but not in the nightly job.
 No migration, no behaviour change other than the refusal above.
+
+## Single grace in the lateness engine (no migration)
+
+The old server applied the grace once, at the punch: `late_minutes = max(0, raw − grace)`, and charged
+exactly that. The new engine subtracted a second grace inside `deriveChargeableLateMinutes` and a third
+inside the band selection, so 20 minutes late with a 15-minute grace was charged nothing instead of 5.
+Both subtractions are gone; `tests/lateness-single-grace.test.mjs` pins the old arithmetic for every
+case that matters, including the band edges. The seeded band boundaries were written for the
+double-grace world and are left alone: they are money, so changing them is the user's decision.
+
+## The employee app gets its money fields and one door decision (no migration)
+
+`/attendance/me` now carries, per day, `day_value`, `lateness_deduction` and `day_net`, each with
+`amount_piasters` and a ready `amount_egp`. The day value is one thirtieth of the frozen base salary
+(`(base+15)/30`, the engine's rounding) and the lateness charge is the engine's own
+`calculateMonthlyLatenessReservation` for that day, so the row and the payslip cannot disagree.
+`/auth/me` and `/auth/permissions` now answer `app_access`, decided by the server from
+`APP_ACCESS_KEYS` (self.view, self.attendance.read, attendance.punch); the app shows the door or the
+refusal and never reads the key list itself.
+
+`/attendance/me` also answers `summary` for the requested month (the current Cairo month when none is
+named): the total day value, the total lateness charge and the net, each with `_piasters` and `_egp`,
+added from the same per-day figures the rows carry. The app no longer adds money on the phone. A month
+with no payroll snapshot answers nulls, never zeros.
+
+Absence days now appear in `/attendance/me` as rows (`status: "absent"`, zero value, zero lateness, zero
+net), read from the day calculation's `derivation.absence_dates` — the same source the payroll engine
+uses, so there is no second source of truth. The `summary` block is the payslip's own figures (the
+month's base pay and the lateness reservation), not a second sum: absence is already inside the base pay
+through payable days, so it is not subtracted twice.
+
+Every day row carries `can_object`, decided by the server with the objection route's own rules (a real
+recorded row, its month open, no objection already open) — the app never infers it from a null id.
+Absence rows carry `null` shift snapshots rather than empty strings, so "no shift" reads as missing
+rather than as a value.

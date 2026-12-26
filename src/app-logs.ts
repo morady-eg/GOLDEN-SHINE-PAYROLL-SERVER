@@ -43,7 +43,7 @@ export async function createAppLog(req:Request,env:Env,actor:Session){
 }
 
 export async function listAppLogs(url:URL,env:Env,actor:Session){
- if(!(await loadPermissions(env,actor)).includes("audit.read"))return json({error:"FORBIDDEN"},403);
+ if(!(await loadPermissions(env,actor)).includes("app.errors.read"))return json({error:"FORBIDDEN"},403);
  const level=url.searchParams.get("level")||"",limit=Number(url.searchParams.get("limit")||100);
  if((level!==""&&!["error","warning","info"].includes(level))||!Number.isInteger(limit)||limit<1||limit>200)return json({error:"INVALID_FILTER"},400);
  const rows=await env.DB.prepare("SELECT id,user_id,employee_id,level,message,stack,context_json,app_version,created_at FROM app_logs WHERE (?='' OR level=?) ORDER BY created_at DESC LIMIT ?").bind(level,level,limit).all();
