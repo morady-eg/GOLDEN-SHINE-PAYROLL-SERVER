@@ -24,3 +24,18 @@ export function deductionLabel(category:string):Label{
  const hit=DEDUCTIONS[category];
  return hit?{...hit}:{...UNKNOWN};
 }
+
+const STATUSES:Record<string,string>={
+ pending_supervisor:"بانتظار المشرف",
+ pending_ops:"بانتظار الأوبس",
+ approved:"معتمد",
+ applied:"متطبق",
+ ready:"جاهز",
+ blocked:"موقوف",
+ rejected:"مرفوض",
+ cancelled:"ملغي",
+};
+// The app prints the status text; it never shows an English state name to an employee.
+export function statusLabel(status:string):string{
+ return STATUSES[status]??"";
+}

@@ -551,7 +551,10 @@ approved request that lands on the fixed weekday is the fixed day itself and spe
 with `INVALID_MONTH`.
 
 `POST /leave/weekly-rest` now takes `week_start` (the Monday) plus `weekday` and computes `rest_date`
-itself. `weekday` may be sent as a number 0-6 or as a name. `rest_date` still works as before. Nothing
+itself, and `week_start` is optional: with `weekday` alone the server books the nearest upcoming date
+for that weekday from today in Cairo, today included. It never falls back to "the current week", since
+that can land in the past and turn a clear request into a refusal. The answer carries both `rest_date`
+and the `week_start` the server chose, so the screen can show the date it will book. `weekday` may be sent as a number 0-6 or as a name. `rest_date` still works as before. Nothing
 is corrected silently: a week start that is not a Monday answers `WEEK_START_NOT_MONDAY`, a weekday
 outside 0-6 or not a name answers `INVALID_WEEKDAY`, a date that lands in the past answers
 `REST_DATE_PASSED` (409, with the computed date in the body), and a weekday whose date falls outside
@@ -588,3 +591,24 @@ leaving a payslip. `money()` normalises `-0` to `0`.
 There is no `abs()` on an amount anywhere in the API: the three formatters (`formatPiasters`, `egpText`,
 `egp` in expenses) take the absolute value only to print it and put the sign back in front.
 `tests/money-labels.test.mjs` pins the labels, the groups, the signs and the zero.
+
+## The month screen reads one list, and every row says what it is (no migration)
+
+`/me/movements` now answers the whole month in one array with `count` and `totals`
+(`earnings_piasters`, `deductions_piasters`, `net_piasters`, and `by_group` — the four log tabs
+`extra_shifts`, `bonuses`, `expenses`, `penalties`, each `{piasters, egp}`, always present and zero
+when empty so an empty tab shows "0.00" rather than a dash). Every row carries `kind`
+(`earning`/`deduction`), `type`, `label_ar`, `group`, `date`, `at`, a signed `amount_piasters` with
+`amount_egp`, `status` with `status_label_ar`, `description`, `site` and `source_id`. `date` is the
+business date — the incident date of a penalty, the day an extra shift was worked — while `at` is when
+the row was recorded, normalised to ISO 8601 UTC whichever way SQLite stored it. `description` carries
+the reason for a penalty and the employee's own text for an expense.
+
+The lateness charge is now in the list too. It is not a ledger row — the engine keeps it in
+`payroll_lateness_reservations` — so the month screen read everything except the one charge the
+employee most wants to see. It arrives as `type: "lateness"`, `group: "penalties"`, negative, with
+`description` like "تأخير 30 دقيقة".
+
+`site` is on every row and is `null` today: no source table carries a site for a movement
+(`extra_shift_requests` has no `site_id` column in this server), so the app must not draw a site
+column until that is added.

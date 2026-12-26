@@ -20,6 +20,15 @@ The counts belong to the server for the same reason: a second count in the app i
 one, the live schedule row otherwise), and `month_used` counts the approved requests the engine also
 consumes.
 
+## `week_start` is optional, and the fallback is the future
+
+The screen picks a weekday and has no week in mind, so `week_start` may be left out. The server then
+takes the **nearest upcoming** date for that weekday from today in Cairo, today included — a Saturday
+asking for Tuesday gets the coming Tuesday, not the one that already went. "The current week" is
+explicitly not the rule: it can land in the past, and then the honest answer would be a refusal to a
+request the employee made in good faith. Choosing the next occurrence is what he meant, and it needs no
+silent correction. An explicit `week_start` keeps every check it had.
+
 ## Refusals, not corrections
 
 - `WEEK_START_NOT_MONDAY` (400) — the week start must be a Monday.
