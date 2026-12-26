@@ -1,6 +1,6 @@
 import { login, logout, requireSession, changePassword, listDevices, decideDevice, requestPasswordReset, completePasswordReset, type Env } from "./identity.ts";
 import { withCors, preflightResponse } from "./cors";
-import { loadPermissions } from "./authorization.ts";
+import { appAccess, loadPermissions } from "./authorization.ts";
 import { listNotifications, markNotificationRead, markAllNotificationsRead } from "./notifications.ts";
 import { registerPushToken, unregisterPushToken } from "./push.ts";
 import { getLatenessSettings, saveLatenessSettings } from "./lateness-settings.ts";
@@ -96,7 +96,7 @@ export default {
   if(request.method==="POST"&&url.pathname==="/notifications/read-all")return await markAllNotificationsRead(env,session);
   if(request.method==="POST"&&/^\/notifications\/[0-9a-f-]{36}\/read$/i.test(url.pathname))return await markNotificationRead(request,env,session,url.pathname.split("/")[2]);
   if(request.method==="GET"&&url.pathname==="/admin/dashboard")return await getDashboard(env,session);
-  if(request.method==="GET"&&url.pathname==="/auth/permissions")return json({permissions:await loadPermissions(env,session)});
+  if(request.method==="GET"&&url.pathname==="/auth/permissions"){const permissions=await loadPermissions(env,session);return json({permissions,app_access:appAccess(permissions)});}
   if(session.mustChangePassword)return fail(403,"PASSWORD_CHANGE_REQUIRED",requestId);
   if(request.method==="GET"&&url.pathname==="/employees")return await listEmployees(request,env,session);
   if(request.method==="GET"&&url.pathname==="/sites")return await listSites(env,session);

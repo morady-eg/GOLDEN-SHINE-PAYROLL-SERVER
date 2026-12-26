@@ -114,17 +114,16 @@ test("the attendance report reads the caller's own view when no employee is name
  assert.equal(whole.status,200,"ops reads everything");
 });
 
-test("the leave bypass: a supervisor decides his own employee's weekly rest, and only with the key and the switch",async()=>{
- const requestId=id(50),restDate="2026-12-30",weekStart="2026-12-26";
+test("the supervisor decides weekly rest: leave.decide comes from his ceiling, final.leave from a grant",async()=>{
+ const requestId=id(50),restDate="2027-01-06",weekStart="2027-01-02";
  const insert=()=>db.prepare("INSERT INTO weekly_rest_requests(id,employee_id,rest_date,week_start,requested_by_user_id,requested_by_role,status,created_at,updated_at) VALUES(?,?,?,?,?,'employee','pending_ops',?,?)").bind(requestId,empA,restDate,weekStart,id(32),at,at).run();
  await insert();
  const decide=(actor)=>decideWeeklyRest(post("/weekly-rest/decide",{request_id:requestId,decision:"approve"}),env,actor);
- const withoutKey=await decide(gs);
- assert.equal(withoutKey.status,403,"no key, no decision");
+ // The old server gave the supervisor decide_leave, so the ceiling holds leave.decide and the handler's
+ // gate passes with no grant. The database still wants the final.leave key for the final approval, so
+ // ops grants it the way the switch expects.
  const grant=await setUserPermissionOverride(post("/admin/permissions/override",{user_id:gsUser,permission_key:"final.leave",effect:"grant",reason:"Ops handed weekly leave to the supervisor",idempotency_key:"leave-grant-0001"}),env,ops);
  assert.equal(grant.status,201,JSON.stringify(await grant.clone().json()));
- const switchOff=await decide(gs);
- assert.equal(switchOff.status,403,"the key alone does nothing while the switch is off");
  await saveFinalApprovalSetting(post("/admin/final-approvals",{kind:"leave",enabled:true,reason:"Weekly leave goes to the supervisor"}),env,ops);
  const decided=await result(await decide(gs));
  assert.equal(decided.status,200,JSON.stringify(decided.body));
@@ -133,3 +132,5 @@ test("the leave bypass: a supervisor decides his own employee's weekly rest, and
  assert.equal(row.status,"approved");
  assert.equal(row.decided_by_user_id,gsUser,"the supervisor's own decision is recorded as his");
 });
+
+

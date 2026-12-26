@@ -16,7 +16,7 @@ const off = {
   enabled: false,
   grace_minutes: 15,
   bands: [
-    { from_minute: 16, to_minute: 30, enabled: false, value_kind: "fraction_day", value: 25 },
+    { from_minute: 1, to_minute: 30, enabled: false, value_kind: "fraction_day", value: 25 },
     { from_minute: 31, to_minute: 60, enabled: false, value_kind: "fraction_day", value: 50 },
     { from_minute: 61, to_minute: null, enabled: false, value_kind: "fraction_day", value: 100 },
   ],
@@ -35,21 +35,22 @@ test("without a policy the engine charges what it always did, so old callers are
   const month = [day(20)];
   const legacy = calculateMonthlyLatenessReservation(SALARY, month);
   assert.equal(legacy.ready, true);
-  assert.equal(legacy.deduction_piasters, calculateMonthlyLatenessDeductionPiasters(SALARY, 35n));
-  // late_minutes is stored after the shift's captured grace, so 20 there is 35 minutes late.
-  assert.equal(legacy.deduction_piasters, 1215n, "(500000*35+7200)/14400 = 1215.77");
+  assert.equal(legacy.deduction_piasters, calculateMonthlyLatenessDeductionPiasters(SALARY, 20n));
+  // late_minutes is stored after the shift's captured grace, and the grace is applied once, so 20
+  // stored minutes are the 20 minutes charged.
+  assert.equal(legacy.deduction_piasters, 694n, "(500000*20+7200)/14400 = 694.94");
 });
 
 test("a fraction-of-day band charges that percentage of one day's wage", () => {
-  const policy = { enabled: true, grace_minutes: 15, bands: off.bands.map((band) => ({ ...band, enabled: band.from_minute === 16 })) };
+  const policy = { enabled: true, grace_minutes: 15, bands: off.bands.map((band) => ({ ...band, enabled: band.from_minute === 1 })) };
   const result = calculateMonthlyLatenessReservation(SALARY, [day(20)], policy);
   assert.equal(result.ready, true);
-  assert.equal(result.chargeable_late_minutes, 20n, "35 minutes late, 15 of them grace");
+  assert.equal(result.chargeable_late_minutes, 20n, "20 minutes beyond the grace");
   assert.equal(result.deduction_piasters, 4167n, "25% of 500000/30 = 4166.67, rounded half up");
 });
 
 test("a minutes band charges the chargeable minutes at the per-minute rate", () => {
-  const policy = { enabled: true, grace_minutes: 15, bands: [{ from_minute: 16, to_minute: null, enabled: true, value_kind: "minutes", value: 0 }] };
+  const policy = { enabled: true, grace_minutes: 15, bands: [{ from_minute: 1, to_minute: null, enabled: true, value_kind: "minutes", value: 0 }] };
   const result = calculateMonthlyLatenessReservation(SALARY, [day(20), day(35)], policy);
   assert.equal(result.ready, true);
   assert.equal(result.chargeable_late_minutes, 55n, "20 + 35 minutes after the grace");
@@ -57,7 +58,7 @@ test("a minutes band charges the chargeable minutes at the per-minute rate", () 
 });
 
 test("a piasters band charges its flat amount once per late day", () => {
-  const policy = { enabled: true, grace_minutes: 15, bands: [{ from_minute: 16, to_minute: null, enabled: true, value_kind: "piasters", value: 2000 }] };
+  const policy = { enabled: true, grace_minutes: 15, bands: [{ from_minute: 1, to_minute: null, enabled: true, value_kind: "piasters", value: 2000 }] };
   const result = calculateMonthlyLatenessReservation(SALARY, [day(20), day(35)], policy);
   assert.equal(result.ready, true);
   assert.equal(result.deduction_piasters, 4000n, "2000 piasters for each of two late days");
@@ -65,13 +66,13 @@ test("a piasters band charges its flat amount once per late day", () => {
 
 test("the grace is taken off before the band is chosen", () => {
   const policy = { enabled: true, grace_minutes: 15, bands: off.bands.map((band) => ({ ...band, enabled: true })) };
-  // 10 minutes late is inside the grace: no chargeable minute, so no band and no money.
-  assert.equal(calculateMonthlyLatenessReservation(SALARY, [day(10)], policy).deduction_piasters, 0n);
-  // 15 minutes late is exactly the grace: still nothing.
-  assert.equal(calculateMonthlyLatenessReservation(SALARY, [day(15)], policy).deduction_piasters, 0n);
-  // 16 minutes late is one chargeable minute, which lands in the 16-30 band.
-  assert.equal(bandForChargeableMinutes(policy, 16)?.value, 25, "16 chargeable minutes is the 16-30 band");
-  assert.equal(bandForChargeableMinutes(policy, 10), null, "10 chargeable minutes is inside the grace, so no band covers it");
+  // A stored zero means the punch was inside the grace: no chargeable minute, so no band and no money.
+  assert.equal(calculateMonthlyLatenessReservation(SALARY, [day(0)], policy).deduction_piasters, 0n);
+  // One stored minute is one minute past the grace, and the first band starts there.
+  assert.equal(calculateMonthlyLatenessReservation(SALARY, [day(1)], policy).deduction_piasters, 4167n);
+  // 16 minutes late is one chargeable minute, which lands in the 1-30 band.
+  assert.equal(bandForChargeableMinutes(policy, 16)?.value, 25, "16 chargeable minutes is the 1-30 band");
+  assert.equal(bandForChargeableMinutes(policy, 10)?.value, 25, "10 chargeable minutes is the 1-30 band too");
   assert.equal(calculateMonthlyLatenessReservation(SALARY, [day(16)], policy).deduction_piasters, 4167n);
 });
 
@@ -79,9 +80,9 @@ test("the band table has to be contiguous, start at zero and end open", () => {
   const good = { enabled: true, grace_minutes: 15, bands: off.bands };
   assert.equal(validatePolicy(good).ok, true);
   assert.equal(validatePolicy({ ...good, grace_minutes: 241 }).error, "INVALID_GRACE");
-  assert.equal(validatePolicy({ ...good, bands: [{ ...off.bands[0], from_minute: 17 }, off.bands[1], off.bands[2]] }).error, "INVALID_BANDS");
-  assert.equal(validatePolicy({ ...good, bands: [{ from_minute: 16, to_minute: 30, enabled: true, value_kind: "none", value: 0 }, { from_minute: 32, to_minute: null, enabled: true, value_kind: "none", value: 0 }] }).error, "INVALID_BANDS", "a gap between bands");
-  assert.equal(validatePolicy({ ...good, bands: [{ from_minute: 16, to_minute: 30, enabled: true, value_kind: "none", value: 0 }] }).error, "INVALID_BANDS", "the last band must be open");
-  assert.equal(validatePolicy({ ...good, bands: [{ from_minute: 16, to_minute: null, enabled: true, value_kind: "fraction_day", value: 120 }] }).error, "INVALID_VALUE");
+  assert.equal(validatePolicy({ ...good, bands: [{ ...off.bands[0], from_minute: 2 }, off.bands[1], off.bands[2]] }).error, "INVALID_BANDS");
+  assert.equal(validatePolicy({ ...good, bands: [{ from_minute: 1, to_minute: 30, enabled: true, value_kind: "none", value: 0 }, { from_minute: 32, to_minute: null, enabled: true, value_kind: "none", value: 0 }] }).error, "INVALID_BANDS", "a gap between bands");
+  assert.equal(validatePolicy({ ...good, bands: [{ from_minute: 1, to_minute: 30, enabled: true, value_kind: "none", value: 0 }] }).error, "INVALID_BANDS", "the last band must be open");
+  assert.equal(validatePolicy({ ...good, bands: [{ from_minute: 1, to_minute: null, enabled: true, value_kind: "fraction_day", value: 120 }] }).error, "INVALID_VALUE");
   assert.equal(validatePolicy({ ...good, enabled: "yes" }).error, "INVALID_ENABLED");
 });

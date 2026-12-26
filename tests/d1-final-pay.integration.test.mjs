@@ -93,7 +93,9 @@ before(async()=>{
  const calcJson2=JSON.stringify({employee_id:employee2,monthly_salary_piasters:10000,base_pay_piasters:10000,attendance:[]}),hash2=await sha(calcJson2);
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc,period,pe,employee,hash,calcJson).run();
  await db.prepare("INSERT INTO payroll_day_calculations VALUES(?,?,?,?,10000,?,?)").bind(calc2,period,pe2,employee2,hash2,calcJson2).run();
- await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',2000,?,2880,NULL)").bind(late,period,pe,employee,calc,hash).run();
+ // The grace is applied once, so 2,865 stored minutes are 2,865 chargeable minutes and the deduction
+ // is (10000*2865+7200)/14400 = 1990. The reservation has to match what the engine recomputes.
+ await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',1990,?,2865,NULL)").bind(late,period,pe,employee,calc,hash).run();
  await db.prepare("INSERT INTO payroll_lateness_reservations VALUES(?,?,?,?,?,'ready',0,?,0,NULL)").bind(late2,period,pe2,employee2,calc2,hash2).run();
  await db.prepare("INSERT INTO payroll_earnings VALUES(?,?,?,?,?,?,500)")
   .bind("bonus-final-0001",period,pe,employee,"bonus","bonus-source-1").run();
@@ -205,12 +207,12 @@ test("actual final-pay endpoint reconciles and persists the complete snapshot on
  const winnerIndex=attempts.findIndex(x=>x.status===201);
  const first=attempts[winnerIndex],winnerKey=winnerIndex===0?"final-pay-d1-key-0001":"final-pay-d1-key-0002";
  const s=first.body.snapshots[0];
- assert.deepEqual([s.gross_entitlement_piasters,s.deductions_withheld_piasters,s.deductions_uncollected_piasters,s.net_pay_piasters],[10500,10000,3000,500]);
+ assert.deepEqual([s.gross_entitlement_piasters,s.deductions_withheld_piasters,s.deductions_uncollected_piasters,s.net_pay_piasters],[10500,10000,2990,500]);
  const row=await db.prepare("SELECT * FROM payroll_final_pay_snapshots WHERE id=?").bind(s.id).first();
- assert.deepEqual([row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters],[10000,500,10500,13000,10000,3000,500]);
+ assert.deepEqual([row.base_pay_piasters,row.earnings_total_piasters,row.gross_entitlement_piasters,row.deductions_requested_piasters,row.deductions_withheld_piasters,row.deductions_uncollected_piasters,row.net_pay_piasters],[10000,500,10500,12990,10000,2990,500]);
  assert.match(row.source_hash,/^[0-9a-f]{64}$/);
  const calc=JSON.parse(row.calculation_json);
- assert.deepEqual(calc.source_snapshot.deductions.map(x=>[x.category,x.deducted_piasters,x.uncollected_piasters]),[["penalty","4000","0"],["lateness","2000","0"],["expense","4000","3000"]]);
+ assert.deepEqual(calc.source_snapshot.deductions.map(x=>[x.category,x.deducted_piasters,x.uncollected_piasters]),[["penalty","4000","0"],["lateness","1990","0"],["expense","4010","2990"]]);
  const audit=await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='payroll.final_pay.created' AND target_id=?").bind(s.id).first();
  assert.equal(audit.n,1);
  const replay=await result(await createPayrollFinalPaySnapshots(req(winnerKey),env,ops));
@@ -257,7 +259,7 @@ test("actual close endpoint closes after complete roster final-pay coverage and 
  assert.equal(approval.body.employee_count,2);
  assert.equal(approval.body.gross_total_piasters,"20500");
  assert.equal(approval.body.deductions_withheld_total_piasters,"11000");
- assert.equal(approval.body.deductions_uncollected_total_piasters,"3000");
+ assert.equal(approval.body.deductions_uncollected_total_piasters,"2990");
  assert.equal(approval.body.net_total_piasters,"9500");
  const approvalCount=await db.prepare("SELECT COUNT(*) AS n FROM payroll_period_approvals WHERE payroll_period_id=?").bind(period).first();
  assert.equal(approvalCount.n,1);

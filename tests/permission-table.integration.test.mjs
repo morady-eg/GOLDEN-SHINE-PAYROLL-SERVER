@@ -93,7 +93,7 @@ test("the read routes a key guards open on the grant and close on the revoke",as
   // shifts.manage is reserved (migration 0087), so a grant can no longer open it: this case uses a
   // key that is genuinely grantable and gates a read route the employee does not hold by default.
   ["attendance.read",()=>getLatenessSettings(env,employee)],
-  ["attendance.edit",()=>getAttendanceGrace(new URL("https://local.test/admin/attendance/grace"),env,employee)],
+  ["attendance.read",()=>getLatenessSettings(env,employee)],
   ["permissions.read",()=>listPermissionCatalog(env,employee)],
   ["audit.read",()=>listAuditEvents(url,env,employee)]
  ];

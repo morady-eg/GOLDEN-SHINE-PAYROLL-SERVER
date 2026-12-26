@@ -37,13 +37,13 @@ after(async()=>{await mf.dispose();});
 
 test("a grant above the role ceiling really gives the permission",async()=>{
  const before=await loadPermissions(env,gsSession);
- assert.ok(!before.includes("leave.decide"),"a general supervisor does not decide leave by default");
- const write=await result(await setUserPermissionOverride(post({user_id:gsUser,permission_key:"leave.decide",effect:"grant",reason:"Ops asked the supervisor to decide leave this month",idempotency_key:"grant-above-0001"}),env,opsSession));
+ assert.ok(!before.includes("expenses.decide"),"a general supervisor does not decide expenses by default");
+ const write=await result(await setUserPermissionOverride(post({user_id:gsUser,permission_key:"expenses.decide",effect:"grant",reason:"Ops asked the supervisor to decide leave this month",idempotency_key:"grant-above-0001"}),env,opsSession));
  assert.equal(write.status,201,JSON.stringify(write.body));
  assert.equal(write.body.effective,true);
- assert.ok(write.body.effective_permissions.includes("leave.decide"));
+ assert.ok(write.body.effective_permissions.includes("expenses.decide"));
  const after=await loadPermissions(env,gsSession);
- assert.ok(after.includes("leave.decide"),"the gate that reads loadPermissions now lets the supervisor through");
+ assert.ok(after.includes("expenses.decide"),"the gate that reads loadPermissions now lets the supervisor through");
 });
 
 test("the grant is audited with its reason and the before/after effect",async()=>{
@@ -51,7 +51,7 @@ test("the grant is audited with its reason and the before/after effect",async()=
  const created=(rows.results||[]).find(x=>x.action==="user_permission_override.created");
  assert.ok(created,"every override writes an audit row");
  assert.equal(created.actor_user_id,opsUser);
- assert.equal(created.target_id,gsUser+":leave.decide");
+ assert.equal(created.target_id,gsUser+":expenses.decide");
  assert.equal(created.reason,"Ops asked the supervisor to decide leave this month");
  assert.match(String(created.after_json),/"effect":"grant"/);
 });
@@ -74,20 +74,20 @@ test("a revoke outside the ceiling is still refused, and revoking then granting 
  const outside=await result(await setUserPermissionOverride(post({user_id:gsUser,permission_key:"payroll.close",effect:"revoke",reason:"Nothing to revoke here",idempotency_key:"revoke-outside-0001"}),env,opsSession));
  assert.equal(outside.status,409);
  assert.equal(outside.body.error,"PERMISSION_OUTSIDE_ROLE_CEILING");
- const revoke=await result(await setUserPermissionOverride(post({user_id:gsUser,permission_key:"leave.decide",effect:"revoke",reason:"Back to the role default for now",idempotency_key:"revoke-back-0001"}),env,opsSession));
+ const revoke=await result(await setUserPermissionOverride(post({user_id:gsUser,permission_key:"expenses.decide",effect:"revoke",reason:"Back to the role default for now",idempotency_key:"revoke-back-0001"}),env,opsSession));
  assert.equal(revoke.status,201,JSON.stringify(revoke.body));
  assert.equal(revoke.body.effective,false);
- assert.ok(!(await loadPermissions(env,gsSession)).includes("leave.decide"));
- const restore=await result(await setUserPermissionOverride(post({user_id:gsUser,permission_key:"leave.decide",effect:"grant",reason:"Ops needs it again",idempotency_key:"grant-back-0001"}),env,opsSession));
+ assert.ok(!(await loadPermissions(env,gsSession)).includes("expenses.decide"));
+ const restore=await result(await setUserPermissionOverride(post({user_id:gsUser,permission_key:"expenses.decide",effect:"grant",reason:"Ops needs it again",idempotency_key:"grant-back-0001"}),env,opsSession));
  assert.equal(restore.status,201,JSON.stringify(restore.body));
- assert.ok((await loadPermissions(env,gsSession)).includes("leave.decide"));
+ assert.ok((await loadPermissions(env,gsSession)).includes("expenses.decide"));
 });
 
 test("the listing shows the override as effective, never a dead grant row",async()=>{
  const read=await result(await listUserPermissions(new URL("https://local.test/admin/permissions?user_id="+gsUser),env,opsSession));
  assert.equal(read.status,200,JSON.stringify(read.body));
  const body=read.body;
- const granted=(body.overrides||[]).find(x=>x.permission_key==="leave.decide");
+ const granted=(body.overrides||[]).find(x=>x.permission_key==="expenses.decide");
  assert.equal(granted.effect,"grant");
- assert.ok((body.effective_permissions||body.effective||[]).includes("leave.decide"),"the row the admin screen shows is a live one");
+ assert.ok((body.effective_permissions||body.effective||[]).includes("expenses.decide"),"the row the admin screen shows is a live one");
 });

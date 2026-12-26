@@ -4,23 +4,25 @@
 `tests/permission-map.test.mjs` بيفشل لو الملف والكود اختلفوا، أو لو مفتاح في القايمة مش بيحرس أي
 حاجة، أو لو حارس صلاحية جنبه فحص دور مكتوب بالإيد.
 
-- المفاتيح في القايمة: **54**
-- مفاتيح ليها حارس في الكود: **53**
+- المفاتيح في القايمة: **56**
+- مفاتيح ليها حارس في الكود: **55**
 - مفاتيح ليها حارس في تريجر: **12** — `shifts.manage` (2 ترجر), `final.leave` (1 ترجر), `final.expenses` (1 ترجر), `payroll.write` (8 ترجر), `penalties.manage` (1 ترجر), `weekly_rest.manage` (3 ترجر), `extra_shifts.manage` (2 ترجر), `final.extra_shifts` (1 ترجر), `bonuses.manage` (1 ترجر), `permissions.manage` (2 ترجر), `devices.manage` (1 ترجر), `attendance.edit` (2 ترجر)
 - مفاتيح من غير أي حارس: **0**
 - حراسات جنبها فحص دور: **2** — createExpense (expenses.ts:31), createExtraShiftRequest (extra-shifts.ts:46)
 
 | المفتاح | المنح | المسارات اللي بيسألوا عنه |
 | --- | --- | --- |
+| `app.errors.read` | محجوز | listAppLogs (app-logs.ts:46) |
 | `app.releases` | محجوز | createAppRelease (app-releases.ts:83)<br>listAppReleases (app-releases.ts:100)<br>updateAppRelease (app-releases.ts:108) |
-| `attendance.edit` | قابل للمنح | getAttendanceGrace (attendance.ts:89)<br>setAttendanceGrace (attendance.ts:108)<br>editAttendance (attendance.ts:392)<br>manualAttendance (attendance.ts:467)<br>requestEmployeeChange (employee-changes.ts:68)<br>trigger `trg_attendance_source_insert_guard`<br>trigger `trg_attendance_source_update_guard` |
-| `attendance.punch` | قابل للمنح | punch (attendance.ts:196)<br>punchPreview (attendance.ts:295) |
-| `attendance.read` | قابل للمنح | listShifts (attendance.ts:146)<br>teamAttendance (attendance.ts:335)<br>getDashboard (dashboard.ts:12)<br>listEmployeeChanges (employee-changes.ts:104)<br>getLatenessSettings (lateness-settings.ts:109)<br>attendanceReport (reports.ts:17) |
-| `attendance.review` | قابل للمنح | reviewAttendance (attendance.ts:347)<br>reviewAttendance (attendance.ts:361)<br>listObjections (objections.ts:66)<br>decideObjection (objections.ts:87) |
-| `attendance.review.override` | محجوز | editAttendance (attendance.ts:404) |
-| `attendance.rules` | محجوز | saveLatenessSettings (lateness-settings.ts:133) |
+| `attendance.edit` | قابل للمنح | setAttendanceGrace (attendance.ts:111)<br>editAttendance (attendance.ts:483)<br>manualAttendance (attendance.ts:558)<br>requestEmployeeChange (employee-changes.ts:68)<br>trigger `trg_attendance_source_insert_guard`<br>trigger `trg_attendance_source_update_guard` |
+| `attendance.punch` | قابل للمنح | punch (attendance.ts:199)<br>punchPreview (attendance.ts:386) |
+| `attendance.read` | قابل للمنح | listShifts (attendance.ts:149)<br>teamAttendance (attendance.ts:426)<br>getDashboard (dashboard.ts:12)<br>listEmployeeChanges (employee-changes.ts:104)<br>getLatenessSettings (lateness-settings.ts:111)<br>attendanceReport (reports.ts:17) |
+| `attendance.review` | قابل للمنح | reviewAttendance (attendance.ts:438)<br>reviewAttendance (attendance.ts:452)<br>listObjections (objections.ts:66)<br>decideObjection (objections.ts:87) |
+| `attendance.review.override` | محجوز | editAttendance (attendance.ts:495) |
+| `attendance.rules` | محجوز | saveLatenessSettings (lateness-settings.ts:135) |
+| `attendance.rules.read` | محجوز | getAttendanceGrace (attendance.ts:92) |
 | `audit.identity.read` | محجوز | listAuditEvents (audit.ts:37) |
-| `audit.read` | قابل للمنح | listAppLogs (app-logs.ts:46)<br>listAuditEvents (audit.ts:12) |
+| `audit.read` | قابل للمنح | listAuditEvents (audit.ts:12) |
 | `bonuses.manage` | محجوز | createBonusAward (extra-shifts.ts:176)<br>trigger `trg_bonus_award_insert_guard` |
 | `bonuses.read` | قابل للمنح | listBonusAwards (extra-shifts.ts:218) |
 | `devices.manage` | محجوز | listDevices (identity.ts:147)<br>decideDevice (identity.ts:152)<br>trigger `trg_device_decision_guard` |
@@ -28,16 +30,16 @@
 | `employees.manage` | محجوز | listEmployeeChanges (employee-changes.ts:121)<br>saveJob (organization.ts:82)<br>saveEmployee (organization.ts:102)<br>adminPhoto (photos.ts:111) |
 | `employees.read` | قابل للمنح | listEmployees (employees.ts:30)<br>listJobs (organization.ts:55)<br>getEmployee (organization.ts:147) |
 | `employees.salary.read` | محجوز | getEmployeeSalaryHistory (organization.ts:172) |
-| `expenses.admin` | محجوز | createAdminExpense (expenses.ts:278) |
+| `expenses.admin` | محجوز | createAdminExpense (expenses.ts:279) |
 | `expenses.decide` | قابل للمنح | createPayrollFinalPaySnapshots (payroll.ts:579) |
 | `expenses.read` | قابل للمنح | listDeductions (expenses.ts:64) |
-| `expenses.review` | قابل للمنح | listDeductions (expenses.ts:63)<br>decideDeduction (expenses.ts:239) |
+| `expenses.review` | قابل للمنح | listDeductions (expenses.ts:63)<br>decideDeduction (expenses.ts:240) |
 | `extra_shifts.confirm` | قابل للمنح | createExtraShiftRequest (extra-shifts.ts:46)<br>confirmExtraShiftRequest (extra-shifts.ts:83) |
 | `extra_shifts.manage` | محجوز | decideExtraShiftRequest (extra-shifts.ts:115)<br>createExtraShiftCatalog (extra-shifts.ts:136)<br>addExtraShiftPrice (extra-shifts.ts:157)<br>trigger `trg_extra_shift_catalog_insert_guard`<br>trigger `trg_extra_shift_price_insert_guard` |
 | `extra_shifts.read` | قابل للمنح | listExtraShiftRequests (extra-shifts.ts:198)<br>listExtraShiftCatalog (extra-shifts.ts:236) |
 | `extra_shifts.request` | قابل للمنح | createExtraShiftRequest (extra-shifts.ts:46) |
 | `final.attendance` | قابل للمنح | (module) (employee-changes.ts:33) |
-| `final.expenses` | قابل للمنح | decideDeduction (expenses.ts:248)<br>trigger `trg_deduction_decision_actor` |
+| `final.expenses` | قابل للمنح | decideDeduction (expenses.ts:249)<br>trigger `trg_deduction_decision_actor` |
 | `final.extra_shifts` | قابل للمنح | (module) (employee-changes.ts:34)<br>trigger `trg_extra_shift_request_transition_guard` |
 | `final.leave` | قابل للمنح | (module) (employee-changes.ts:32)<br>trigger `trg_weekly_rest_decision_ops` |
 | `final.site_move` | قابل للمنح | (module) (employee-changes.ts:31) |
@@ -57,11 +59,11 @@
 | `permissions.manage` | محجوز | saveFinalApprovalSetting (employee-changes.ts:51)<br>setUserPermissionOverride (permissions.ts:48)<br>patchSetting (settings.ts:29)<br>trigger `trg_permission_override_insert_guard`<br>trigger `trg_permission_override_update_guard` |
 | `permissions.read` | قابل للمنح | listFinalApprovalSettings (employee-changes.ts:44)<br>listPermissionCatalog (permissions.ts:30)<br>listUserPermissions (permissions.ts:35)<br>getSettings (settings.ts:20) |
 | `requests.add` | قابل للمنح | createExpense (expenses.ts:31)<br>editExpense (expenses.ts:145)<br>cancelExpense (expenses.ts:180)<br>requestWeeklyRest (weekly-rest.ts:17) |
-| `self.attendance.read` | قابل للمنح | myAttendance (attendance.ts:280)<br>createObjection (objections.ts:23)<br>listMyObjections (objections.ts:55) |
+| `self.attendance.read` | قابل للمنح | myAttendance (attendance.ts:297)<br>createObjection (objections.ts:23)<br>listMyObjections (objections.ts:55) |
 | `self.payroll.read` | قابل للمنح | listDeductions (expenses.ts:61)<br>listDeductions (expenses.ts:66)<br>myMovements (expenses.ts:199) |
-| `self.view` | قابل للمنح | myPayslip (me.ts:60)<br>myMoney (me.ts:114) |
-| `shifts.manage` | محجوز | createShift (attendance.ts:124)<br>listShifts (attendance.ts:146)<br>assignShift (attendance.ts:151)<br>trigger `trg_shift_assignment_active_insert`<br>trigger `trg_shift_assignment_closure_insert_guard` |
-| `sites.manage` | قابل للمنح | setSiteGeofence (attendance.ts:180)<br>saveSite (organization.ts:60) |
+| `self.view` | قابل للمنح | myPayslip (me.ts:62)<br>myMoney (me.ts:116) |
+| `shifts.manage` | محجوز | createShift (attendance.ts:127)<br>listShifts (attendance.ts:149)<br>assignShift (attendance.ts:154)<br>trigger `trg_shift_assignment_active_insert`<br>trigger `trg_shift_assignment_closure_insert_guard` |
+| `sites.manage` | قابل للمنح | setSiteGeofence (attendance.ts:183)<br>saveSite (organization.ts:60) |
 | `sites.read` | قابل للمنح | listSites (organization.ts:43) |
 | `users.manage` | محجوز | mutateGeneralSupervisorAssignment (supervisor-assignments.ts:27)<br>createUser (users.ts:41)<br>updateUser (users.ts:59)<br>adminResetPassword (users.ts:109) |
 | `users.read` | قابل للمنح | listGeneralSupervisorAssignments (supervisor-assignments.ts:16)<br>listUsers (users.ts:36) |

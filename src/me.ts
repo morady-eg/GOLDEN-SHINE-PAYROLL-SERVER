@@ -1,6 +1,6 @@
 import type { Env, Session } from "./identity.ts";
 import { formatPiasters } from "./pdf-report.ts";
-import { loadPermissions } from "./authorization.ts";
+import { loadPermissions, appAccess } from "./authorization.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const monthOk=(v:string)=>monthOkPattern.test(v);
@@ -30,7 +30,9 @@ export async function authMe(env:Env,session:Session){
   user:{id:session.userId,role:session.role,employee_id:session.employeeId,must_change_password:session.mustChangePassword},
   employee:employee?{id:employee.id,employee_code:employee.employee_code,full_name:employee.full_name,site:employee.site_id?{id:employee.site_id,name:employee.site_name}:null,job:employee.job_id?{id:employee.job_id,title:employee.job_title}:null}:null,
   device:device?{id:device.id,status:device.removed_at?"removed":device.status}:null,
-  month:month?{month:month.month_key,month_status:month.status}:null
+  month:month?{month:month.month_key,month_status:month.status}:null,
+  // The server decides whether the app opens; the client never infers it from the key list.
+  app_access:appAccess(await loadPermissions(env,session))
  });
 }
 

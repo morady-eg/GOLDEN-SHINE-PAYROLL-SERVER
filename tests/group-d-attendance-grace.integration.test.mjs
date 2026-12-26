@@ -80,6 +80,8 @@ test("a bad date is refused and an employee cannot read the rules",async()=>{
  assert.equal(bad.status,400);
  const employeeTried=await getAttendanceGrace(new URL("https://local.test/admin/attendance/grace"),env,employee);
  assert.equal(employeeTried.status,403);
- const gmTried=await getAttendanceGrace(new URL("https://local.test/admin/attendance/grace"),env,gm);
- assert.equal(gmTried.status,403);
+ // The old server gave the general manager attendance_rules_read, so the gm reads the rules; the
+ // employee, who has no such key, is still refused above.
+ const gmReads=await getAttendanceGrace(new URL("https://local.test/admin/attendance/grace"),env,gm);
+ assert.equal(gmReads.status,200,"the gm reads attendance rules, as the old server allowed");
 });

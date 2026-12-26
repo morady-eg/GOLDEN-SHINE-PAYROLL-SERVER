@@ -77,7 +77,9 @@ export function validatePolicy(input:unknown):PolicyCheck{
  const raw=body.bands;
  if(!Array.isArray(raw)||raw.length<1||raw.length>6)return {ok:false,error:"INVALID_BANDS"};
  const bands:LatenessBand[]=[];
- let expectedFrom=grace+1;
+ // The bands are measured on the chargeable minutes, which are already net of the grace: the first
+ // band starts at the first minute that can be charged.
+ let expectedFrom=1;
  for(const item of raw){
   if(!item||typeof item!=="object"||Array.isArray(item))return {ok:false,error:"INVALID_BANDS"};
   const band=item as Record<string,unknown>;

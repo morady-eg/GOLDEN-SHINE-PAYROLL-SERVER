@@ -113,7 +113,10 @@ test("the month movements list every movement with its egp string",async()=>{
  for(const m of r.body.movements){
   assert.equal(typeof m.amount_piasters,"number");
   assert.equal(typeof m.amount_egp,"string");
-  assert.match(m.amount_egp,/^\d+\.\d{2}$/);
+  // One sign rule: money leaving the employee is negative, money added is positive.
+  assert.match(m.amount_egp,/^-?\d+\.\d{2}$/);
+  if(m.type==="expense"||m.type==="penalty"||m.type==="lateness")assert.ok(m.amount_piasters<=0,`${m.type} must be negative`);
+  if(m.type==="bonus"||m.type==="extra_shift")assert.ok(m.amount_piasters>=0,`${m.type} must be positive`);
   assert.ok(m.type);
   assert.ok(m.date);
  }
