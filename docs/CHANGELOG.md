@@ -499,6 +499,9 @@ No migration, no behaviour change other than the refusal above.
 
 ## Single grace in the lateness engine (no migration)
 
+> The band change below (migration `0088`) is an **engineering default awaiting the owner's approval**,
+> not his decision. It must not reach production before he agrees; staging already has it.
+
 The old server applied the grace once, at the punch: `late_minutes = max(0, raw − grace)`, and charged
 exactly that. The new engine subtracted a second grace inside `deriveChargeableLateMinutes` and a third
 inside the band selection, so 20 minutes late with a 15-minute grace was charged nothing instead of 5.
@@ -531,3 +534,57 @@ Every day row carries `can_object`, decided by the server with the objection rou
 recorded row, its month open, no objection already open) — the app never infers it from a null id.
 Absence rows carry `null` shift snapshots rather than empty strings, so "no shift" reads as missing
 rather than as a value.
+
+## The rest day and the rest budget are the server's answers (no migration)
+
+`/leave/mine` now answers three things the employee screen used to work out for itself.
+`fixed_day` is the employee's fixed weekly rest day as `{weekday, name, source}`: the weekday number
+(0 = Sunday), its name, and where the answer came from. `source` is `salary_snapshot` when the month
+has a frozen payroll snapshot, because that is the schedule the payroll engine will actually read;
+otherwise it is `rest_schedule`, the live `employee_weekly_rest_schedules` row in force at the end of
+the month. `null` means the employee has no rest day on record, and the screen shows that instead of
+inventing one; `month_limit` is `null` in that case too, because there is no rest budget to report. `month_limit` is the owner's rule as the spec states it (attendance-payroll.md, 16 December): at
+most one paid rest day a week and four in a month, so the month limit is 4 and stays 4 in a month that
+happens to hold five Fridays. `month_used` is how many approved alternate rest days the month holds. An
+approved request that lands on the fixed weekday is the fixed day itself and spends no alternate.
+`?month=YYYY-MM` picks the month (the current Cairo month by default) and anything else is refused
+with `INVALID_MONTH`.
+
+`POST /leave/weekly-rest` now takes `week_start` (the Monday) plus `weekday` and computes `rest_date`
+itself. `weekday` may be sent as a number 0-6 or as a name. `rest_date` still works as before. Nothing
+is corrected silently: a week start that is not a Monday answers `WEEK_START_NOT_MONDAY`, a weekday
+outside 0-6 or not a name answers `INVALID_WEEKDAY`, a date that lands in the past answers
+`REST_DATE_PASSED` (409, with the computed date in the body), and a weekday whose date falls outside
+the week start's own month answers `REST_DATE_OUTSIDE_MONTH` (400, also with the computed date). A
+`rest_date` sent directly and already in the past now answers `REST_DATE_PASSED` instead of the old
+`INVALID_REST_DATE`, so both entry points refuse a past day the same way.
+`tests/weekly-rest-app.integration.test.mjs` covers both shapes, the refusals and the counts.
+
+## The employee's report is his own route, and the team report stays shut (no code change)
+
+The last open item in `docs/plans/permission-mapping.md` was whether the employee loses "his statistics
+and report" now that `/reports/attendance` is guarded by `attendance.read`. He does not. His report is
+`/reports/employee/{id}`, whose guard is ownership rather than a key, and he reaches it with no
+permission at all. `/reports/attendance` and its PDF twin are the team's view and answer `403` to an
+employee even when he names his own `employee_id`. `tests/employee-app-api.integration.test.mjs` pins
+all three answers, so nobody reopens the team report to an employee by accident.
+
+## Every money row arrives named and signed (no migration)
+
+The app no longer matches an English enum to choose Arabic text, and never flips a sign. `src/money-labels.ts`
+holds the labels in the owner's own words (spec, 16 December): `extra_shift` is "تطبيقات", `bonus` is
+"مكافأة", `expense` is "مصاريف" (not "سلفة"), `penalty` is "جزاء", and a lateness charge is "خصم تأخير".
+Each row also carries `group` (`extra_shifts`, `bonuses`, `penalties`, `expenses`) so the app can build its
+tabs without interpreting anything. A type the server does not know comes back with an empty label, never
+with another type's name.
+
+The sign rule now holds on every route that carries a deduction. `/me/payslip` items and its
+`requested`/`withheld`/`uncollected` totals are negative, the lateness amount is negative, and
+`/finance/deductions` and `/finance/penalties` rows are negative too — so the payslip and
+`/attendance/me`'s summary agree as they are, and net = base + earnings + withheld with no sign flipped
+on the phone. `/finance/penalty-rules` stays positive on purpose: it lists the price of a rule, not money
+leaving a payslip. `money()` normalises `-0` to `0`.
+
+There is no `abs()` on an amount anywhere in the API: the three formatters (`formatPiasters`, `egpText`,
+`egp` in expenses) take the absolute value only to print it and put the sign back in front.
+`tests/money-labels.test.mjs` pins the labels, the groups, the signs and the zero.

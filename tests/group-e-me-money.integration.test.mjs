@@ -106,7 +106,7 @@ test("a calculated month that is not approved says so and carries the engine fig
  assert.equal(body.earnings.items.length,1);
  assert.equal(body.deductions.items.length,0);
  assert.equal(body.lateness.chargeable_minutes,30);
- assert.equal(body.lateness.amount.amount,"200.00");
+ assert.equal(body.lateness.amount.amount,"-200.00","a deduction is negative, so the app never flips a sign");
  assert.equal(body.net_pay,null,"a provisional month has no final net");
 });
 

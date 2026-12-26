@@ -3,6 +3,7 @@ import type { Env, Session } from "./identity.ts";
 import { loadPermissions } from "./authorization.ts";
 import { validMonthFilter } from "./month-filter.ts";
 import { withMoneyView, monthStatusMap } from "./money-view.ts";
+import { deductionLabel, earningLabel } from "./money-labels.ts";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const uuid=()=>crypto.randomUUID();
@@ -99,7 +100,13 @@ export async function listDeductions(url:URL,env:Env,actor:Session):Promise<Resp
  binds.push(limit);
  const rows=await env.DB.prepare(query).bind(...binds).all();
  const statuses=await monthStatusMap(env);
- return json({deductions:withMoneyView((rows.results||[]) as Array<Record<string,unknown>>,statuses,row=>String(row.month_key??""))});
+ // The ledger is a deduction list, so every row is negative here too: one sign rule on every route.
+ const signed:Array<Record<string,unknown>>=((rows.results||[]) as Array<Record<string,unknown>>).map(row=>({
+  ...row,
+  ...deductionLabel(String(row.category??"")),
+  amount_piasters:-Math.abs(Number(row.amount_piasters??0)),
+ }));
+ return json({deductions:withMoneyView(signed,statuses,row=>String(row.month_key??""))});
 }
 
 
@@ -209,8 +216,8 @@ export async function myMovements(url:URL,env:Env,actor:Session){
  const earnings=await env.DB.prepare("SELECT id,earning_type,amount_piasters,description,created_at FROM payroll_earnings WHERE payroll_period_employee_id=? ORDER BY created_at DESC").bind(pe.id).all<{id:string;earning_type:string;amount_piasters:number;description:string;created_at:string}>();
  const movements=[
   // One sign rule: money leaving the employee is negative, money added is positive.
-  ...(deductions.results||[]).map(row=>({id:row.id,type:row.category,date:row.created_at,amount_piasters:-row.amount_piasters,amount_egp:egp(-row.amount_piasters),status:row.status,description:row.description??null,source_id:row.source_id})),
-  ...(earnings.results||[]).map(row=>({id:row.id,type:row.earning_type,date:row.created_at,amount_piasters:row.amount_piasters,amount_egp:egp(row.amount_piasters),status:"approved",description:row.description,source_id:null}))
+  ...(deductions.results||[]).map(row=>({id:row.id,type:row.category,...deductionLabel(row.category),date:row.created_at,amount_piasters:-row.amount_piasters,amount_egp:egp(-row.amount_piasters),status:row.status,description:row.description??null,source_id:row.source_id})),
+  ...(earnings.results||[]).map(row=>({id:row.id,type:row.earning_type,...earningLabel(row.earning_type),date:row.created_at,amount_piasters:row.amount_piasters,amount_egp:egp(row.amount_piasters),status:"approved",description:row.description,source_id:null}))
  ].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
  return json({...base,movements});
 }

@@ -9,6 +9,7 @@ import { listMyDevices, removeMyDevice } from "../src/devices.ts";
 import { createAppLog, listAppLogs } from "../src/app-logs.ts";
 import { myPayslip, authMe } from "../src/me.ts";
 import { listDeductions } from "../src/expenses.ts";
+import { attendanceReport, employeeReport } from "../src/reports.ts";
 
 // The employee app's surface, end to end through the real handlers: the preview before a punch, the
 // objection against a day, the device screen, the app log, punch idempotency, and the ready EGP
@@ -224,6 +225,21 @@ test("the payslip and the deduction rows carry egp strings and the month status"
  const deductions=await result(await listDeductions(new URL("https://local.test/finance/deductions"),env,empSession));
  assert.equal(deductions.status,200,JSON.stringify(deductions.body));
  assert.ok(Array.isArray(deductions.body.deductions));
+});
+
+test("the employee's own report is his, and the team report stays closed to him",async()=>{
+ // The old screen's "his statistics and report" is `/reports/employee/{self}`, which checks the
+ // caller against the employee id and needs no key. The attendance report is the team's view
+ // (`attendance.read`), and the employee must not reach it, with or without his own id.
+ const own=await result(await employeeReport(emp,env,empSession));
+ assert.equal(own.status,200,JSON.stringify(own.body));
+ assert.equal(own.body.employee.id,emp);
+ assert.ok(Array.isArray(own.body.attendance));
+ const team=await attendanceReport(new URL("https://local.test/reports/attendance?from=2026-12-01&to=2026-12-20"),env,empSession);
+ assert.equal(team.status,403);
+ assert.equal((await team.json()).error,"FORBIDDEN");
+ const withId=await attendanceReport(new URL("https://local.test/reports/attendance?from=2026-12-01&to=2026-12-20&employee_id="+emp),env,empSession);
+ assert.equal(withId.status,403);
 });
 
 after(async()=>{await mf.dispose();});

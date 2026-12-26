@@ -124,9 +124,11 @@ test("absence days are rows, and the summary is the payslip's own figures",async
  const payslip=await myPayslip(env,empSession,month,null).then(r=>r.json());
  assert.equal(body.summary.day_value_piasters,payslip.base_pay.piasters,"the summary base equals the payslip base");
  assert.equal(body.summary.day_value_egp,payslip.base_pay.egp);
- assert.equal(body.summary.lateness_deduction_piasters,-payslip.lateness.amount.piasters);
- assert.equal(body.summary.lateness_deduction_egp,payslip.lateness.amount.egp.replace(/^(?!-)/,"-"));
- assert.equal(body.summary.day_net_piasters,payslip.base_pay.piasters-payslip.lateness.amount.piasters);
+ // Both sides are negative now: one sign rule means the summary and the payslip agree as they are,
+ // and the net is the plain sum.
+ assert.equal(body.summary.lateness_deduction_piasters,payslip.lateness.amount.piasters);
+ assert.equal(body.summary.lateness_deduction_egp,payslip.lateness.amount.egp);
+ assert.equal(body.summary.day_net_piasters,payslip.base_pay.piasters+payslip.lateness.amount.piasters);
 });
 
 
